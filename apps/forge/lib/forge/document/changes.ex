@@ -13,12 +13,31 @@ defmodule Forge.Document.Changes do
 
   alias Forge.Document
 
-  defstruct [:document, :edits, :version]
+  defstruct [:document, :edits, :rename_file]
+
+  defmodule RenameFile do
+    @moduledoc """
+    Represents a file rename operation during module renaming.
+    """
+    defstruct [:old_uri, :new_uri]
+
+    @type t :: %__MODULE__{
+            old_uri: Forge.uri(),
+            new_uri: Forge.uri()
+          }
+
+    @spec new(Forge.uri(), Forge.uri()) :: t()
+    def new(old_uri, new_uri) do
+      %__MODULE__{old_uri: old_uri, new_uri: new_uri}
+    end
+  end
+
   @type edits :: Document.Edit.t() | [Document.Edit.t()]
+  @type rename_file :: RenameFile.t() | nil
   @type t :: %__MODULE__{
           document: Document.t(),
           edits: edits,
-          version: Document.version() | nil
+          rename_file: rename_file
         }
 
   @doc """
@@ -26,19 +45,8 @@ defmodule Forge.Document.Changes do
 
   The version defaults to the document's version.
   """
-  @spec new(Document.t(), edits()) :: t()
-  def new(%Document{} = document, edits) do
-    new(document, edits, document.version)
-  end
-
-  @doc """
-  Creates a new Changes struct with an explicit version.
-
-  Pass `nil` as the version when the client does not have the document open,
-  for example when it was only loaded temporarily from disk.
-  """
-  @spec new(Document.t(), edits(), Document.version() | nil) :: t()
-  def new(document, edits, version) do
-    %__MODULE__{document: document, edits: edits, version: version}
+  @spec new(Document.t(), edits(), rename_file()) :: t()
+  def new(document, edits, rename_file \\ nil) do
+    %__MODULE__{document: document, edits: edits, rename_file: rename_file}
   end
 end

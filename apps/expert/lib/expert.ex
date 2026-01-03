@@ -638,18 +638,6 @@ defmodule Expert do
       %GenLSP.Requests.TextDocumentRename{} ->
         {:ok, Handlers.Rename}
 
-      %GenLSP.Requests.TextDocumentSelectionRange{} ->
-        {:ok, Handlers.SelectionRange}
-
-      %GenLSP.Requests.TextDocumentPrepareCallHierarchy{} ->
-        {:ok, Handlers.CallHierarchy}
-
-      %GenLSP.Requests.CallHierarchyIncomingCalls{} ->
-        {:ok, Handlers.CallHierarchy}
-
-      %GenLSP.Requests.CallHierarchyOutgoingCalls{} ->
-        {:ok, Handlers.CallHierarchy}
-
       %request_module{} ->
         {:error, {:unhandled, request_module}}
     end
