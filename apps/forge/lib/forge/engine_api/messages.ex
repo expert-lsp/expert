@@ -30,8 +30,6 @@ defmodule Forge.EngineApi.Messages do
 
   defrecord :file_deleted, project: nil, uri: nil
 
-  defrecord :file_saved, uri: nil
-
   defrecord :module_updated, file: nil, name: nil, functions: [], macros: [], struct: nil
 
   defrecord :project_diagnostics, project: nil, build_number: 0, diagnostics: []
@@ -99,8 +97,6 @@ defmodule Forge.EngineApi.Messages do
             document: Forge.Document.t(),
             imported_calls: [{module(), [imported_call]}]
           )
-
-  @type file_saved :: record(:file_saved, uri: Forge.uri())
 
   @type module_updated ::
           record(:module_updated,
