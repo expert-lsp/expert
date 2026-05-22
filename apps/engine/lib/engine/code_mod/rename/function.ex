@@ -6,10 +6,8 @@ defmodule Engine.CodeMod.Rename.Function do
   import Forge.Document.Line
 
   alias Engine.CodeIntelligence.Entity
-  alias Engine.Search.Indexer.Quoted
   alias Engine.Search.Store
   alias Engine.Search.Subject
-  alias Forge.Ast
   alias Forge.Ast.Analysis
   alias Forge.Document
   alias Forge.Document.Edit
@@ -35,8 +33,9 @@ defmodule Engine.CodeMod.Rename.Function do
   def rename(new_name, {module, fun_name, arity}) do
     case rename_scope(module, fun_name, arity) do
       {:ok, scope} ->
-        scope.paths
-        |> Enum.flat_map(&rename_file(&1, scope, fun_name, new_name))
+        Enum.flat_map(scope.entries_by_path, fn {path, entries} ->
+          rename_file(path, entries, fun_name, new_name)
+        end)
 
       :error ->
         []
@@ -78,44 +77,42 @@ defmodule Engine.CodeMod.Rename.Function do
         |> then(&[target_subject | &1])
         |> MapSet.new()
 
-      paths =
+      entries_by_path =
         subjects
         |> Enum.flat_map(&exact_entries(&1, type: {:function, :_}))
-        |> Enum.filter(
-          &(function_entry?(&1) and MapSet.member?(subjects, &1.subject) and owned_entry?(&1))
-        )
-        |> Enum.uniq_by(& &1.path)
-        |> Enum.map(& &1.path)
+        |> Enum.filter(&(function_entry?(&1) and owned_entry?(&1)))
+        |> Enum.group_by(& &1.path)
 
-      {:ok, %{subjects: subjects, paths: paths}}
+      {:ok, %{entries_by_path: entries_by_path}}
     end
   end
 
   defp can_rename?(module, fun_name, arity) do
-    match?({:ok, %{paths: [_ | _]}}, rename_scope(module, fun_name, arity))
+    match?(
+      {:ok, %{entries_by_path: map}} when map_size(map) > 0,
+      rename_scope(module, fun_name, arity)
+    )
   end
 
-  defp rename_file(path, scope, fun_name, new_name) do
+  defp rename_file(path, entries, fun_name, new_name) do
     uri = Document.Path.ensure_uri(path)
 
-    with {:ok, document} <- Document.Store.open_temporary(uri),
-         %Analysis{valid?: true} = analysis <- Ast.analyze(document),
-         {:ok, entries} <- Quoted.index(analysis) do
-      edits =
-        entries
-        |> Enum.filter(&(function_entry?(&1) and MapSet.member?(scope.subjects, &1.subject)))
-        |> Enum.map(&function_name_range(document, &1, fun_name))
-        |> Enum.reject(&is_nil/1)
-        |> Enum.uniq_by(&range_key/1)
-        |> Enum.sort_by(&range_key/1, :desc)
-        |> Enum.map(&Edit.new(new_name, &1))
+    case Document.Store.open_temporary(uri) do
+      {:ok, document} ->
+        edits =
+          entries
+          |> Enum.map(&function_name_range(document, &1, fun_name))
+          |> Enum.reject(&is_nil/1)
+          |> Enum.uniq_by(&range_key/1)
+          |> Enum.sort_by(&range_key/1, :desc)
+          |> Enum.map(&Edit.new(new_name, &1))
 
-      if edits == [] do
-        []
-      else
-        [Document.Changes.new(document, edits)]
-      end
-    else
+        if edits == [] do
+          []
+        else
+          [Document.Changes.new(document, edits)]
+        end
+
       _ ->
         []
     end
