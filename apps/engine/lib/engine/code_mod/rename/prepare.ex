@@ -15,8 +15,6 @@ defmodule Engine.CodeMod.Rename.Prepare do
 
   require Logger
 
-  @renaming_modules [Rename.Function]
-
   @spec prepare(Analysis.t(), Position.t()) ::
           {:ok, String.t(), Range.t()} | {:ok, nil}
   def prepare(%Analysis{} = analysis, %Position{} = position) do
@@ -42,14 +40,10 @@ defmodule Engine.CodeMod.Rename.Prepare do
   @spec resolve(Analysis.t(), Position.t()) ::
           {:ok, {:function, {module(), atom(), arity()}}, Range.t()} | {:error, term()}
   def resolve(%Analysis{} = analysis, %Position{} = position) do
-    prepare_result =
-      Enum.find_value(@renaming_modules, fn module ->
-        if module.recognizes?(analysis, position) do
-          module.prepare(analysis, position)
-        end
-      end)
-
-    prepare_result || handle_unsupported_entity(analysis, position)
+    case Rename.Function.prepare(analysis, position) do
+      {:ok, _entity, _range} = result -> result
+      {:error, _} -> handle_unsupported_entity(analysis, position)
+    end
   end
 
   defp handle_unsupported_entity(analysis, position) do

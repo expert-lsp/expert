@@ -16,11 +16,6 @@ defmodule Engine.CodeMod.Rename.Function do
   alias Forge.Project
   alias Forge.Search.Indexer.Entry
 
-  @spec recognizes?(Analysis.t(), Position.t()) :: boolean()
-  def recognizes?(%Analysis{} = analysis, %Position{} = position) do
-    match?({:ok, _, _}, resolve(analysis, position))
-  end
-
   @spec prepare(Analysis.t(), Position.t()) ::
           {:ok, {:function, {module(), atom(), arity()}}, Range.t()}
           | {:error, :cannot_rename_function}
