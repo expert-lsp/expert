@@ -15,14 +15,11 @@ defmodule Engine.CodeMod.Rename do
           {:ok, String.t(), Range.t()} | {:ok, nil} | {:error, term()}
   defdelegate prepare(analysis, position), to: Rename.Prepare
 
-  @rename_mappings %{function: Rename.Function}
-
   @spec rename(Analysis.t(), Position.t(), String.t(), String.t() | nil) ::
           {:ok, [Document.Changes.t()]} | {:error, term()}
   def rename(%Analysis{} = analysis, %Position{} = position, new_name, _client_name) do
-    with {:ok, {renamable, entity}, _range} <- Rename.Prepare.resolve(analysis, position) do
-      rename_module = Map.fetch!(@rename_mappings, renamable)
-      {:ok, rename_module.rename(new_name, entity)}
+    with {:ok, {:function, entity}, _range} <- Rename.Prepare.resolve(analysis, position) do
+      {:ok, Rename.Function.rename(new_name, entity)}
     end
   end
 end
