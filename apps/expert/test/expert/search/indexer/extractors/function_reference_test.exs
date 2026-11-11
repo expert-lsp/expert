@@ -418,6 +418,45 @@ defmodule Expert.Search.Indexer.Extractors.FunctionReferenceTest do
       assert "foo()" = extract(code, nested.range)
     end
 
+    test "imported sigils remember their module" do
+      code = ~q{
+        defmodule FunctionReferenceSigils do
+          def sigil_f(string, _modifiers), do: string
+          defmacro sigil_m(string, _modifiers), do: string
+        end
+
+        defmodule FunctionReferenceSigils.Imported do
+          import FunctionReferenceSigils
+
+          def function, do: [~f(a), ~m(b)]
+        end
+
+        defmodule FunctionReferenceSigils.OnlySigils do
+          import FunctionReferenceSigils, only: :sigils
+
+          def function, do: [~f(a), ~m(b)]
+        end
+      }
+
+      modules = for {module, _bytecode} <- Code.compile_string(code), do: module
+
+      on_exit(fn ->
+        Enum.each(modules, fn module ->
+          :code.purge(module)
+          :code.delete(module)
+        end)
+      end)
+
+      assert {:ok, references, _} = index(code)
+
+      assert Enum.map(references, & &1.subject) == [
+               "FunctionReferenceSigils.sigil_f/2",
+               "FunctionReferenceSigils.sigil_m/2",
+               "FunctionReferenceSigils.sigil_f/2",
+               "FunctionReferenceSigils.sigil_m/2"
+             ]
+    end
+
     test "imported local functions remember their module" do
       code = ~q{
       defmodule Imports do
