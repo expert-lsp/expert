@@ -190,10 +190,20 @@ defmodule Expert.Provider.Handlers.Hover do
       |> Markdown.code_block()
       |> Markdown.section(header: module_defs_header, header_level: 1)
 
+    protocol? = protocol?(docs, kind)
+
+    module_callbacks_header =
+      cond do
+        protocol? and map_size(docs.callbacks) > 1 -> "Functions"
+        protocol? -> "Function"
+        map_size(docs.callbacks) > 1 -> "Callbacks"
+        true -> "Callback"
+      end
+
     module_callbacks =
       docs
       |> module_callbacks(kind)
-      |> Markdown.section(header: "Callbacks")
+      |> Markdown.section(header: module_callbacks_header)
 
     module_docs =
       [entry_doc_content(docs.doc), module_callbacks]
@@ -228,41 +238,120 @@ defmodule Expert.Provider.Handlers.Hover do
   end
 
   defp module_callbacks(%Docs{} = docs, :module) do
-    docs.callbacks
-    |> Map.values()
-    |> List.flatten()
-    |> sort_entries()
-    |> Enum.map_join("\n", fn %Docs.Entry{} = entry ->
-      header =
-        entry
-        |> entry_defs()
-        |> String.trim()
-        |> Markdown.code_block()
+    if protocol?(docs, :module) do
+      docs.functions_and_macros
+      |> Map.values()
+      |> List.flatten()
+      |> sort_entries()
+      |> Enum.filter(fn %Docs.Entry{} = entry ->
+        docs.callbacks
+        |> Map.get(entry.name, [])
+        |> MapSet.new(& &1.arity)
+        |> MapSet.member?(entry.arity)
+      end)
+      |> Enum.map_join("\n", fn %Docs.Entry{} = entry ->
+        header =
+          entry
+          |> protocol_defs()
+          |> String.trim()
+          |> Markdown.code_block()
 
-      Markdown.join_sections([header, entry_doc_content(entry.doc)])
-    end)
+        Markdown.join_sections([header, entry_doc_content(entry.doc)])
+      end)
+    else
+      docs.callbacks
+      |> Map.values()
+      |> List.flatten()
+      |> sort_entries()
+      |> Enum.map_join("\n", fn %Docs.Entry{} = entry ->
+        header =
+          entry
+          |> entry_defs()
+          |> String.trim()
+          |> Markdown.code_block()
+
+        Markdown.join_sections([header, entry_doc_content(entry.doc)])
+      end)
+    end
   end
 
   defp module_callbacks(_docs, :struct), do: ""
+
+  defp behaviour?(%Docs{} = docs, :module), do: map_size(docs.callbacks) > 0
+  defp behaviour?(%Docs{}, :struct), do: false
+
+  defp protocol?(%Docs{metadata: metadata}, :module) do
+    Protocol in Map.get(metadata, :behaviours, [])
+  end
+
+  defp protocol?(%Docs{}, :struct), do: false
+
+  defp exception?(%Docs{metadata: metadata}, :module) do
+    Exception in Map.get(metadata, :behaviours, [])
+  end
+
+  defp exception?(%Docs{}, :struct), do: false
+
+  defp protocol_defs(%Docs.Entry{} = entry) do
+    [entry_defs(entry), "def #{entry_signature(entry)}"]
+    |> Markdown.join_sections("\n")
+  end
 
   defp module_metadata(%Docs{metadata: metadata} = docs, kind) do
     module_kind =
       [module_kind(docs, kind), entry_doc_since(metadata)]
       |> Markdown.join_sections(" ")
 
-    Markdown.join_sections([module_kind, module_doc_deprecated(docs, kind)])
+    [
+      module_kind,
+      module_doc_deprecated(docs, kind),
+      module_behaviours(docs, kind)
+    ]
+    |> Markdown.join_sections()
   end
 
   defp module_kind(%Docs{} = docs, kind) do
-    kind = if map_size(docs.callbacks) > 0, do: "behaviour", else: kind
-    "**Kind:** _#{kind}_"
+    cond do
+      protocol?(docs, kind) -> "**Kind:** _protocol_"
+      exception?(docs, kind) -> "**Kind:** _exception_"
+      behaviour?(docs, kind) -> "**Kind:** _behaviour_"
+      true -> "**Kind:** _#{kind}_"
+    end
   end
 
   defp module_doc_deprecated(%Docs{metadata: metadata} = docs, kind) do
     cond do
-      metadata[:deprecated] && map_size(docs.callbacks) > 0 -> "**This behaviour is deprecated.**"
-      metadata[:deprecated] -> "**This #{kind} is deprecated.**"
-      true -> ""
+      metadata[:deprecated] && protocol?(docs, kind) ->
+        "**This protocol is deprecated. #{metadata[:deprecated]}.**"
+
+      metadata[:deprecated] && exception?(docs, kind) ->
+        "**This exception is deprecated. #{metadata[:deprecated]}.**"
+
+      metadata[:deprecated] && behaviour?(docs, kind) ->
+        "**This behaviour is deprecated. #{metadata[:deprecated]}.**"
+
+      metadata[:deprecated] ->
+        "**This #{kind} is deprecated. #{metadata[:deprecated]}.**"
+
+      true ->
+        ""
+    end
+  end
+
+  defp module_behaviours(%Docs{metadata: metadata}, :module) do
+    with [_ | _] = behaviours <- metadata[:behaviours],
+         [_ | _] = names <- behaviour_names(behaviours) do
+      "**Implements:** #{Enum.join(names, ", ")}"
+    else
+      _ -> ""
+    end
+  end
+
+  defp module_behaviours(%Docs{}, :struct), do: ""
+
+  defp behaviour_names(behaviours) do
+    for behaviour <- behaviours, behaviour not in [Protocol, Exception] do
+      "`#{Ast.Module.name(behaviour)}`"
     end
   end
 
@@ -419,9 +508,14 @@ defmodule Expert.Provider.Handlers.Hover do
 
   defp entry_doc_deprecated(%Docs.Entry{kind: kind, metadata: metadata}) do
     cond do
-      metadata[:deprecated] && metadata[:guard] -> "**This guard is deprecated.**"
-      metadata[:deprecated] -> "**This #{kind} is deprecated.**"
-      true -> ""
+      metadata[:deprecated] && metadata[:guard] ->
+        "**This guard is deprecated. #{metadata[:deprecated]}.**"
+
+      metadata[:deprecated] ->
+        "**This #{kind} is deprecated. #{metadata[:deprecated]}.**"
+
+      true ->
+        ""
     end
   end
 

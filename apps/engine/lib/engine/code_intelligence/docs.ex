@@ -32,7 +32,7 @@ defmodule Engine.CodeIntelligence.Docs do
     end
   end
 
-  @known_metadata [:since, :deprecated]
+  @known_metadata [:since, :deprecated, :behaviours]
 
   defp parse_docs(module, beam) do
     case Modules.fetch_docs(beam) do

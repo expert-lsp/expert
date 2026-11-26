@@ -158,7 +158,12 @@ defmodule Engine.CodeIntelligence.Hover do
       [kind(metadata, kind), doc_since(metadata)]
       |> join_sections(" ")
 
-    join_sections([kind_signature, doc_deprecated(metadata, kind)])
+    [
+      kind_signature,
+      doc_deprecated(metadata, kind),
+      behaviours(metadata)
+    ]
+    |> join_sections()
   end
 
   defp kind(:attribute), do: "**Kind:** _module attribute_"
@@ -166,8 +171,12 @@ defmodule Engine.CodeIntelligence.Hover do
   defp kind(kind), do: "**Kind:** _#{kind}_"
 
   defp kind(metadata, kind) do
-    kind = if metadata[:guard], do: "guard", else: kind
-    "**Kind:** _#{kind}_"
+    cond do
+      protocol?(metadata) -> "**Kind:** _protocol_"
+      exception?(metadata) -> "**Kind:** _exception_"
+      metadata[:guard] -> "**Kind:** _guard_"
+      true -> "**Kind:** _#{kind}_"
+    end
   end
 
   defp doc_content(s) when is_binary(s), do: String.trim(s)
@@ -180,15 +189,44 @@ defmodule Engine.CodeIntelligence.Hover do
 
   defp doc_deprecated(metadata, kind) do
     cond do
-      metadata[:deprecated] && metadata[:guard] -> "**This guard is deprecated.**"
-      metadata[:deprecated] -> "**This #{kind} is deprecated.**"
-      true -> ""
+      metadata[:deprecated] && protocol?(metadata) ->
+        "**This protocol is deprecated. #{metadata[:deprecated]}.**"
+
+      metadata[:deprecated] && exception?(metadata) ->
+        "**This exception is deprecated. #{metadata[:deprecated]}.**"
+
+      metadata[:deprecated] && metadata[:guard] ->
+        "**This guard is deprecated. #{metadata[:deprecated]}.**"
+
+      metadata[:deprecated] ->
+        "**This #{kind} is deprecated. #{metadata[:deprecated]}.**"
+
+      true ->
+        ""
+    end
+  end
+
+  defp behaviours(metadata) do
+    with [_ | _] = behaviours <- metadata[:behaviours],
+         [_ | _] = names <- behaviour_names(behaviours) do
+      "**Implements:** #{Enum.join(names, ", ")}"
+    else
+      _ -> ""
+    end
+  end
+
+  defp behaviour_names(behaviours) do
+    for behaviour <- behaviours, behaviour not in [Protocol, Exception] do
+      "`#{inspect(behaviour)}`"
     end
   end
 
   defp defs(specs) when is_list(specs), do: Enum.join(specs, "\n")
   defp defs(spec) when is_binary(spec), do: spec
   defp defs(_), do: ""
+
+  defp protocol?(metadata), do: Protocol in Map.get(metadata, :behaviours, [])
+  defp exception?(metadata), do: Exception in Map.get(metadata, :behaviours, [])
 
   defp to_lsp_range(document, %{begin: {start_line, start_col}, end: {end_line, end_col}}) do
     Range.new(
