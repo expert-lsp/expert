@@ -541,6 +541,10 @@ defmodule Expert.Provider.Handlers.Hover do
     Enum.map_join(entry.defs, "\n", &("@callback " <> &1))
   end
 
+  defp entry_defs(%Docs.Entry{kind: :macrocallback} = entry) do
+    Enum.map_join(entry.defs, "\n", &("@macrocallback " <> &1))
+  end
+
   defp sort_entries(entries) do
     Enum.sort_by(entries, &{&1.name, &1.arity})
   end

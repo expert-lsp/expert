@@ -41,6 +41,7 @@ defmodule Engine.CodeIntelligence.Docs do
         function_entries = Map.get(entries_by_kind, :function, [])
         macro_entries = Map.get(entries_by_kind, :macro, [])
         callback_entries = Map.get(entries_by_kind, :callback, [])
+        macrocallback_entries = Map.get(entries_by_kind, :macrocallback, [])
         type_entries = Map.get(entries_by_kind, :type, [])
 
         spec_defs = beam |> Modules.fetch_specs() |> ok_or([])
@@ -54,7 +55,8 @@ defmodule Engine.CodeIntelligence.Docs do
             parse_entries(module, function_entries ++ macro_entries, spec_defs,
               include_not_documented?: true
             ),
-          callbacks: parse_entries(module, callback_entries, callback_defs),
+          callbacks:
+            parse_entries(module, callback_entries ++ macrocallback_entries, callback_defs),
           types: parse_entries(module, type_entries, type_defs),
           metadata: Map.take(meta, @known_metadata)
         }
