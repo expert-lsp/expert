@@ -5,6 +5,7 @@ defmodule Engine.Build.Project do
   alias Engine.Progress
   alias Forge.Internet
   alias Forge.Project
+  alias Mix.Task.Compiler.Diagnostic
 
   require Logger
 
@@ -13,6 +14,12 @@ defmodule Engine.Build.Project do
       with_progress("Building #{Project.display_name(loaded)}", fn token ->
         do_compile(loaded, fetch_deps?, force?, token)
       end)
+    end)
+  end
+
+  def compile(%Project{kind: :script} = project, true, _force?) do
+    Progress.with_progress("Installing dependencies for #{Project.name(project)}", fn _token ->
+      {:done, install_dependencies(project)}
     end)
   end
 
@@ -104,6 +111,30 @@ defmodule Engine.Build.Project do
 
   defp load_modules? do
     Application.get_env(:engine, :load_modules_after_build?, true)
+  end
+
+  defp install_dependencies(%Project{mix_install: {line, arguments}} = project) do
+    {[dependencies | options], _bindings} = Code.eval_string(arguments)
+
+    options =
+      options
+      |> List.first([])
+      |> Keyword.put(:start_applications, false)
+      |> Keyword.put(:consolidate_protocols, false)
+      |> Keyword.delete(:force)
+
+    Mix.install(dependencies, options)
+  rescue
+    error in Mix.Error ->
+      diagnostic = %Diagnostic{
+        file: Project.script_path(project),
+        severity: :error,
+        message: Exception.message(error),
+        compiler_name: "Mix",
+        position: line
+      }
+
+      {:error, Build.Error.refine_diagnostics([diagnostic])}
   end
 
   defp prepare_for_project_build(project, token) do

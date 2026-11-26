@@ -17,9 +17,15 @@ defmodule Expert.Document.Lookup do
 
   If no Mix project is found, lookup returns a bare project rooted at the workspace folder that
   contains the file, or at the file's parent directory when the file is outside any workspace.
+
+  A script that installs its own dependencies with `Mix.install` is a project of its own. Once that
+  project is tracked, lookup returns it for the script. Formatting requests still go to the project
+  that contains the script, since that is where its formatter configuration lives.
   """
 
   alias Expert.Document.Context
+  alias Forge.Ast
+  alias Forge.Ast.Analysis
   alias Forge.Document
   alias Forge.Project
   alias GenLSP.Structures
@@ -68,6 +74,13 @@ defmodule Expert.Document.Lookup do
     end
   end
 
+  def resolve_from_request(%GenLSP.Requests.TextDocumentFormatting{} = request, projects) do
+    with {:ok, %Document{} = document} <- request_document(request) do
+      project = project_for_path(projects, document.path) || discover_project(document.uri)
+      {:ok, Context.new(document.uri, document, project)}
+    end
+  end
+
   def resolve_from_request(request_or_params, projects) when is_list(projects) do
     with {:ok, %Document{} = document} <- request_document(request_or_params) do
       {:ok, resolve(document, projects)}
@@ -77,7 +90,8 @@ defmodule Expert.Document.Lookup do
   @spec owning_project([Project.t()], String.t(), Forge.uri()) :: Project.t()
   def owning_project(projects, path, uri)
       when is_list(projects) and is_binary(path) and is_binary(uri) do
-    project_for_path(projects, path) || discover_project(uri)
+    Enum.find(projects, &(&1.root_uri == uri)) || project_for_path(projects, path) ||
+      discover_project(uri)
   end
 
   @spec projects_for_folders([Structures.WorkspaceFolder.t()]) :: [Project.t()]
@@ -130,6 +144,55 @@ defmodule Expert.Document.Lookup do
     end
   end
 
+  @doc """
+  Returns the project of a script that installs its own dependencies, or nil.
+
+  A document is such a script when it calls `Mix.install` at the top level with literal arguments.
+  Inside a Mix project only `.exs` files are considered.
+  """
+  @spec discover_script_project(Analysis.t()) :: Project.t() | nil
+  def discover_script_project(%Analysis{document: %Document{} = document} = analysis) do
+    with true <-
+           Path.extname(document.path) == ".exs" or is_nil(find_project_root_path(document.path)),
+         {:ok, ast, _comments} <- Ast.from(analysis),
+         {_line, _arguments} = mix_install <- mix_install(ast) do
+      Project.script(document.uri, mix_install)
+    else
+      _ -> nil
+    end
+  end
+
+  defp mix_install(ast) do
+    expressions =
+      case ast do
+        {:__block__, _, expressions} -> expressions
+        expression -> [expression]
+      end
+
+    Enum.find_value(expressions, fn
+      {{:., _, [{:__aliases__, _, [:Mix]}, :install]}, meta, arguments}
+      when length(arguments) in [1, 2] ->
+        if Enum.all?(arguments, &literal?/1) do
+          sources =
+            Enum.map_join(arguments, ", ", &Sourceror.to_string(&1, locals_without_parens: []))
+
+          {Keyword.fetch!(meta, :line), "[#{sources}]"}
+        end
+
+      _ ->
+        nil
+    end)
+  end
+
+  defp literal?(ast) do
+    ast
+    |> Macro.prewalk(fn
+      {:__block__, _, [literal]} -> literal
+      other -> other
+    end)
+    |> Macro.quoted_literal?()
+  end
+
   defp find_project_root_path(path) do
     path =
       path
@@ -149,11 +212,15 @@ defmodule Expert.Document.Lookup do
 
   defp project_for_path(projects, path) do
     projects
-    |> Enum.filter(fn project ->
-      case Project.root_path(project) do
-        root_path when is_binary(root_path) -> Forge.Path.parent_path?(path, root_path)
-        nil -> false
-      end
+    |> Enum.filter(fn
+      %Project{kind: :script} ->
+        false
+
+      project ->
+        case Project.root_path(project) do
+          root_path when is_binary(root_path) -> Forge.Path.parent_path?(path, root_path)
+          nil -> false
+        end
     end)
     |> Enum.max_by(fn project -> project |> Project.root_path() |> byte_size() end, fn -> nil end)
   end

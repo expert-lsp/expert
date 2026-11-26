@@ -229,6 +229,147 @@ defmodule Expert.Document.LookupTest do
     end
   end
 
+  describe "discover_script_project/1" do
+    @describetag :tmp_dir
+
+    defp script_analysis(directory, name, text) do
+      path = Path.join(directory, name)
+      File.write!(path, text)
+
+      path
+      |> Document.Path.to_uri()
+      |> Document.new(text, 1)
+      |> Forge.Ast.analyze()
+    end
+
+    test "returns a script project with the arguments of the call as written", %{tmp_dir: tmp_dir} do
+      analysis =
+        script_analysis(tmp_dir, "fetch.exs", """
+        IO.puts("start")
+        Mix.install([:jason, {:req, "~> 0.5"}], config: [req: [key: "a \\"b\\""]])
+        """)
+
+      with_workspace(Workspace.new([tmp_dir]), fn ->
+        assert %Project{kind: :script} = project = Lookup.discover_script_project(analysis)
+        assert project.root_uri == analysis.document.uri
+
+        assert project.mix_install ==
+                 {2, ~S|[[:jason, {:req, "~> 0.5"}], [config: [req: [key: "a \"b\""]]]]|}
+      end)
+    end
+
+    test "returns the same arguments however the call is formatted", %{tmp_dir: tmp_dir} do
+      with_workspace(Workspace.new([tmp_dir]), fn ->
+        one_line = script_analysis(tmp_dir, "fetch.exs", "Mix.install([:jason])\n")
+
+        many_lines =
+          script_analysis(tmp_dir, "fetch.exs", "# setup\nMix.install([\n  :jason\n])\n")
+
+        assert %Project{mix_install: {1, arguments}} = Lookup.discover_script_project(one_line)
+        assert %Project{mix_install: {2, ^arguments}} = Lookup.discover_script_project(many_lines)
+      end)
+    end
+
+    test "considers an .ex file outside any Mix project", %{tmp_dir: tmp_dir} do
+      analysis = script_analysis(tmp_dir, "fetch.ex", "Mix.install([:jason])\n")
+
+      with_workspace(Workspace.new([tmp_dir]), fn ->
+        assert %Project{kind: :script} = Lookup.discover_script_project(analysis)
+      end)
+    end
+
+    test "considers only .exs files inside a Mix project", %{tmp_dir: tmp_dir} do
+      File.write!(Path.join(tmp_dir, "mix.exs"), "")
+
+      with_workspace(Workspace.new([tmp_dir]), fn ->
+        script = script_analysis(tmp_dir, "fetch.exs", "Mix.install([:jason])\n")
+        assert %Project{kind: :script} = Lookup.discover_script_project(script)
+
+        module = script_analysis(tmp_dir, "fetch.ex", "Mix.install([:jason])\n")
+        assert Lookup.discover_script_project(module) == nil
+      end)
+    end
+
+    test "returns nil when an argument is not a literal", %{tmp_dir: tmp_dir} do
+      analysis =
+        script_analysis(tmp_dir, "fetch.exs", """
+        deps = [:jason]
+        Mix.install(deps)
+        """)
+
+      with_workspace(Workspace.new([tmp_dir]), fn ->
+        assert Lookup.discover_script_project(analysis) == nil
+      end)
+    end
+
+    test "returns nil when the call is not at the top level", %{tmp_dir: tmp_dir} do
+      analysis =
+        script_analysis(tmp_dir, "fetch.exs", """
+        defmodule Setup do
+          def run, do: Mix.install([:jason])
+        end
+        """)
+
+      with_workspace(Workspace.new([tmp_dir]), fn ->
+        assert Lookup.discover_script_project(analysis) == nil
+      end)
+    end
+  end
+
+  describe "a tracked script project" do
+    @describetag :tmp_dir
+
+    setup %{tmp_dir: tmp_dir} do
+      script_path = Path.join(tmp_dir, "fetch.exs")
+      File.write!(script_path, "Mix.install([:jason])\n")
+
+      directory = tmp_dir |> Document.Path.to_uri() |> Project.bare()
+      script = script_path |> Document.Path.to_uri() |> Project.script({1, "[[:jason]]"})
+
+      [
+        script_path: script_path,
+        projects: [directory, script],
+        directory: directory,
+        script: script
+      ]
+    end
+
+    test "owns the script", %{script_path: script_path, projects: projects, script: script} do
+      assert Lookup.resolve(make_document(script_path), projects).project == script
+      assert Lookup.resolve(make_document(script_path), Enum.reverse(projects)).project == script
+    end
+
+    test "does not own the other files next to the script", %{
+      tmp_dir: tmp_dir,
+      projects: projects,
+      directory: directory
+    } do
+      other = make_document(Path.join(tmp_dir, "other.exs"))
+
+      assert Lookup.resolve(other, projects).project == directory
+      assert Lookup.resolve(other, Enum.reverse(projects)).project == directory
+    end
+
+    test "leaves formatting the script to the project that contains it", %{
+      script_path: script_path,
+      projects: projects,
+      directory: directory
+    } do
+      uri = Document.Path.to_uri(script_path)
+      :ok = Document.Store.open(uri, "Mix.install([:jason])\n", 1, "elixir")
+
+      request = %GenLSP.Requests.TextDocumentFormatting{
+        id: 1,
+        params: %GenLSP.Structures.DocumentFormattingParams{
+          text_document: %GenLSP.Structures.TextDocumentIdentifier{uri: uri},
+          options: %GenLSP.Structures.FormattingOptions{tab_size: 2, insert_spaces: true}
+        }
+      }
+
+      assert {:ok, %Context{project: ^directory}} = Lookup.resolve_from_request(request, projects)
+    end
+  end
+
   describe "find_project_root_uri/1" do
     test "returns nil for a document outside any project" do
       assert Lookup.find_project_root_uri("file:///tmp/orphan.ex") == nil

@@ -3,9 +3,11 @@ defmodule Expert.Project.Diagnostics do
 
   import Forge.EngineApi.Messages
 
+  alias Expert.Document.Lookup
   alias Expert.EngineApi
   alias Expert.Project.Diagnostics.State
   alias Expert.Project.EngineRuntime
+  alias Expert.Project.Store
   alias Forge.Ast.Analysis
   alias Forge.Diagnostic
   alias Forge.Document
@@ -114,22 +116,29 @@ defmodule Expert.Project.Diagnostics do
         file_diagnostics(uri: uri, build_number: build_number, diagnostics: diagnostics),
         %State{} = state
       ) do
-    state = State.clear_stale_project_diagnostics(state, uri)
+    owner = Lookup.owning_project(Store.projects(), Document.Path.from_uri(uri), uri)
 
-    state =
-      case diagnostics do
-        [] ->
-          State.clear(state, uri)
+    # Another project's engine compiles the document too when it formats it
+    if owner.root_uri == state.project.root_uri do
+      state = State.clear_stale_project_diagnostics(state, uri)
 
-        diagnostics ->
-          Enum.reduce(diagnostics, state, fn diagnostic, state ->
-            State.add_file(state, build_number, diagnostic)
-          end)
-      end
+      state =
+        case diagnostics do
+          [] ->
+            State.clear(state, uri)
 
-    publish_diagnostics(state)
+          diagnostics ->
+            Enum.reduce(diagnostics, state, fn diagnostic, state ->
+              State.add_file(state, build_number, diagnostic)
+            end)
+        end
 
-    {:noreply, state}
+      publish_diagnostics(state)
+
+      {:noreply, state}
+    else
+      {:noreply, state}
+    end
   end
 
   @impl GenServer

@@ -225,6 +225,34 @@ defmodule Expert.Search.Indexer.PathsTest do
     end
 
     @tag :tmp_dir
+    test "a script project has its script and the beams of the engine's build", %{tmp_dir: root} do
+      script = write_file!(Path.join(root, "fetch.exs"), "Mix.install([:req])")
+      write_file!(Path.join(root, "other.exs"), "IO.puts(1)")
+      project = script |> Forge.Document.Path.to_uri() |> Project.script({1, "[[:req]]"})
+      build_path = Path.join(root, "build")
+
+      beam = Path.join([build_path, "lib", "req", "ebin", "Elixir.Req.beam"])
+      write_file!(beam, "fixture")
+
+      paths =
+        Paths.for_project(project, fn ^project ->
+          {:ok, %{build_path: build_path, dependency_apps: [:req]}}
+        end)
+
+      assert paths.source_paths == [script]
+      assert paths.beam_paths == [beam]
+      assert paths.applications == %{Path.dirname(beam) => :req}
+    end
+
+    @tag :tmp_dir
+    test "a script project has only its script before its engine starts", %{tmp_dir: root} do
+      script = write_file!(Path.join(root, "fetch.exs"), "Mix.install([:req])")
+      project = script |> Forge.Document.Path.to_uri() |> Project.script({1, "[[:req]]"})
+
+      assert Paths.from_disk(project) == %Paths{source_paths: [script]}
+    end
+
+    @tag :tmp_dir
     test "does not include project-local default build files", %{tmp_dir: tmp_dir} do
       with_env("MIX_BUILD_PATH", native_join([tmp_dir, ".expert", "build", "dev"]))
 
