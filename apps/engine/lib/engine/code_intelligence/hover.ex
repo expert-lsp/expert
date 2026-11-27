@@ -99,6 +99,96 @@ defmodule Engine.CodeIntelligence.Hover do
 
   defp format_doc(_), do: nil
 
+  @one_line_header_cutoff 50
+
+  defp header(mod, :module), do: inspect(mod)
+
+  defp header({mod, name, args}, kind) when kind in [:function, :macro] do
+    mod = inspect(mod)
+
+    case {mod, last_module_name(mod)} do
+      {module_name, module_name} ->
+        "#{module_name}.#{name}(#{Enum.join(args, ", ")})"
+
+      {module_name, last_module_name} ->
+        one_line_header = "#{module_name}.#{name}(#{Enum.join(args, ", ")})"
+
+        if String.length(one_line_header) >= @one_line_header_cutoff do
+          "#{module_name}\n\n#{last_module_name}.#{name}(#{Enum.join(args, ", ")})"
+        else
+          one_line_header
+        end
+    end
+  end
+
+  defp header({mod, name, args, arity}, :type) do
+    mod = inspect(mod)
+
+    case {mod, last_module_name(mod)} do
+      {"nil", _} ->
+        "#{name}(#{Enum.join(args, ", ")})"
+
+      {module_name, module_name} ->
+        "#{module_name}.#{name}/#{arity}"
+
+      {module_name, last_module_name} ->
+        one_line_header = "#{module_name}.#{name}/#{arity}"
+
+        if String.length(one_line_header) >= @one_line_header_cutoff do
+          "#{module_name}\n\n#{last_module_name}.#{name}/#{arity}"
+        else
+          one_line_header
+        end
+    end
+  end
+
+  defp header(name, kind) when kind in [:variable, :keyword], do: name
+  defp header(name, :attribute), do: "@#{name}"
+  defp header(_name, _kind), do: ""
+
+  defp last_module_name(module_name) do
+    module_name
+    |> String.split(".")
+    |> List.last()
+  end
+
+  defp metadata(metadata, kind) do
+    kind_signature =
+      [kind(metadata, kind), doc_since(metadata)]
+      |> join_sections(" ")
+
+    join_sections([kind_signature, doc_deprecated(metadata, kind)])
+  end
+
+  defp kind(:attribute), do: "**Kind:** _module attribute_"
+  defp kind(:keyword), do: "**Kind:** _reserved keyword_"
+  defp kind(kind), do: "**Kind:** _#{kind}_"
+
+  defp kind(metadata, kind) do
+    kind = if metadata[:guard], do: "guard", else: kind
+    "**Kind:** _#{kind}_"
+  end
+
+  defp doc_content(s) when is_binary(s), do: String.trim(s)
+  defp doc_content(_), do: nil
+
+  defp doc_since(%{since: nil}), do: ""
+  defp doc_since(%{since: ""}), do: ""
+  defp doc_since(%{since: version}), do: "(_since_ `#{version}`)"
+  defp doc_since(_metadata), do: ""
+
+  defp doc_deprecated(metadata, kind) do
+    cond do
+      metadata[:deprecated] && metadata[:guard] -> "**This guard is deprecated.**"
+      metadata[:deprecated] -> "**This #{kind} is deprecated.**"
+      true -> ""
+    end
+  end
+
+  defp defs(specs) when is_list(specs), do: Enum.join(specs, "\n")
+  defp defs(spec) when is_binary(spec), do: spec
+  defp defs(_), do: ""
+
   defp to_lsp_range(document, %{begin: {start_line, start_col}, end: {end_line, end_col}}) do
     Range.new(
       Position.new(document, start_line, start_col),
