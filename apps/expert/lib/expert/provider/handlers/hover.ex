@@ -355,26 +355,8 @@ defmodule Expert.Provider.Handlers.Hover do
 
   @one_line_header_cutoff 50
 
-  defp entry_header(%Docs.Entry{kind: :type} = entry) do
-    module_name = Ast.Module.name(entry.module)
-
-    case {module_name, last_module_name(module_name)} do
-      {module_name, module_name} ->
-        "#{module_name}.#{entry.name}/#{entry.arity}"
-
-      {module_name, last_module_name} ->
-        one_line_header = "#{module_name}.#{entry.name}/#{entry.arity}"
-
-        if String.length(one_line_header) >= @one_line_header_cutoff do
-          "#{module_name}\n\n#{last_module_name}.#{entry.name}/#{entry.arity}"
-        else
-          one_line_header
-        end
-    end
-  end
-
-  defp entry_header(%Docs.Entry{kind: kind} = entry) when kind in [:function, :macro] do
-    [signature | _] = entry.signature
+  defp entry_header(%Docs.Entry{} = entry) do
+    signature = entry_signature(entry)
     module_name = Ast.Module.name(entry.module)
 
     case {module_name, last_module_name(module_name)} do
@@ -389,6 +371,22 @@ defmodule Expert.Provider.Handlers.Hover do
         else
           one_line_header
         end
+    end
+  end
+
+  defp entry_signature(%Docs.Entry{kind: kind} = entry) do
+    case {entry.signature, kind} do
+      {[signature | _], _kind} ->
+        signature
+
+      {_signature, :type} ->
+        entry.defs
+        |> List.first()
+        |> String.split("::", parts: 2)
+        |> List.first()
+        |> String.split(" ", parts: 2)
+        |> List.last()
+        |> String.trim()
     end
   end
 
