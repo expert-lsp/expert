@@ -35,66 +35,84 @@ defmodule Engine.CodeIntelligence.Hover do
   defp format_docs(docs) do
     docs
     |> Enum.map(&format_doc/1)
-    |> Enum.reject(&is_nil/1)
-    |> Enum.join("\n\n---\n\n")
+    |> join_sections(separator())
   end
 
-  defp format_doc(%{kind: :module, module: mod, docs: docs}) do
-    header = "```elixir\n#{inspect(mod)}\n```"
-    join_parts([header, docs])
+  defp format_doc(%{kind: :module, module: mod, metadata: metadata, docs: docs}) do
+    header = mod |> header(:module) |> String.trim() |> code_block()
+    docs = docs |> doc_content() |> section(header: "Documentation", header_level: 1)
+
+    [header, metadata(metadata, :module), docs] |> join_sections(separator())
   end
 
   defp format_doc(%{
          kind: kind,
          module: mod,
          function: fun,
+         arity: _arity,
          args: args,
+         metadata: metadata,
          specs: specs,
          docs: docs
        })
        when kind in [:function, :macro] do
-    prefix = if kind == :macro, do: "(macro) ", else: ""
-    signature = "#{prefix}#{inspect(mod)}.#{fun}(#{Enum.join(args, ", ")})"
+    header = {mod, fun, args} |> header(kind) |> String.trim() |> code_block()
+    defs_header = if Enum.count_until(specs, 2) > 1, do: "Specs", else: "Spec"
 
-    specs_text =
-      case specs do
-        [] -> ""
-        _ -> Enum.join(specs, "\n")
-      end
+    defs =
+      specs
+      |> defs()
+      |> String.trim()
+      |> code_block()
+      |> section(header: defs_header, header_level: 1)
 
-    header =
-      [signature, specs_text]
-      |> Enum.reject(&(&1 == ""))
-      |> Enum.join("\n")
+    docs = docs |> doc_content() |> section(header: "Documentation", header_level: 1)
 
-    header_block = "```elixir\n#{header}\n```"
-    join_parts([header_block, docs])
+    [header, metadata(metadata, kind), defs, docs] |> join_sections(separator())
   end
 
-  defp format_doc(%{kind: :type, module: mod, type: type, spec: spec, docs: docs}) do
-    header_text = if mod, do: "#{inspect(mod)}.#{type}", else: "#{type}"
+  defp format_doc(%{
+         kind: :type,
+         module: mod,
+         type: type,
+         arity: arity,
+         args: args,
+         metadata: metadata,
+         spec: spec,
+         docs: docs
+       }) do
+    header = {mod, type, args, arity} |> header(:type) |> String.trim() |> code_block()
 
-    header =
-      [header_text, spec]
-      |> Enum.reject(&is_nil/1)
-      |> Enum.join("\n")
+    defs =
+      spec
+      |> defs()
+      |> String.trim()
+      |> code_block()
+      |> section(header: "Definition", header_level: 1)
 
-    header_block = "```elixir\n#{header}\n```"
-    join_parts([header_block, docs])
+    docs = docs |> doc_content() |> section(header: "Documentation", header_level: 1)
+
+    [header, metadata(metadata, :type), defs, docs] |> join_sections(separator())
   end
 
-  defp format_doc(%{kind: :variable, name: name}) do
-    "```elixir\n#{name}\n```"
+  defp format_doc(%{kind: :variable, name: name, type: _type}) do
+    header = name |> header(:variable) |> String.trim() |> code_block()
+
+    [header, kind(:variable)] |> join_sections(separator())
   end
 
   defp format_doc(%{kind: :attribute, name: name, docs: docs}) do
-    header = "```elixir\n@#{name}\n```"
-    join_parts([header, docs])
+    header = name |> header(:attribute) |> String.trim() |> code_block()
+    docs = docs |> doc_content() |> section(header: "Documentation", header_level: 1)
+
+    [header, kind(:attribute), docs] |> join_sections(separator())
   end
 
   defp format_doc(%{kind: :keyword, name: name, docs: docs}) do
-    header = "```elixir\n#{name}\n```"
-    join_parts([header, docs])
+    header = name |> header(:keyword) |> String.trim() |> code_block()
+    docs = docs |> doc_content() |> section(header: "Documentation", header_level: 1)
+
+    [header, kind(:keyword), docs] |> join_sections(separator())
   end
 
   defp format_doc(_), do: nil
