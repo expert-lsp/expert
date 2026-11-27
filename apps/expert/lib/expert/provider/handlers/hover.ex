@@ -152,13 +152,18 @@ defmodule Expert.Provider.Handlers.Hover do
   end
 
   defp hover_content({:module_attribute, module, attribute_name}, %Project{} = project) do
-    case module_attribute_definition_text(project, module, attribute_name) do
-      {:ok, definition_text} ->
-        {:ok, Markdown.code_block(definition_text)}
+    with false <- reserved_attribute?(attribute_name),
+         {:ok, definition_text} <-
+           module_attribute_definition_text(project, module, attribute_name) do
+      {:ok, attribute_content(definition_text)}
+    else
+      true ->
+        # Fall back to using ElixirSense for reserved attributes
+        {:error, :reserved}
 
       {:error, _} ->
         # Fall back to just showing the attribute name
-        {:ok, Markdown.code_block("@#{attribute_name}")}
+        {:ok, attribute_content("@#{attribute_name}")}
     end
   end
 
@@ -292,9 +297,22 @@ defmodule Expert.Provider.Handlers.Hover do
     |> Markdown.join_sections(Markdown.separator())
   end
 
+  defp attribute_content(attribute) do
+    header = attribute |> String.trim() |> Markdown.code_block()
+
+    [header, "**Kind:** _module attribute_"] |> Markdown.join_sections(Markdown.separator())
+  end
+
+  defp reserved_attribute?(attribute_name) do
+    Module.reserved_attributes() |> Map.has_key?(attribute_name)
+  end
+
   defp module_attribute_definition_text(%Project{} = project, module, attribute_name) do
     case Store.exact(project, "@#{attribute_name}", type: :module_attribute, subtype: :definition) do
       {:ok, []} ->
+        {:error, :no_definition}
+
+      [] ->
         {:error, :no_definition}
 
       {:ok, entries} ->
