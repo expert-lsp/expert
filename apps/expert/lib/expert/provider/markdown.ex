@@ -26,7 +26,10 @@ defmodule Expert.Provider.Markdown do
   """
   @spec code_block(String.t(), [opt]) :: markdown
         when opt: {:lang, String.t()}
-  def code_block(content, opts \\ []) do
+  def code_block(content, opts \\ [])
+  def code_block("", _opts), do: ""
+
+  def code_block(content, opts) do
     lang = Keyword.get(opts, :lang, "elixir")
 
     """
@@ -45,8 +48,11 @@ defmodule Expert.Provider.Markdown do
     * `:header_level` - Defaults to `2`.
 
   """
-  @spec section(markdown, [opt]) :: markdown
+  @spec section(markdown | nil, [opt]) :: markdown
         when opt: {:header, markdown} | {:header_level, pos_integer()}
+  def section(nil, _opts), do: ""
+  def section("", _opts), do: ""
+
   def section(content, opts) do
     header = Keyword.fetch!(opts, :header)
     header_level = Keyword.get(opts, :header_level, 2)
@@ -58,10 +64,10 @@ defmodule Expert.Provider.Markdown do
     """
   end
 
-  @doc """
-  Joins multiple Markdown sections.
+  @doc ~S"""
+  Joins multiple Markdown sections using `joiner` as a separator. Defaults to `"\n\n"`.
   """
-  @spec join_sections([markdown | nil]) :: markdown
+  @spec join_sections([markdown | nil], String.t()) :: markdown
   def join_sections(sections, joiner \\ "\n\n") when is_list(sections) do
     with_rules =
       sections
