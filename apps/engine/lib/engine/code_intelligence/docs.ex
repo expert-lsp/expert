@@ -32,9 +32,11 @@ defmodule Engine.CodeIntelligence.Docs do
     end
   end
 
+  @known_metadata [:since, :deprecated]
+
   defp parse_docs(module, beam) do
     case Modules.fetch_docs(beam) do
-      {:ok, {:docs_v1, _anno, _lang, _format, module_doc, _meta, entries}} ->
+      {:ok, {:docs_v1, _anno, _lang, _format, module_doc, meta, entries}} ->
         entries_by_kind = Enum.group_by(entries, &doc_kind/1)
         function_entries = Map.get(entries_by_kind, :function, [])
         macro_entries = Map.get(entries_by_kind, :macro, [])
@@ -53,7 +55,8 @@ defmodule Engine.CodeIntelligence.Docs do
               include_not_documented?: true
             ),
           callbacks: parse_entries(module, callback_entries, callback_defs),
-          types: parse_entries(module, type_entries, type_defs)
+          types: parse_entries(module, type_entries, type_defs),
+          metadata: Map.take(meta, @known_metadata)
         }
 
         {:ok, result}

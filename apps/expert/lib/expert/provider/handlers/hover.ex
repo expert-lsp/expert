@@ -111,24 +111,8 @@ defmodule Expert.Provider.Handlers.Hover do
 
   defp hover_content({kind, module}, %Project{} = project) when kind in [:module, :struct] do
     case EngineApi.docs(project, module, exclude_hidden: false) do
-      {:ok, %Docs{} = module_docs} ->
-        header = module_header(kind, module_docs)
-        types = module_header_types(kind, module_docs)
-
-        additional_sections = [
-          module_doc(module_docs.doc),
-          module_footer(kind, module_docs)
-        ]
-
-        if Enum.all?([types | additional_sections], &empty?/1) do
-          {:error, :no_doc}
-        else
-          header_block = "#{header}\n\n#{types}" |> String.trim() |> Markdown.code_block()
-          {:ok, Markdown.join_sections([header_block | additional_sections])}
-        end
-
-      _ ->
-        {:error, :not_found}
+      {:ok, %Docs{} = module_docs} -> {:ok, module_content(module_docs, kind)}
+      _ -> {:error, :not_found}
     end
   end
 
@@ -186,17 +170,51 @@ defmodule Expert.Provider.Handlers.Hover do
     Store.resolve_mfa(project, module, fun, arity)
   end
 
-  defp module_header(:module, %Docs{module: module}) do
+  defp module_content(%Docs{} = docs, kind) do
+    module_header = docs |> module_header(kind) |> String.trim() |> Markdown.code_block()
+
+    module_defs_header =
+      if docs.types |> Map.get(:t, []) |> Enum.count_until(2) > 1,
+        do: "Definitions",
+        else: "Definition"
+
+    module_defs =
+      docs
+      |> module_defs(kind)
+      |> String.trim()
+      |> Markdown.code_block()
+      |> Markdown.section(header: module_defs_header, header_level: 1)
+
+    module_callbacks =
+      docs
+      |> module_callbacks(kind)
+      |> Markdown.section(header: "Callbacks")
+
+    module_docs =
+      [entry_doc_content(docs.doc), module_callbacks]
+      |> Markdown.join_sections()
+      |> Markdown.section(header: "Documentation", header_level: 1)
+
+    [
+      module_header,
+      module_metadata(docs, kind),
+      module_defs,
+      module_docs
+    ]
+    |> Markdown.join_sections(Markdown.separator())
+  end
+
+  defp module_header(%Docs{module: module}, :module) do
     Ast.Module.name(module)
   end
 
-  defp module_header(:struct, %Docs{module: module}) do
+  defp module_header(%Docs{module: module}, :struct) do
     "%#{Ast.Module.name(module)}{}"
   end
 
-  defp module_header_types(:module, %Docs{}), do: ""
+  defp module_defs(%Docs{}, :module), do: ""
 
-  defp module_header_types(:struct, %Docs{} = docs) do
+  defp module_defs(%Docs{} = docs, :struct) do
     docs.types
     |> Map.get(:t, [])
     |> sort_entries()
@@ -204,18 +222,44 @@ defmodule Expert.Provider.Handlers.Hover do
     |> Enum.join("\n\n")
   end
 
-  defp module_doc(s) when is_binary(s), do: s
-  defp module_doc(_), do: nil
+  defp module_callbacks(%Docs{} = docs, :module) do
+    docs.callbacks
+    |> Map.values()
+    |> List.flatten()
+    |> sort_entries()
+    |> Enum.map_join("\n", fn %Docs.Entry{} = entry ->
+      header =
+        entry
+        |> entry_defs()
+        |> String.trim()
+        |> Markdown.code_block()
 
-  defp module_footer(:module, docs) do
-    callbacks = format_callbacks(docs.callbacks)
-
-    if !empty?(callbacks) do
-      Markdown.section(callbacks, header: "Callbacks")
-    end
+      Markdown.join_sections([header, entry_doc_content(entry.doc)])
+    end)
   end
 
-  defp module_footer(:struct, _docs), do: nil
+  defp module_callbacks(_docs, :struct), do: ""
+
+  defp module_metadata(%Docs{metadata: metadata} = docs, kind) do
+    module_kind =
+      [module_kind(docs, kind), entry_doc_since(metadata)]
+      |> Markdown.join_sections(" ")
+
+    Markdown.join_sections([module_kind, module_doc_deprecated(docs, kind)])
+  end
+
+  defp module_kind(%Docs{} = docs, kind) do
+    kind = if map_size(docs.callbacks) > 0, do: "behaviour", else: kind
+    "**Kind:** _#{kind}_"
+  end
+
+  defp module_doc_deprecated(%Docs{metadata: metadata} = docs, kind) do
+    cond do
+      metadata[:deprecated] && map_size(docs.callbacks) > 0 -> "**This behaviour is deprecated.**"
+      metadata[:deprecated] -> "**This #{kind} is deprecated.**"
+      true -> ""
+    end
+  end
 
   defp entry_content(%Docs.Entry{kind: kind} = entry) do
     entry_header = entry |> entry_header() |> String.trim() |> Markdown.code_block()
@@ -383,32 +427,11 @@ defmodule Expert.Provider.Handlers.Hover do
     Enum.map_join(entry.defs, "\n", &("@spec " <> &1))
   end
 
-  defp format_callbacks(callbacks) do
-    callbacks
-    |> Map.values()
-    |> List.flatten()
-    |> sort_entries()
-    |> Enum.map_join("\n", fn %Docs.Entry{} = entry ->
-      header =
-        entry.defs
-        |> Enum.map_join("\n", &("@callback " <> &1))
-        |> Markdown.code_block()
-
-      if is_binary(entry.doc) do
-        """
-        #{header}
-        #{entry_doc_content(entry.doc)}
-        """
-      else
-        header
-      end
-    end)
+  defp entry_defs(%Docs.Entry{kind: :callback} = entry) do
+    Enum.map_join(entry.defs, "\n", &("@callback " <> &1))
   end
 
   defp sort_entries(entries) do
     Enum.sort_by(entries, &{&1.name, &1.arity})
   end
-
-  defp empty?(empty) when empty in [nil, "", []], do: true
-  defp empty?(_), do: false
 end
