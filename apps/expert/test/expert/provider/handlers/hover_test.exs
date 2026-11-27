@@ -161,6 +161,14 @@ defmodule Expert.Provider.Handlers.HoverTest do
       HoverWithDoc
       ```
 
+      ---
+
+      **Kind:** _module_
+
+      ---
+
+      # Documentation
+
       This module has a moduledoc.
       """
 
@@ -181,8 +189,21 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       hovered = "|HoverPrivate"
 
+      expected = """
+      ```elixir
+      HoverPrivate
+      ```
+
+      ---
+
+      **Kind:** _module_
+      """
+
       with_compiled_in(project, code, fn ->
-        assert {:ok, nil} = hover(project, hovered)
+        assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
+        assert result.contents.kind == "markdown"
+        assert result.contents.value == expected
+        assert "«HoverPrivate»" = hovered |> strip_cursor() |> decorate(result.range)
       end)
     end
 
@@ -194,8 +215,21 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       hovered = "|HoverNoDocs"
 
+      expected = """
+      ```elixir
+      HoverNoDocs
+      ```
+
+      ---
+
+      **Kind:** _module_
+      """
+
       with_compiled_in(project, code, fn ->
-        assert {:ok, nil} = hover(project, hovered)
+        assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
+        assert result.contents.kind == "markdown"
+        assert result.contents.value == expected
+        assert "«HoverNoDocs»" = hovered |> strip_cursor() |> decorate(result.range)
       end)
     end
 
@@ -217,6 +251,14 @@ defmodule Expert.Provider.Handlers.HoverTest do
       ```elixir
       HoverBehaviour
       ```
+
+      ---
+
+      **Kind:** _behaviour_
+
+      ---
+
+      # Documentation
 
       This is a custom behaviour.
 
@@ -266,6 +308,14 @@ defmodule Expert.Provider.Handlers.HoverTest do
       ```elixir
       HoverBehaviour
       ```
+
+      ---
+
+      **Kind:** _behaviour_
+
+      ---
+
+      # Documentation
 
       This is a custom behaviour.
 
@@ -317,13 +367,27 @@ defmodule Expert.Provider.Handlers.HoverTest do
       expected = """
       ```elixir
       %StructWithDoc{}
+      ```
 
+      ---
+
+      **Kind:** _struct_
+
+      ---
+
+      # Definition
+
+      ```elixir
       @type t() :: %StructWithDoc{
               bar: integer(),
               baz: {boolean(), reference()},
               foo: String.t()
             }
       ```
+
+      ---
+
+      # Documentation
 
       This module has a moduledoc.
       """
@@ -355,13 +419,27 @@ defmodule Expert.Provider.Handlers.HoverTest do
       expected = """
       ```elixir
       %StructWithDoc{}
+      ```
 
+      ---
+
+      **Kind:** _struct_
+
+      ---
+
+      # Definitions
+
+      ```elixir
       @type t() :: %StructWithDoc{foo: String.t()}
 
       @type t(kind) :: %StructWithDoc{foo: kind}
 
       @type t(kind1, kind2) :: %StructWithDoc{foo: {kind1, kind2}}
       ```
+
+      ---
+
+      # Documentation
 
       This module has a moduledoc.
       """
@@ -392,6 +470,14 @@ defmodule Expert.Provider.Handlers.HoverTest do
       %StructWithDoc{}
       ```
 
+      ---
+
+      **Kind:** _struct_
+
+      ---
+
+      # Documentation
+
       This module has a moduledoc.
       """
 
@@ -421,9 +507,23 @@ defmodule Expert.Provider.Handlers.HoverTest do
       expected = """
       ```elixir
       CallHover.my_fun(x, y)
+      ```
 
+      ---
+
+      **Kind:** _function_
+
+      ---
+
+      # Spec
+
+      ```elixir
       @spec my_fun(integer(), integer()) :: integer()
       ```
+
+      ---
+
+      # Documentation
 
       This function has docs.
       """
@@ -450,7 +550,17 @@ defmodule Expert.Provider.Handlers.HoverTest do
       expected = """
       ```elixir
       CallHover.my_fun(x, y)
+      ```
 
+      ---
+
+      **Kind:** _function_
+
+      ---
+
+      # Specs
+
+      ```elixir
       @spec my_fun(integer(), integer()) :: integer()
       @spec my_fun(float(), float()) :: float()
       ```
@@ -483,7 +593,17 @@ defmodule Expert.Provider.Handlers.HoverTest do
       expected = """
       ```elixir
       CallHover.my_fun(x, y)
+      ```
 
+      ---
+
+      **Kind:** _function_
+
+      ---
+
+      # Spec
+
+      ```elixir
       @spec my_fun(integer(), integer()) :: integer()
       ```
 
@@ -491,7 +611,17 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ```elixir
       CallHover.my_fun(x, y, z)
+      ```
 
+      ---
+
+      **Kind:** _function_
+
+      ---
+
+      # Spec
+
+      ```elixir
       @spec my_fun(integer(), integer(), integer()) :: integer()
       ```
       """
@@ -519,6 +649,14 @@ defmodule Expert.Provider.Handlers.HoverTest do
       CallHover.my_fun(x)
       ```
 
+      ---
+
+      **Kind:** _function_
+
+      ---
+
+      # Documentation
+
       Function doc
       """
 
@@ -545,7 +683,17 @@ defmodule Expert.Provider.Handlers.HoverTest do
       expected = """
       ```elixir
       CallHover.my_fun(arg1)
+      ```
 
+      ---
+
+      **Kind:** _function_
+
+      ---
+
+      # Spec
+
+      ```elixir
       @spec my_fun(integer()) :: integer()
       ```
       """
@@ -573,6 +721,10 @@ defmodule Expert.Provider.Handlers.HoverTest do
       ```elixir
       CallHover.my_fun(x, y)
       ```
+
+      ---
+
+      **Kind:** _function_
       """
 
       with_compiled_in(project, code, fn ->
@@ -597,8 +749,16 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       expected = """
       ```elixir
-      (macro) MacroHover.my_macro(expr)
+      MacroHover.my_macro(expr)
       ```
+
+      ---
+
+      **Kind:** _macro_
+
+      ---
+
+      # Documentation
 
       This is a macro.
       """
@@ -626,9 +786,14 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       expected = """
       ```elixir
-      CallHover.very_very_very_long_fun(with, many, args)
       VeryVeryVeryLongModuleName.CallHover
+
+      CallHover.very_very_very_long_fun(with, many, args)
       ```
+
+      ---
+
+      **Kind:** _function_
       """
 
       with_compiled_in(project, code, fn ->
@@ -656,6 +821,14 @@ defmodule Expert.Provider.Handlers.HoverTest do
       ```elixir
       DelegateHover.MyDefinition.greet(name)
       ```
+
+      ---
+
+      **Kind:** _function_
+
+      ---
+
+      # Documentation
 
       Greets the given name.
       """
@@ -694,6 +867,14 @@ defmodule Expert.Provider.Handlers.HoverTest do
       ModC.func1()
       ```
 
+      ---
+
+      **Kind:** _function_
+
+      ---
+
+      # Documentation
+
       This is the original implementation
       """
 
@@ -730,10 +911,25 @@ defmodule Expert.Provider.Handlers.HoverTest do
       expected = """
       ```elixir
       UncompiledHover.hello(name)
+      ```
+
+      ---
+
+      **Kind:** _function_
+
+      ---
+
+      # Spec
+
+      ```elixir
       @spec hello(String.t()) :: String.t()
       ```
 
-      Says hi.\
+      ---
+
+      # Documentation
+
+      Says hi.
       """
 
       with_indexed(project, code, fn ->
@@ -765,7 +961,15 @@ defmodule Expert.Provider.Handlers.HoverTest do
       UncompiledModuleHover
       ```
 
-      Greets people.\
+      ---
+
+      **Kind:** _module_
+
+      ---
+
+      # Documentation
+
+      Greets people.
       """
 
       with_indexed(project, code, fn ->
@@ -791,10 +995,24 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       expected = """
       ```elixir
-      TypeHover.my_type/0
+      TypeHover.my_type()
+      ```
 
+      ---
+
+      **Kind:** _type_
+
+      ---
+
+      # Definition
+
+      ```elixir
       @type my_type() :: integer()
       ```
+
+      ---
+
+      # Documentation
 
       This type has docs.
       """
@@ -820,8 +1038,18 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       expected = """
       ```elixir
-      TypeHover.my_type/0
+      TypeHover.my_type()
+      ```
 
+      ---
+
+      **Kind:** _type_
+
+      ---
+
+      # Definition
+
+      ```elixir
       @type my_type() :: integer()
       ```
       """
@@ -847,8 +1075,18 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       expected = """
       ```elixir
-      TypeHover.my_type/1
+      TypeHover.my_type(var)
+      ```
 
+      ---
+
+      **Kind:** _type_
+
+      ---
+
+      # Definition
+
+      ```elixir
       @type my_type(var) :: {integer(), var}
       ```
       """
@@ -874,8 +1112,18 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       expected = """
       ```elixir
-      TypeHover.my_type/1
+      TypeHover.my_type(var)
+      ```
 
+      ---
+
+      **Kind:** _type_
+
+      ---
+
+      # Definition
+
+      ```elixir
       @opaque my_type(var)
       ```
       """
@@ -917,9 +1165,20 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       expected = """
       ```elixir
-      TypeHover.very_very_very_long_type/1
       VeryVeryVeryLongModuleName.TypeHover
 
+      TypeHover.very_very_very_long_type(var)
+      ```
+
+      ---
+
+      **Kind:** _type_
+
+      ---
+
+      # Definition
+
+      ```elixir
       @opaque very_very_very_long_type(var)
       ```
       """
