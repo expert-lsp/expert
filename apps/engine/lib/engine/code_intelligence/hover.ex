@@ -99,16 +99,54 @@ defmodule Engine.CodeIntelligence.Hover do
 
   defp format_doc(_), do: nil
 
-  defp join_parts(parts) do
-    parts
-    |> Enum.reject(&(is_nil(&1) or &1 == ""))
-    |> Enum.join("\n\n")
-  end
-
   defp to_lsp_range(document, %{begin: {start_line, start_col}, end: {end_line, end_col}}) do
     Range.new(
       Position.new(document, start_line, start_col),
       Position.new(document, end_line, end_col)
     )
+  end
+
+  defp code_block(content, opts \\ [])
+  defp code_block("", _opts), do: ""
+
+  defp code_block(content, opts) do
+    lang = Keyword.get(opts, :lang, "elixir")
+
+    """
+    ```#{lang}
+    #{content}
+    ```
+    """
+  end
+
+  defp section(nil, _opts), do: ""
+  defp section("", _opts), do: ""
+
+  defp section(content, opts) do
+    header = Keyword.fetch!(opts, :header)
+    header_level = Keyword.get(opts, :header_level, 2)
+
+    """
+    #{String.duplicate("#", header_level)} #{header}
+
+    #{content}
+    """
+  end
+
+  defp join_sections(sections, joiner \\ "\n\n") do
+    with_rules =
+      sections
+      |> Stream.filter(&(is_binary(&1) and &1 != ""))
+      |> Stream.map(&String.trim/1)
+      |> Enum.intersperse(joiner)
+
+    case with_rules do
+      [] -> ""
+      _ -> IO.iodata_to_binary([with_rules, "\n"])
+    end
+  end
+
+  defp separator do
+    "\n\n---\n\n"
   end
 end
