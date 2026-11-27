@@ -75,13 +75,13 @@ defmodule Engine.CodeIntelligence.Hover do
          kind: :type,
          module: mod,
          type: type,
-         arity: arity,
+         arity: _arity,
          args: args,
          metadata: metadata,
          spec: spec,
          docs: docs
        }) do
-    header = {mod, type, args, arity} |> header(:type) |> String.trim() |> code_block()
+    header = {mod, type, args} |> header(:type) |> String.trim() |> code_block()
 
     defs =
       spec
@@ -121,39 +121,22 @@ defmodule Engine.CodeIntelligence.Hover do
 
   defp header(mod, :module), do: inspect(mod)
 
-  defp header({mod, name, args}, kind) when kind in [:function, :macro] do
-    mod = inspect(mod)
-
-    case {mod, last_module_name(mod)} do
-      {module_name, module_name} ->
-        "#{module_name}.#{name}(#{Enum.join(args, ", ")})"
-
-      {module_name, last_module_name} ->
-        one_line_header = "#{module_name}.#{name}(#{Enum.join(args, ", ")})"
-
-        if String.length(one_line_header) >= @one_line_header_cutoff do
-          "#{module_name}\n\n#{last_module_name}.#{name}(#{Enum.join(args, ", ")})"
-        else
-          one_line_header
-        end
-    end
-  end
-
-  defp header({mod, name, args, arity}, :type) do
+  defp header({mod, name, args}, kind) when kind in [:function, :macro, :type] do
+    signature = "#{name}(#{Enum.join(args, ", ")})"
     mod = inspect(mod)
 
     case {mod, last_module_name(mod)} do
       {"nil", _} ->
-        "#{name}(#{Enum.join(args, ", ")})"
+        signature
 
       {module_name, module_name} ->
-        "#{module_name}.#{name}/#{arity}"
+        "#{module_name}.#{signature}"
 
       {module_name, last_module_name} ->
-        one_line_header = "#{module_name}.#{name}/#{arity}"
+        one_line_header = "#{module_name}.#{signature}"
 
         if String.length(one_line_header) >= @one_line_header_cutoff do
-          "#{module_name}\n\n#{last_module_name}.#{name}/#{arity}"
+          "#{module_name}\n\n#{last_module_name}.#{signature}"
         else
           one_line_header
         end
