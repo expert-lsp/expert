@@ -157,13 +157,13 @@ defmodule Expert.Provider.Handlers.Hover do
   defp hover_content({:type, module, type, arity}, %Project{} = project) do
     with {:ok, %Docs{} = module_docs} <- EngineApi.docs(project, module),
          {:ok, entries} <- Map.fetch(module_docs.types, type) do
-      case Enum.find(entries, &(&1.arity == arity)) do
-        %Docs.Entry{} = entry ->
-          {:ok, entry_content(entry)}
+      sections =
+        entries
+        |> Enum.sort_by(& &1.arity)
+        |> Enum.filter(&(&1.arity >= arity))
+        |> Enum.map(&entry_content/1)
 
-        _ ->
-          {:error, :no_type}
-      end
+      {:ok, Markdown.join_sections(sections, Markdown.separator())}
     end
   end
 
@@ -217,29 +217,35 @@ defmodule Expert.Provider.Handlers.Hover do
 
   defp module_footer(:struct, _docs), do: nil
 
-  defp entry_content(%Docs.Entry{kind: fn_or_macro} = entry)
-       when fn_or_macro in [:function, :macro] do
-    call_header = call_header(entry)
-    specs = Enum.map_join(entry.defs, "\n", &("@spec " <> &1))
+  defp entry_content(%Docs.Entry{kind: kind} = entry) do
+    entry_header = entry |> entry_header() |> String.trim() |> Markdown.code_block()
 
-    header =
-      [call_header, specs]
-      |> Markdown.join_sections()
+    defs_header =
+      cond do
+        kind == :type -> "Definition"
+        Enum.count_until(entry.defs, 2) > 1 -> "Specs"
+        true -> "Spec"
+      end
+
+    defs =
+      entry
+      |> entry_defs()
       |> String.trim()
       |> Markdown.code_block()
+      |> Markdown.section(header: defs_header, header_level: 1)
 
-    Markdown.join_sections([header, entry_doc_content(entry.doc)])
-  end
+    docs =
+      entry.doc
+      |> entry_doc_content()
+      |> Markdown.section(header: "Documentation", header_level: 1)
 
-  defp entry_content(%Docs.Entry{kind: :type} = entry) do
-    header =
-      Markdown.code_block("""
-      #{call_header(entry)}
-
-      #{type_defs(entry)}\
-      """)
-
-    Markdown.join_sections([header, entry_doc_content(entry.doc)])
+    [
+      entry_header,
+      entry_metadata(entry),
+      defs,
+      docs
+    ]
+    |> Markdown.join_sections(Markdown.separator())
   end
 
   defp module_attribute_definition_text(%Project{} = project, module, attribute_name) do
@@ -287,41 +293,40 @@ defmodule Expert.Provider.Handlers.Hover do
 
   @one_line_header_cutoff 50
 
-  defp call_header(%Docs.Entry{kind: :type} = entry) do
+  defp entry_header(%Docs.Entry{kind: :type} = entry) do
     module_name = Ast.Module.name(entry.module)
 
-    one_line_header = "#{module_name}.#{entry.name}/#{entry.arity}"
+    case {module_name, last_module_name(module_name)} do
+      {module_name, module_name} ->
+        "#{module_name}.#{entry.name}/#{entry.arity}"
 
-    two_line_header =
-      "#{last_module_name(module_name)}.#{entry.name}/#{entry.arity}\n#{module_name}"
+      {module_name, last_module_name} ->
+        one_line_header = "#{module_name}.#{entry.name}/#{entry.arity}"
 
-    if String.length(one_line_header) >= @one_line_header_cutoff do
-      two_line_header
-    else
-      one_line_header
+        if String.length(one_line_header) >= @one_line_header_cutoff do
+          "#{module_name}\n\n#{last_module_name}.#{entry.name}/#{entry.arity}"
+        else
+          one_line_header
+        end
     end
   end
 
-  defp call_header(%Docs.Entry{kind: maybe_macro} = entry) do
+  defp entry_header(%Docs.Entry{kind: kind} = entry) when kind in [:function, :macro] do
     [signature | _] = entry.signature
     module_name = Ast.Module.name(entry.module)
 
-    macro_prefix =
-      if maybe_macro == :macro do
-        "(macro) "
-      else
-        ""
-      end
+    case {module_name, last_module_name(module_name)} do
+      {module_name, module_name} ->
+        "#{module_name}.#{signature}"
 
-    one_line_header = "#{macro_prefix}#{module_name}.#{signature}"
+      {module_name, last_module_name} ->
+        one_line_header = "#{module_name}.#{signature}"
 
-    two_line_header =
-      "#{macro_prefix}#{last_module_name(module_name)}.#{signature}\n#{module_name}"
-
-    if String.length(one_line_header) >= @one_line_header_cutoff do
-      two_line_header
-    else
-      one_line_header
+        if String.length(one_line_header) >= @one_line_header_cutoff do
+          "#{module_name}\n\n#{last_module_name}.#{signature}"
+        else
+          one_line_header
+        end
     end
   end
 
@@ -331,7 +336,36 @@ defmodule Expert.Provider.Handlers.Hover do
     |> List.last()
   end
 
-  defp type_defs(%Docs.Entry{metadata: %{opaque: true}} = entry) do
+  defp entry_metadata(%Docs.Entry{metadata: metadata} = entry) do
+    kind =
+      [entry_kind(entry), entry_doc_since(metadata)]
+      |> Markdown.join_sections(" ")
+
+    Markdown.join_sections([kind, entry_doc_deprecated(entry)])
+  end
+
+  defp entry_kind(%Docs.Entry{kind: kind, metadata: metadata}) do
+    kind = if metadata[:guard], do: "guard", else: kind
+    "**Kind:** _#{kind}_"
+  end
+
+  defp entry_doc_content(s) when is_binary(s), do: String.trim(s)
+  defp entry_doc_content(_), do: nil
+
+  defp entry_doc_since(%{since: nil}), do: ""
+  defp entry_doc_since(%{since: ""}), do: ""
+  defp entry_doc_since(%{since: version}), do: "(_since_ `#{version}`)"
+  defp entry_doc_since(_medatada), do: ""
+
+  defp entry_doc_deprecated(%Docs.Entry{kind: kind, metadata: metadata}) do
+    cond do
+      metadata[:deprecated] && metadata[:guard] -> "**This guard is deprecated.**"
+      metadata[:deprecated] -> "**This #{kind} is deprecated.**"
+      true -> ""
+    end
+  end
+
+  defp entry_defs(%Docs.Entry{kind: :type, metadata: %{opaque: true}} = entry) do
     Enum.map_join(entry.defs, "\n", fn def ->
       def
       |> String.split("::", parts: 2)
@@ -340,8 +374,13 @@ defmodule Expert.Provider.Handlers.Hover do
     end)
   end
 
-  defp type_defs(%Docs.Entry{} = entry) do
+  defp entry_defs(%Docs.Entry{kind: :type} = entry) do
     Enum.join(entry.defs, "\n")
+  end
+
+  defp entry_defs(%Docs.Entry{kind: kind} = entry)
+       when kind in [:function, :macro] do
+    Enum.map_join(entry.defs, "\n", &("@spec " <> &1))
   end
 
   defp format_callbacks(callbacks) do
@@ -365,9 +404,6 @@ defmodule Expert.Provider.Handlers.Hover do
       end
     end)
   end
-
-  defp entry_doc_content(s) when is_binary(s), do: String.trim(s)
-  defp entry_doc_content(_), do: nil
 
   defp sort_entries(entries) do
     Enum.sort_by(entries, &{&1.name, &1.arity})
