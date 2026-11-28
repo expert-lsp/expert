@@ -14,6 +14,8 @@ defmodule Forge.Test.CodeSigil do
     |> maybe_trim(opts)
   end
 
+  def sigil_Q(text, opts \\ []), do: sigil_q(text, opts)
+
   defp maybe_trim(iodata, [?t]) do
     iodata
     |> IO.iodata_to_binary()
