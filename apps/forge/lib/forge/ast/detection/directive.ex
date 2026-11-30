@@ -6,7 +6,6 @@ defmodule Forge.Ast.Detection.Directive do
   def detected?(%Analysis{} = analysis, %Position{} = position, directive_type) do
     analysis.document
     |> Tokens.prefix_stream(position)
-    |> Enum.to_list()
     |> Enum.reduce_while(false, fn
       {:identifier, ^directive_type, _}, _ ->
         {:halt, true}
