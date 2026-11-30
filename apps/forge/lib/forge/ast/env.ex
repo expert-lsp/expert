@@ -27,7 +27,7 @@ defmodule Forge.Ast.Env do
 
   @type t :: %__MODULE__{
           project: Project.t(),
-          analysis: Analysis.t(),
+          analysis: Analysis.t() | nil,
           document: Document.t(),
           line: String.t(),
           prefix: String.t(),
