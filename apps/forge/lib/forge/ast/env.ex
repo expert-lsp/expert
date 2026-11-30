@@ -27,7 +27,7 @@ defmodule Forge.Ast.Env do
 
   @type t :: %__MODULE__{
           project: Project.t(),
-          analysis: Analysis.t(),
+          analysis: Analysis.t() | nil,
           document: Document.t(),
           line: String.t(),
           prefix: String.t(),
@@ -89,9 +89,13 @@ defmodule Forge.Ast.Env do
           zero_based_character: zero_based_character
         }
 
-        env = detect_contexts(env)
+        env =
+          detect_contexts(%__MODULE__{
+            env
+            | analysis: Ast.with_cursor_path(analysis, cursor_position)
+          })
 
-        {:ok, env}
+        {:ok, %__MODULE__{env | analysis: analysis}}
 
       _ ->
         {:error, {:out_of_bounds, cursor_position}}

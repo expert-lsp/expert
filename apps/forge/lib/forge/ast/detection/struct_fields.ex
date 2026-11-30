@@ -8,7 +8,7 @@ defmodule Forge.Ast.Detection.StructFields do
 
   @impl Detection
   def detected?(%Analysis{} = analysis, %Position{} = position) do
-    analysis.document
+    analysis
     |> Ast.cursor_path(position)
     |> Enum.any?(&match?({:%, _, _}, &1))
   end
