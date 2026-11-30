@@ -324,6 +324,13 @@ defmodule Forge.Ast do
   may return an empty list.
   """
   @spec cursor_path(Analysis.t() | Document.t(), position) :: [Macro.t()]
+  def cursor_path(
+        %Analysis{cursor_path: {{line, character}, path}},
+        %Position{line: line, character: character}
+      ) do
+    path
+  end
+
   def cursor_path(%Analysis{} = analysis, position) do
     cursor_path(analysis.document, position)
   end
@@ -341,6 +348,12 @@ defmodule Forge.Ast do
       _ ->
         []
     end
+  end
+
+  @spec with_cursor_path(Analysis.t(), Position.t()) :: Analysis.t()
+  def with_cursor_path(%Analysis{} = analysis, %Position{} = position) do
+    path = cursor_path(analysis.document, position)
+    %Analysis{analysis | cursor_path: {{position.line, position.character}, path}}
   end
 
   defp cursor_argument(arguments) when is_list(arguments) do
