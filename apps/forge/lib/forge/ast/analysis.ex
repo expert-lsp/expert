@@ -17,7 +17,15 @@ defmodule Forge.Ast.Analysis do
   alias Forge.Identifier
   alias Sourceror.Zipper
 
-  defstruct [:ast, :document, :parse_error, scopes: [], comments_by_line: %{}, valid?: true]
+  defstruct [
+    :ast,
+    :document,
+    :parse_error,
+    :cursor_path,
+    scopes: [],
+    comments_by_line: %{},
+    valid?: true
+  ]
 
   @type t :: %__MODULE__{}
   @scope_id :_scope_id

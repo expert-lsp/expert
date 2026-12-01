@@ -88,7 +88,7 @@ defmodule Expert.EngineApi do
 
   def complete(%Project{} = project, %Env{} = env) do
     Logger.info("Completion for #{inspect(env.position)}")
-    call(project, Engine, :complete, [env])
+    call(project, Engine, :complete, [%Env{env | analysis: nil}])
   end
 
   def complete_struct_fields(%Project{} = project, %Analysis{} = analysis, %Position{} = position) do

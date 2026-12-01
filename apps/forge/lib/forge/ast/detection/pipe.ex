@@ -10,7 +10,6 @@ defmodule Forge.Ast.Detection.Pipe do
   def detected?(%Analysis{} = analysis, %Position{} = position) do
     analysis.document
     |> Tokens.prefix_stream(position)
-    |> Enum.to_list()
     |> Enum.reduce_while(false, fn
       {:identifier, _, _}, _ ->
         {:cont, false}
