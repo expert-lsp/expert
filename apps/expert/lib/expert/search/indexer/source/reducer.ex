@@ -29,8 +29,10 @@ defmodule Expert.Search.Indexer.Source.Reducer do
 
   @extractors [
     Extractors.Module,
+    Extractors.FunctionSpec,
     Extractors.ModuleAttribute,
     Extractors.FunctionDefinition,
+    Extractors.FunctionImport,
     Extractors.FunctionReference,
     Extractors.StructDefinition,
     Extractors.StructReference,

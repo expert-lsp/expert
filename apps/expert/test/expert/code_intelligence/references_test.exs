@@ -230,6 +230,58 @@ defmodule Expert.CodeIntelligence.ReferencesTest do
     end
   end
 
+  describe "function references and renameable mentions" do
+    test "exclude the function name in a spec", %{project: project} do
+      referenced = ~q/
+        defmodule Functions do
+          @spec do_map|(integer(), integer()) :: integer()
+          def do_map(a, b), do: a + b
+
+          def func(x), do: do_map(x, 1)
+        end
+      /
+
+      {_, code} = pop_cursor(referenced)
+
+      assert [reference] = references(project, referenced, code)
+      assert decorate(code, reference.range) =~ "def func(x), do: «do_map(x, 1)»"
+    end
+
+    test "exclude names in import lists", %{project: project} do
+      referenced = ~q/
+        defmodule Helpers do
+          def do_map|(a, b), do: a + b
+        end
+
+        defmodule Caller do
+          import Helpers, only: [do_map: 2]
+
+          def func(x), do: Helpers.do_map(x, 1)
+        end
+      /
+
+      {_, code} = pop_cursor(referenced)
+
+      assert [reference] = references(project, referenced, code)
+      assert decorate(code, reference.range) =~ "def func(x), do: «Helpers.do_map(x, 1)»"
+    end
+
+    test "include calls made through __MODULE__", %{project: project} do
+      referenced = ~q/
+        defmodule Functions do
+          def do_map|(a, b), do: a + b
+
+          def func(x), do: __MODULE__.do_map(x, 1)
+        end
+      /
+
+      {_, code} = pop_cursor(referenced)
+
+      assert [reference] = references(project, referenced, code)
+      assert decorate(code, reference.range) =~ "def func(x), do: «__MODULE__.do_map(x, 1)»"
+    end
+  end
+
   describe "references in HEEx templates" do
     test "are found in ~H code", %{project: project} do
       code = ~q[

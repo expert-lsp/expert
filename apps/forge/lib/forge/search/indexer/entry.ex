@@ -4,7 +4,7 @@ defmodule Forge.Search.Indexer.Entry do
   alias Forge.Identifier
   alias Forge.Search.Indexer.Source.Block
 
-  @type function_type :: :public | :private | :delegated | :usage
+  @type function_type :: :public | :private | :delegated | :usage | :spec | :import
   @type protocol_type :: :implementation | :definition
 
   @type entry_type ::
