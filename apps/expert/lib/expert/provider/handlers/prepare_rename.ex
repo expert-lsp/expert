@@ -14,8 +14,6 @@ defmodule Expert.Provider.Handlers.PrepareRename do
   alias Forge.Protocol.Convertible
   alias GenLSP.Structures
 
-  require Logger
-
   @impl Expert.Provider.Handler
   def handle(
         %GenLSP.Requests.TextDocumentPrepareRename{
