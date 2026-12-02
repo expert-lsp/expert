@@ -491,6 +491,607 @@ defmodule Expert.CodeMod.RenameTest do
     end
   end
 
+  describe "rename/4 defdelegate targets" do
+    test "adds an as option when the delegated function is renamed", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Other do
+          def |bar(x), do: x
+        end
+
+        defmodule MyApp.Mod do
+          defdelegate bar(x), to: MyApp.Other
+        end
+      ]
+        |> rename("new_name", context)
+
+      assert result =~ "def new_name(x), do: x"
+      assert result =~ "defdelegate bar(x), to: MyApp.Other, as: :new_name"
+    end
+
+    test "adds an as option after existing options", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Other do
+          def |bar(x), do: x
+        end
+
+        defmodule MyApp.Mod do
+          defdelegate bar(x), to: MyApp.Other, append: true
+        end
+      ]
+        |> rename("new_name", context)
+
+      assert result =~ "defdelegate bar(x), to: MyApp.Other, append: true, as: :new_name"
+    end
+
+    test "adds an as option to a delegate with parentheses", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Other do
+          def |bar(x), do: x
+        end
+
+        defmodule MyApp.Mod do
+          defdelegate(bar(x), to: MyApp.Other)
+        end
+      ]
+        |> rename("new_name", context)
+
+      assert result =~ "defdelegate(bar(x), to: MyApp.Other, as: :new_name)"
+    end
+
+    test "adds an as option to a multiline delegate", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Other do
+          def |bar(x), do: x
+        end
+
+        defmodule MyApp.Mod do
+          defdelegate bar(x),
+            to: MyApp.Other
+        end
+      ]
+        |> rename("new_name", context)
+
+      assert result =~ "defdelegate bar(x),\n    to: MyApp.Other, as: :new_name"
+    end
+
+    test "rewrites an existing as option", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Other do
+          def |bar(x), do: x
+        end
+
+        defmodule MyApp.Mod do
+          defdelegate baz(x), to: MyApp.Other, as: :bar
+        end
+      ]
+        |> rename("new_name", context)
+
+      assert result =~ "defdelegate baz(x), to: MyApp.Other, as: :new_name"
+      assert result =~ "def new_name(x), do: x"
+    end
+
+    test "rewrites an as option placed before the to option", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Other do
+          def |bar(x), do: x
+        end
+
+        defmodule MyApp.Mod do
+          defdelegate baz(x), as: :bar, to: MyApp.Other
+        end
+      ]
+        |> rename("new_name", context)
+
+      assert result =~ "defdelegate baz(x), as: :new_name, to: MyApp.Other"
+    end
+
+    test "rewrites an as option that holds a name ending in a question mark", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Other do
+          def |valid?(x), do: x
+        end
+
+        defmodule MyApp.Mod do
+          defdelegate ok?(x), to: MyApp.Other, as: :valid?
+        end
+      ]
+        |> rename("good?", context)
+
+      assert result =~ "defdelegate ok?(x), to: MyApp.Other, as: :good?"
+    end
+
+    test "leaves the callers of the delegate untouched", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Other do
+          def |bar(x), do: x
+        end
+
+        defmodule MyApp.Mod do
+          defdelegate bar(x), to: MyApp.Other
+        end
+
+        defmodule MyApp.Caller do
+          def run(x), do: MyApp.Mod.bar(x)
+        end
+      ]
+        |> rename("new_name", context)
+
+      assert result =~ "MyApp.Mod.bar(x)"
+      assert result =~ "as: :new_name"
+    end
+
+    test "adds an as option to every delegate of the renamed function", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Other do
+          def |bar(x), do: x
+        end
+
+        defmodule MyApp.First do
+          defdelegate bar(x), to: MyApp.Other
+        end
+
+        defmodule MyApp.Second do
+          defdelegate bar(x), to: MyApp.Other, as: :bar
+        end
+      ]
+        |> rename("new_name", context)
+
+      assert result =~
+               "defmodule MyApp.First do\n  defdelegate bar(x), to: MyApp.Other, as: :new_name"
+
+      assert result =~
+               "defmodule MyApp.Second do\n  defdelegate bar(x), to: MyApp.Other, as: :new_name"
+    end
+
+    test "does not touch delegates of other arities", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Other do
+          def |bar(x), do: x
+          def bar(x, y), do: x + y
+        end
+
+        defmodule MyApp.Mod do
+          defdelegate bar(x, y), to: MyApp.Other
+        end
+      ]
+        |> rename("new_name", context)
+
+      assert result =~ "defdelegate bar(x, y), to: MyApp.Other\n"
+      refute result =~ "as:"
+    end
+  end
+
+  describe "rename/4 defdelegate heads" do
+    test "adds an as option with the old name when the delegate is renamed", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Other do
+          def bar(x), do: x
+        end
+
+        defmodule MyApp.Mod do
+          defdelegate |bar(x), to: MyApp.Other
+        end
+      ]
+        |> rename("new_name", context)
+
+      assert result =~ "defdelegate new_name(x), to: MyApp.Other, as: :bar"
+      assert result =~ "def bar(x), do: x"
+    end
+
+    test "renames the callers of the delegate", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Other do
+          def bar(x), do: x
+        end
+
+        defmodule MyApp.Mod do
+          defdelegate |bar(x), to: MyApp.Other
+          def run(x), do: bar(x)
+        end
+
+        defmodule MyApp.Caller do
+          def run(x), do: MyApp.Mod.bar(x)
+        end
+      ]
+        |> rename("new_name", context)
+
+      assert result =~ "defdelegate new_name(x), to: MyApp.Other, as: :bar"
+      assert result =~ "def run(x), do: new_name(x)"
+      assert result =~ "def run(x), do: MyApp.Mod.new_name(x)"
+      assert result =~ "def bar(x), do: x"
+    end
+
+    test "keeps an existing as option", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Other do
+          def bar(x), do: x
+        end
+
+        defmodule MyApp.Mod do
+          defdelegate |baz(x), to: MyApp.Other, as: :bar
+        end
+      ]
+        |> rename("new_name", context)
+
+      assert result =~ "defdelegate new_name(x), to: MyApp.Other, as: :bar"
+    end
+
+    test "adds the as option after other options", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Other do
+          def bar(x), do: x
+        end
+
+        defmodule MyApp.Mod do
+          defdelegate |bar(x), to: MyApp.Other, append: true
+        end
+      ]
+        |> rename("new_name", context)
+
+      assert result =~ "defdelegate new_name(x), to: MyApp.Other, append: true, as: :bar"
+    end
+
+    test "adds the as option when renaming a delegate from a call site", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Other do
+          def bar(x), do: x
+        end
+
+        defmodule MyApp.Mod do
+          defdelegate bar(x), to: MyApp.Other
+        end
+
+        defmodule MyApp.Caller do
+          def run(x), do: MyApp.Mod.|bar(x)
+        end
+      ]
+        |> rename("new_name", context)
+
+      assert result =~ "defdelegate new_name(x), to: MyApp.Other, as: :bar"
+      assert result =~ "MyApp.Mod.new_name(x)"
+    end
+  end
+
+  describe "rename/4 specs" do
+    test "renames the function name in its spec", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Users do
+          @spec helper(integer()) :: integer()
+          def |helper(x), do: x
+        end
+      ]
+        |> rename("do_work", context)
+
+      assert result =~ "@spec do_work(integer()) :: integer()"
+      assert result =~ "def do_work(x)"
+      refute result =~ "helper"
+    end
+
+    test "renames the function name in a spec when renaming from a call site", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Users do
+          @spec helper(integer()) :: integer()
+          def helper(x), do: x
+
+          def run, do: |helper(1)
+        end
+      ]
+        |> rename("do_work", context)
+
+      assert result =~ "@spec do_work(integer()) :: integer()"
+      refute result =~ "helper"
+    end
+
+    test "renames a spec with a when clause", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Users do
+          @spec helper(a) :: a when a: integer()
+          def |helper(x), do: x
+        end
+      ]
+        |> rename("do_work", context)
+
+      assert result =~ "@spec do_work(a) :: a when a: integer()"
+    end
+
+    test "renames a zero-arity spec", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Users do
+          @spec helper :: :ok
+          def |helper, do: :ok
+        end
+      ]
+        |> rename("do_work", context)
+
+      assert result =~ "@spec do_work :: :ok"
+    end
+
+    test "renames only the specs of the matching arity", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Users do
+          @spec helper(integer()) :: integer()
+          def |helper(x), do: x
+
+          @spec helper(integer(), integer()) :: integer()
+          def helper(x, y), do: x + y
+        end
+      ]
+        |> rename("do_work", context)
+
+      assert result =~ "@spec do_work(integer()) :: integer()"
+      assert result =~ "@spec helper(integer(), integer()) :: integer()"
+    end
+
+    test "renames every spec of a function with default arguments", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Users do
+          @spec helper(integer()) :: integer()
+          @spec helper(integer(), integer()) :: integer()
+          def |helper(x, y \\ 0), do: x + y
+        end
+      ]
+        |> rename("do_work", context)
+
+      assert result =~ "@spec do_work(integer()) :: integer()"
+      assert result =~ "@spec do_work(integer(), integer()) :: integer()"
+      refute result =~ "helper"
+    end
+
+    test "does not rename the spec of a function with the same name in another module",
+         context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Users do
+          @spec helper(integer()) :: integer()
+          def |helper(x), do: x
+        end
+
+        defmodule MyApp.Other do
+          @spec helper(integer()) :: integer()
+          def helper(x), do: x
+        end
+      ]
+        |> rename("do_work", context)
+
+      assert result =~ "defmodule MyApp.Other do\n  @spec helper(integer())"
+    end
+
+    test "does not rename names inside types of a spec", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Users do
+          @type helper() :: integer()
+
+          @spec helper(helper()) :: helper()
+          def |helper(x), do: x
+        end
+      ]
+        |> rename("do_work", context)
+
+      assert result =~ "@type helper() :: integer()"
+      assert result =~ "@spec do_work(helper()) :: helper()"
+    end
+  end
+
+  describe "rename/4 imports" do
+    test "renames the function in an only list", context do
+      {:ok, result} =
+        ~q"""
+          defmodule MyApp.Helpers do
+            def |helper(x), do: x
+            def other(x), do: x
+          end
+
+          defmodule MyApp.User do
+            import MyApp.Helpers, only: [helper: 1, other: 1]
+          end
+        """
+        |> rename("do_work", context)
+
+      assert result =~ "import MyApp.Helpers, only: [do_work: 1, other: 1]"
+      assert result =~ "def do_work(x)"
+    end
+
+    test "renames the function in an except list", context do
+      {:ok, result} =
+        ~q"""
+          defmodule MyApp.Helpers do
+            def |helper(x), do: x
+          end
+
+          defmodule MyApp.User do
+            import MyApp.Helpers, except: [helper: 1]
+          end
+        """
+        |> rename("do_work", context)
+
+      assert result =~ "import MyApp.Helpers, except: [do_work: 1]"
+    end
+
+    test "renames only the entry of the matching arity", context do
+      {:ok, result} =
+        ~q"""
+          defmodule MyApp.Helpers do
+            def |helper(x), do: x
+            def helper(x, y), do: x + y
+          end
+
+          defmodule MyApp.User do
+            import MyApp.Helpers, only: [helper: 1, helper: 2]
+          end
+        """
+        |> rename("do_work", context)
+
+      assert result =~ "only: [do_work: 1, helper: 2]"
+    end
+
+    test "renames a function whose name ends in a question mark", context do
+      {:ok, result} =
+        ~q"""
+          defmodule MyApp.Helpers do
+            def |valid?(x), do: x
+            def other(x), do: x
+          end
+
+          defmodule MyApp.User do
+            import MyApp.Helpers, only: [other: 1, valid?: 1]
+          end
+        """
+        |> rename("ok?", context)
+
+      assert result =~ "only: [other: 1, ok?: 1]"
+    end
+
+    test "renames a function whose name ends in a bang", context do
+      {:ok, result} =
+        ~q"""
+          defmodule MyApp.Helpers do
+            def |save!(x), do: x
+          end
+
+          defmodule MyApp.User do
+            import MyApp.Helpers, only: [save!: 1]
+          end
+        """
+        |> rename("persist", context)
+
+      assert result =~ "only: [persist: 1]"
+    end
+
+    test "renames the function in an import through an alias", context do
+      {:ok, result} =
+        ~q"""
+          defmodule MyApp.Helpers do
+            def |helper(x), do: x
+          end
+
+          defmodule MyApp.User do
+            alias MyApp.Helpers, as: H
+            import H, only: [helper: 1]
+          end
+        """
+        |> rename("do_work", context)
+
+      assert result =~ "import H, only: [do_work: 1]"
+    end
+
+    test "does not rename imports of another module", context do
+      {:ok, result} =
+        ~q"""
+          defmodule MyApp.Helpers do
+            def |helper(x), do: x
+          end
+
+          defmodule MyApp.User do
+            import MyApp.Other, only: [helper: 1]
+          end
+        """
+        |> rename("do_work", context)
+
+      assert result =~ "import MyApp.Other, only: [helper: 1]"
+    end
+  end
+
+  describe "rename/4 __MODULE__ calls" do
+    test "renames calls made through __MODULE__", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Users do
+          def |helper(x), do: x
+
+          def run(x), do: __MODULE__.helper(x)
+        end
+      ]
+        |> rename("do_work", context)
+
+      assert result =~ "__MODULE__.do_work(x)"
+      assert result =~ "def do_work(x)"
+      refute result =~ "helper"
+    end
+
+    test "renames captures made through __MODULE__", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Users do
+          def |helper(x), do: x
+
+          def run(items), do: Enum.map(items, &__MODULE__.helper/1)
+        end
+      ]
+        |> rename("do_work", context)
+
+      assert result =~ "&__MODULE__.do_work/1"
+      refute result =~ "helper"
+    end
+
+    test "renames piped calls made through __MODULE__", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Users do
+          def |helper(x, y), do: x + y
+
+          def run(x), do: x |> __MODULE__.helper(1)
+        end
+      ]
+        |> rename("do_work", context)
+
+      assert result =~ "|> __MODULE__.do_work(1)"
+    end
+
+    test "renames a __MODULE__ call from the call site", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Users do
+          def helper(x), do: x
+
+          def run(x), do: __MODULE__.|helper(x)
+        end
+      ]
+        |> rename("do_work", context)
+
+      assert result =~ "__MODULE__.do_work(x)"
+      assert result =~ "def do_work(x)"
+    end
+
+    test "does not rename __MODULE__ calls of another module", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Users do
+          def |helper(x), do: x
+        end
+
+        defmodule MyApp.Other do
+          def helper(x), do: x
+          def run(x), do: __MODULE__.helper(x)
+        end
+      ]
+        |> rename("do_work", context)
+
+      assert result =~ "def run(x), do: __MODULE__.helper(x)"
+    end
+  end
+
   describe "rename/4 name validation" do
     for invalid_name <- [
           "Foo",

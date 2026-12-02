@@ -109,12 +109,12 @@ defmodule Engine.CodeMod.Rename.Function do
 
     with {:ok, document} <- Document.Store.open_temporary(uri),
          {:ok, locator} <- NameLocator.new(document, fun_name),
-         {:ok, name_ranges} <- locate_names(locator, path, entries) do
+         {:ok, locations} <- locate_all(locator, path, entries) do
       edits =
-        name_ranges
-        |> Enum.uniq_by(&range_key/1)
-        |> Enum.sort_by(&range_key/1, :desc)
-        |> Enum.map(&Edit.new(new_name, &1))
+        locations
+        |> Enum.map(&to_edit(&1, fun_name, new_name))
+        |> Enum.uniq_by(&{range_key(&1.range), &1.text})
+        |> Enum.sort_by(&range_key(&1.range), :desc)
 
       {:ok, Document.Changes.new(document, edits)}
     else
@@ -123,15 +123,23 @@ defmodule Engine.CodeMod.Rename.Function do
     end
   end
 
-  defp locate_names(locator, path, entries) do
+  defp locate_all(locator, path, entries) do
     entries
-    |> Enum.reduce_while({:ok, []}, fn %Entry{range: range}, {:ok, name_ranges} ->
+    |> Enum.reduce_while({:ok, []}, fn %Entry{range: range}, {:ok, locations} ->
       case NameLocator.locate(locator, range) do
-        {:ok, name_range} -> {:cont, {:ok, [name_range | name_ranges]}}
+        {:ok, entry_locations} -> {:cont, {:ok, entry_locations ++ locations}}
         :error -> {:halt, {:error, {:stale_reference, path, range}}}
       end
     end)
   end
+
+  defp to_edit({:name, range}, _fun_name, new_name), do: Edit.new(new_name, range)
+
+  defp to_edit({:insert_as, :new, range}, _fun_name, new_name),
+    do: Edit.new(", as: :#{new_name}", range)
+
+  defp to_edit({:insert_as, :old, range}, fun_name, _new_name),
+    do: Edit.new(", as: #{inspect(fun_name)}", range)
 
   defp exact_entries(subject, constraints) do
     case ManagerApi.search_store_exact(Engine.get_project(), subject, constraints) do
