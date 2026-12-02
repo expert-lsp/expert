@@ -52,6 +52,17 @@ defmodule Expert.Provider.Handlers.Rename do
         Logger.info("Cannot rename entity: #{inspect(entity)}")
         {:ok, nil}
 
+      {:error, {:invalid_name, new_name}} ->
+        {:error, :request_failed,
+         "#{inspect(new_name)} is not a valid function name. " <>
+           "Use a lowercase identifier (optionally ending in ? or !) that is not a reserved word."}
+
+      {:error, {:stale_reference, path, %Document.Range{} = range}} ->
+        {:error, :request_failed,
+         "Cannot rename: the code at #{path}:#{range.start.line} " <>
+           "no longer matches the search index. Save all files, wait for the project to " <>
+           "recompile and re-index, then try again."}
+
       {:error, reason} ->
         {:error, :request_failed, inspect(reason)}
     end
