@@ -73,4 +73,54 @@ defmodule Expert.Provider.Handlers.RenameTest do
 
     assert {:ok, nil} = Rename.handle(request, context)
   end
+
+  test "returns request_failed explaining a conflict with an existing definition", %{
+    project: project,
+    request: request,
+    context: context
+  } do
+    patch(EngineApi, :rename, fn ^project, _, _, _, _ ->
+      {:error, {:name_conflict, {MyApp.Users, :existing, 1}, :already_defined}}
+    end)
+
+    assert {:error, :request_failed, message} = Rename.handle(request, context)
+    assert message == "Cannot rename to `existing/1`: MyApp.Users already defines `existing/1`"
+  end
+
+  test "returns request_failed explaining a conflict with an imported function", %{
+    project: project,
+    request: request,
+    context: context
+  } do
+    patch(EngineApi, :rename, fn ^project, _, _, _, _ ->
+      {:error, {:name_conflict, {MyApp.Users, :length, 1}, {:imported, Kernel}}}
+    end)
+
+    assert {:error, :request_failed, message} = Rename.handle(request, context)
+
+    assert message ==
+             "Cannot rename to `length/1`: conflicts with Kernel.length/1 imported into MyApp.Users"
+  end
+
+  for {reason, expected} <- [
+        {:impl, "it implements a behaviour callback (@impl)"},
+        {:defimpl, "it is defined inside a protocol implementation (defimpl)"},
+        {{:behaviour, GenServer}, "it implements a callback of the GenServer behaviour"},
+        {:overridable, "it is marked as overridable (defoverridable)"},
+        {:quoted, "it is defined inside a quote block and generated into other modules"},
+        {:use_injected, "it is injected into MyApp.Server by `use`"}
+      ] do
+    test "returns request_failed explaining unsupported rename for #{inspect(reason)}", %{
+      project: project,
+      request: request,
+      context: context
+    } do
+      patch(EngineApi, :rename, fn ^project, _, _, _, _ ->
+        {:error, {:unsupported_rename, {MyApp.Server, :init, 1}, unquote(Macro.escape(reason))}}
+      end)
+
+      assert {:error, :request_failed, message} = Rename.handle(request, context)
+      assert message == "Cannot rename `init/1`: " <> unquote(expected)
+    end
+  end
 end
