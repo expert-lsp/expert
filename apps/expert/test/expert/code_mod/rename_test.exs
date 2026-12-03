@@ -119,8 +119,8 @@ defmodule Expert.CodeMod.RenameTest do
                |> prepare(context)
     end
 
-    test "rename returns nothing_to_rename for whitespace inside a function body", context do
-      assert {:error, :nothing_to_rename} =
+    test "rename returns not_renamable for whitespace inside a function body", context do
+      assert {:error, :not_renamable} =
                ~q[
         defmodule MyApp.Users do
           def run do

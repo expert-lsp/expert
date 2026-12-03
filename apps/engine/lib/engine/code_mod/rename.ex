@@ -12,8 +12,25 @@ defmodule Engine.CodeMod.Rename do
   alias Forge.Document.Range
 
   @spec prepare(Analysis.t(), Position.t()) ::
-          {:ok, String.t(), Range.t()} | {:ok, nil} | {:error, term()}
-  defdelegate prepare(analysis, position), to: Rename.Prepare
+          {:ok, String.t(), Range.t()}
+          | {:ok, nil}
+          | {:error,
+             {:unsupported_rename, {module(), atom(), arity()}, Rename.Guard.reason()}
+             | {:stale_reference, Path.t(), Range.t()}
+             | Rename.Index.error()}
+  def prepare(%Analysis{} = analysis, %Position{} = position) do
+    case Rename.Function.prepare(analysis, position) do
+      {:ok, {:function, %{mfa: {_module, fun_name, _arity}}}, range} ->
+        name = Atom.to_string(fun_name)
+        {:ok, name, narrow_to_name(range, name)}
+
+      {:error, :not_renamable} ->
+        {:ok, nil}
+
+      {:error, _} = error ->
+        error
+    end
+  end
 
   @reserved_words ~w(do end fn true false nil when and or not in catch rescue after else _)
 
@@ -25,13 +42,17 @@ defmodule Engine.CodeMod.Rename do
              | {:name_conflict, {module(), atom(), arity()}, Rename.Conflict.reason()}
              | {:unsupported_rename, {module(), atom(), arity()}, Rename.Guard.reason()}
              | Rename.Index.error()
-             | {:unsupported_entity, atom()}
-             | :nothing_to_rename}
+             | :not_renamable}
   def rename(%Analysis{} = analysis, %Position{} = position, new_name) do
     with :ok <- validate_name(new_name),
-         {:ok, {:function, entity}, _range} <- Rename.Prepare.resolve(analysis, position) do
+         {:ok, {:function, entity}, _range} <- Rename.Function.prepare(analysis, position) do
       Rename.Function.rename(new_name, entity)
     end
+  end
+
+  defp narrow_to_name(%Range{end: end_pos} = range, name) do
+    new_start = %{end_pos | character: end_pos.character - String.length(name)}
+    %{range | start: new_start}
   end
 
   defp validate_name(new_name) when is_binary(new_name) do
