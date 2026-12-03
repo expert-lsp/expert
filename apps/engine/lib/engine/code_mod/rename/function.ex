@@ -19,6 +19,7 @@ defmodule Engine.CodeMod.Rename.Function do
   alias Forge.Search.Indexer.Entry
 
   @type target :: %{
+          project: Project.t(),
           mfa: {module(), atom(), arity()},
           arities: [arity()],
           definitions: [Entry.t()],
@@ -31,17 +32,22 @@ defmodule Engine.CodeMod.Rename.Function do
           | {:error,
              :cannot_rename_function
              | {:unsupported_rename, {module(), atom(), arity()}, Guard.reason()}
-             | {:stale_reference, Path.t(), Range.t()}}
+             | {:stale_reference, Path.t(), Range.t()}
+             | Index.error()}
   def prepare(%Analysis{} = analysis, %Position{} = position) do
+    project = Engine.get_project()
+
     with {:ok, {:call, module, fun_name, arity}, range} <- Entity.resolve(analysis, position),
          false <- is_nil(module),
-         {:ok, scope} <- rename_scope(module, fun_name, arity),
+         {:ok, scope} <- rename_scope(project, module, fun_name, arity),
          {:ok, target} <- load_sites(scope),
          :ok <- Guard.check(target) do
       {:ok, {:function, target}, range}
     else
       {:error, {:unsupported_rename, _, _}} = error -> error
       {:error, {:stale_reference, _, _}} = error -> error
+      {:error, :index_not_ready} = error -> error
+      {:error, {:search_failed, _}} = error -> error
       _ -> {:error, :cannot_rename_function}
     end
   end
@@ -50,7 +56,8 @@ defmodule Engine.CodeMod.Rename.Function do
           {:ok, [Document.Changes.t()]}
           | {:error,
              {:name_conflict, {module(), atom(), arity()}, Conflict.reason()}
-             | {:stale_reference, Path.t(), Range.t()}}
+             | {:stale_reference, Path.t(), Range.t()}
+             | {:search_failed, term()}}
   def rename(new_name, %{mfa: {_module, fun_name, _arity}} = target) do
     if Atom.to_string(fun_name) == new_name do
       {:ok, []}
@@ -61,36 +68,42 @@ defmodule Engine.CodeMod.Rename.Function do
     end
   end
 
-  defp rename_scope(module, fun_name, arity) do
+  defp rename_scope(project, module, fun_name, arity) do
     target_subject = Formats.mfa(module, fun_name, arity)
     function_prefix = Formats.mfa(module, fun_name, "")
 
-    definitions =
-      function_prefix
-      |> Index.prefix(type: {:function, :_}, subtype: :definition)
-      |> Enum.filter(&(function_entry?(&1) and String.starts_with?(&1.subject, function_prefix)))
+    with :ok <- Index.ensure_loaded(project),
+         {:ok, entries} <-
+           Index.prefix(project, function_prefix, type: {:function, :_}, subtype: :definition) do
+      definitions = Enum.filter(entries, &String.starts_with?(&1.subject, function_prefix))
 
-    target_definition_keys =
-      definitions
-      |> Enum.filter(&(&1.subject == target_subject and owned_entry?(&1)))
-      |> MapSet.new(&definition_key/1)
+      target_definition_keys =
+        definitions
+        |> Enum.filter(&(&1.subject == target_subject and owned_entry?(project, &1)))
+        |> MapSet.new(&definition_key/1)
 
-    if MapSet.size(target_definition_keys) == 0 do
-      :error
-    else
-      group_definitions =
-        Enum.filter(definitions, &MapSet.member?(target_definition_keys, definition_key(&1)))
+      if MapSet.size(target_definition_keys) == 0 do
+        :error
+      else
+        group_definitions =
+          Enum.filter(definitions, &MapSet.member?(target_definition_keys, definition_key(&1)))
 
-      subjects =
-        group_definitions
-        |> Enum.map(& &1.subject)
-        |> then(&[target_subject | &1])
-        |> MapSet.new()
+        build_scope(project, {module, fun_name, arity}, target_subject, group_definitions)
+      end
+    end
+  end
 
+  defp build_scope(project, {module, fun_name, arity}, target_subject, group_definitions) do
+    subjects =
+      group_definitions
+      |> Enum.map(& &1.subject)
+      |> then(&[target_subject | &1])
+      |> Enum.uniq()
+
+    with {:ok, entries} <- Index.exact_many(project, subjects, type: {:function, :_}) do
       entries_by_path =
-        subjects
-        |> Enum.flat_map(&Index.exact(&1, type: {:function, :_}))
-        |> Enum.filter(&(function_entry?(&1) and owned_entry?(&1)))
+        entries
+        |> Enum.filter(&owned_entry?(project, &1))
         |> Enum.group_by(& &1.path)
 
       arities =
@@ -100,6 +113,7 @@ defmodule Engine.CodeMod.Rename.Function do
 
       {:ok,
        %{
+         project: project,
          mfa: {module, fun_name, arity},
          arities: arities,
          definitions: group_definitions,
@@ -161,6 +175,7 @@ defmodule Engine.CodeMod.Rename.Function do
     uri = Document.Path.ensure_uri(path)
 
     with {:ok, document} <- Document.Store.open_temporary(uri),
+         version = client_version(document),
          {:ok, locator} <- NameLocator.new(document, fun_name),
          {:ok, locations} <- locate_all(locator, path, entries) do
       edits =
@@ -169,11 +184,15 @@ defmodule Engine.CodeMod.Rename.Function do
         |> Enum.uniq_by(&{range_key(&1.range), &1.text})
         |> Enum.sort_by(&range_key(&1.range), :desc)
 
-      {:ok, Document.Changes.new(document, edits)}
+      {:ok, Document.Changes.new(document, edits, version)}
     else
       {:error, {:stale_reference, _path, _range}} = error -> error
       _ -> {:error, {:stale_reference, path, first_range}}
     end
+  end
+
+  defp client_version(%Document{uri: uri, version: version}) do
+    if !Document.Store.temporary?(uri), do: version
   end
 
   defp locate_all(locator, path, entries) do
@@ -194,17 +213,8 @@ defmodule Engine.CodeMod.Rename.Function do
   defp to_edit({:insert_as, :old, range}, fun_name, _new_name),
     do: Edit.new(", as: #{inspect(fun_name)}", range)
 
-  defp function_entry?(%Entry{type: {:function, _}}), do: true
-  defp function_entry?(_), do: false
-
-  defp owned_entry?(%Entry{path: path}) do
-    case Engine.get_project() do
-      %Project{root_uri: uri} = project when not is_nil(uri) ->
-        Project.owns_path?(project, Document.Path.ensure_path(path))
-
-      _ ->
-        true
-    end
+  defp owned_entry?(%Project{} = project, %Entry{path: path}) do
+    Project.owns_path?(project, Document.Path.ensure_path(path))
   end
 
   defp definition_key(%Entry{} = entry) do

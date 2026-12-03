@@ -118,6 +118,11 @@ defmodule Forge.Document.Store do
       Map.has_key?(store.open, uri)
     end
 
+    @spec temporary?(t, Forge.uri()) :: boolean
+    def temporary?(%__MODULE__{} = store, uri) do
+      Map.has_key?(store.temporary_open_refs, uri)
+    end
+
     @spec close(t, Forge.uri()) :: {:ok, t} | {:error, :not_open}
     def close(%__MODULE__{} = store, uri) do
       case pop_open_doc(store, uri) do
@@ -255,6 +260,14 @@ defmodule Forge.Document.Store do
     GenServer.call(name(), {:open?, uri})
   end
 
+  @doc """
+  Returns true if the document is loaded only temporarily, and so is not open in the client.
+  """
+  @spec temporary?(Forge.uri()) :: boolean()
+  def temporary?(uri) do
+    GenServer.call(name(), {:temporary?, uri})
+  end
+
   @spec open(Forge.uri(), String.t(), String.t(), pos_integer() | nil) ::
           :ok | {:error, :already_open}
   def open(uri, text, version, language_id \\ nil) do
@@ -321,6 +334,10 @@ defmodule Forge.Document.Store do
   def handle_call({:open?, uri}, _from, %State{} = state) do
     reply = State.open?(state, uri)
     {:reply, reply, state}
+  end
+
+  def handle_call({:temporary?, uri}, _from, %State{} = state) do
+    {:reply, State.temporary?(state, uri), state}
   end
 
   def handle_call({:open_temporarily, uri, timeout_ms}, _, %State{} = state) do

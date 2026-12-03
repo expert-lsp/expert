@@ -8,8 +8,12 @@ defmodule Expert.Provider.Handlers.RenameTest do
   alias Expert.EngineApi
   alias Expert.Provider.Handlers.Rename
   alias Forge.Document
+  alias Forge.Document.Changes
   alias GenLSP.Requests.TextDocumentRename
   alias GenLSP.Structures
+  alias GenLSP.Structures.ClientCapabilities
+  alias GenLSP.Structures.WorkspaceClientCapabilities
+  alias GenLSP.Structures.WorkspaceEditClientCapabilities
 
   setup do
     start_supervised!(Expert.Application.document_store_child_spec())
@@ -38,7 +42,7 @@ defmodule Expert.Provider.Handlers.RenameTest do
     request: request,
     context: context
   } do
-    patch(EngineApi, :rename, fn ^project, _, _, _, _ -> {:error, {:invalid_name, "Foo"}} end)
+    patch(EngineApi, :rename, fn ^project, _, _, _ -> {:error, {:invalid_name, "Foo"}} end)
 
     assert {:error, :request_failed, message} = Rename.handle(request, context)
     assert message =~ ~s("Foo" is not a valid function name)
@@ -55,7 +59,7 @@ defmodule Expert.Provider.Handlers.RenameTest do
         character: 8
       })
 
-    patch(EngineApi, :rename, fn ^project, _, _, _, _ ->
+    patch(EngineApi, :rename, fn ^project, _, _, _ ->
       {:error, {:stale_reference, "/tmp/a.ex", range}}
     end)
 
@@ -69,7 +73,17 @@ defmodule Expert.Provider.Handlers.RenameTest do
     request: request,
     context: context
   } do
-    patch(EngineApi, :rename, fn ^project, _, _, _, _ -> {:ok, []} end)
+    patch(EngineApi, :rename, fn ^project, _, _, _ -> {:ok, []} end)
+
+    assert {:ok, nil} = Rename.handle(request, context)
+  end
+
+  test "returns nil when the cursor is not on an entity", %{
+    project: project,
+    request: request,
+    context: context
+  } do
+    patch(EngineApi, :rename, fn ^project, _, _, _ -> {:error, :nothing_to_rename} end)
 
     assert {:ok, nil} = Rename.handle(request, context)
   end
@@ -79,7 +93,7 @@ defmodule Expert.Provider.Handlers.RenameTest do
     request: request,
     context: context
   } do
-    patch(EngineApi, :rename, fn ^project, _, _, _, _ ->
+    patch(EngineApi, :rename, fn ^project, _, _, _ ->
       {:error, {:name_conflict, {MyApp.Users, :existing, 1}, :already_defined}}
     end)
 
@@ -92,7 +106,7 @@ defmodule Expert.Provider.Handlers.RenameTest do
     request: request,
     context: context
   } do
-    patch(EngineApi, :rename, fn ^project, _, _, _, _ ->
+    patch(EngineApi, :rename, fn ^project, _, _, _ ->
       {:error, {:name_conflict, {MyApp.Users, :length, 1}, {:imported, Kernel}}}
     end)
 
@@ -115,12 +129,122 @@ defmodule Expert.Provider.Handlers.RenameTest do
       request: request,
       context: context
     } do
-      patch(EngineApi, :rename, fn ^project, _, _, _, _ ->
+      patch(EngineApi, :rename, fn ^project, _, _, _ ->
         {:error, {:unsupported_rename, {MyApp.Server, :init, 1}, unquote(Macro.escape(reason))}}
       end)
 
       assert {:error, :request_failed, message} = Rename.handle(request, context)
       assert message == "Cannot rename `init/1`: " <> unquote(expected)
     end
+  end
+
+  test "returns request_failed explaining that the project is still being indexed", %{
+    project: project,
+    request: request,
+    context: context
+  } do
+    patch(EngineApi, :rename, fn ^project, _, _, _ -> {:error, :index_not_ready} end)
+
+    assert {:error, :request_failed, message} = Rename.handle(request, context)
+    assert message == "Cannot rename yet: the project is still being indexed."
+  end
+
+  test "returns request_failed explaining that the search index failed", %{
+    project: project,
+    request: request,
+    context: context
+  } do
+    patch(EngineApi, :rename, fn ^project, _, _, _ -> {:error, {:search_failed, :timeout}} end)
+
+    assert {:error, :request_failed, message} = Rename.handle(request, context)
+    assert message =~ "search index"
+    assert message =~ ":timeout"
+  end
+
+  describe "workspace edit shape" do
+    setup %{project: project} do
+      opened_uri = "file:///rename_handler.ex"
+      unopened_uri = "file:///rename_handler_unopened.ex"
+
+      {:ok, opened} = Document.Store.fetch(opened_uri)
+      unopened = Document.new(unopened_uri, "def run, do: :ok\n", 0)
+
+      results = [
+        Changes.new(opened, [edit(opened, "execute")]),
+        Changes.new(unopened, [edit(unopened, "execute")], nil)
+      ]
+
+      patch(EngineApi, :rename, fn ^project, _, _, _ -> {:ok, results} end)
+
+      {:ok, opened_uri: opened_uri, unopened_uri: unopened_uri}
+    end
+
+    test "returns document changes when the client supports them", %{
+      request: request,
+      context: context,
+      opened_uri: opened_uri,
+      unopened_uri: unopened_uri
+    } do
+      put_client_document_changes(true)
+
+      assert {:ok, %Structures.WorkspaceEdit{changes: nil, document_changes: document_changes}} =
+               Rename.handle(request, context)
+
+      assert [
+               %Structures.TextDocumentEdit{
+                 text_document: %Structures.OptionalVersionedTextDocumentIdentifier{
+                   uri: ^opened_uri,
+                   version: 1
+                 },
+                 edits: [%Structures.TextEdit{new_text: "execute"}]
+               },
+               %Structures.TextDocumentEdit{
+                 text_document: %Structures.OptionalVersionedTextDocumentIdentifier{
+                   uri: ^unopened_uri,
+                   version: nil
+                 },
+                 edits: [%Structures.TextEdit{new_text: "execute"}]
+               }
+             ] = document_changes
+    end
+
+    test "returns a changes map when the client does not support document changes", %{
+      request: request,
+      context: context,
+      opened_uri: opened_uri,
+      unopened_uri: unopened_uri
+    } do
+      put_client_document_changes(false)
+
+      assert {:ok, %Structures.WorkspaceEdit{document_changes: nil, changes: changes}} =
+               Rename.handle(request, context)
+
+      assert changes |> Map.keys() |> Enum.sort() == Enum.sort([opened_uri, unopened_uri])
+      assert [%Structures.TextEdit{new_text: "execute"}] = changes[opened_uri]
+      assert [%Structures.TextEdit{new_text: "execute"}] = changes[unopened_uri]
+    end
+
+    test "returns a changes map when the client declares no workspace edit capabilities", %{
+      request: request,
+      context: context
+    } do
+      assert {:ok, %Structures.WorkspaceEdit{document_changes: nil, changes: %{}}} =
+               Rename.handle(request, context)
+    end
+  end
+
+  defp edit(document, text) do
+    start = Document.Position.new(document, 1, 1)
+    Document.Edit.new(text, Document.Range.new(start, start))
+  end
+
+  defp put_client_document_changes(value) do
+    %ClientCapabilities{
+      workspace: %WorkspaceClientCapabilities{
+        workspace_edit: %WorkspaceEditClientCapabilities{document_changes: value}
+      }
+    }
+    |> Expert.Configuration.new("test")
+    |> Expert.Configuration.set()
   end
 end

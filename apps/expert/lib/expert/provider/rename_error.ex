@@ -3,11 +3,29 @@ defmodule Expert.Provider.RenameError do
   Turns rename errors returned by the engine into messages for the user.
   """
 
-  @spec message(
-          {:name_conflict, {module(), atom(), arity()}, term()}
-          | {:unsupported_rename, {module(), atom(), arity()}, term()}
+  @type reason ::
+          :index_not_ready
+          | {:search_failed, term()}
+          | {:invalid_name, String.t()}
           | {:stale_reference, Path.t(), Forge.Document.Range.t()}
-        ) :: String.t()
+          | {:name_conflict, {module(), atom(), arity()},
+             :already_defined | {:imported, module()}}
+          | {:unsupported_rename, {module(), atom(), arity()}, term()}
+
+  @spec message(reason()) :: String.t()
+  def message(:index_not_ready) do
+    "Cannot rename yet: the project is still being indexed."
+  end
+
+  def message({:search_failed, reason}) do
+    "Cannot rename: the search index could not be queried (#{inspect(reason)})."
+  end
+
+  def message({:invalid_name, new_name}) do
+    "#{inspect(new_name)} is not a valid function name. " <>
+      "Use a lowercase identifier (optionally ending in ? or !) that is not a reserved word."
+  end
+
   def message({:stale_reference, path, %Forge.Document.Range{} = range}) do
     "Cannot rename: the code at #{path}:#{range.start.line} " <>
       "no longer matches the search index. Save all files, wait for the project to " <>

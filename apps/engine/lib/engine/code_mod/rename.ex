@@ -17,15 +17,17 @@ defmodule Engine.CodeMod.Rename do
 
   @reserved_words ~w(do end fn true false nil when and or not in catch rescue after else _)
 
-  @spec rename(Analysis.t(), Position.t(), String.t(), String.t() | nil) ::
+  @spec rename(Analysis.t(), Position.t(), String.t()) ::
           {:ok, [Document.Changes.t()]}
           | {:error,
              {:invalid_name, String.t()}
              | {:stale_reference, Path.t(), Range.t()}
              | {:name_conflict, {module(), atom(), arity()}, Rename.Conflict.reason()}
              | {:unsupported_rename, {module(), atom(), arity()}, Rename.Guard.reason()}
-             | term()}
-  def rename(%Analysis{} = analysis, %Position{} = position, new_name, _client_name) do
+             | Rename.Index.error()
+             | {:unsupported_entity, atom()}
+             | :nothing_to_rename}
+  def rename(%Analysis{} = analysis, %Position{} = position, new_name) do
     with :ok <- validate_name(new_name),
          {:ok, {:function, entity}, _range} <- Rename.Prepare.resolve(analysis, position) do
       Rename.Function.rename(new_name, entity)
