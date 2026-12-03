@@ -1,3 +1,10 @@
+defmodule Expert.CodeMod.RenameTest.GenServerFixture do
+  use GenServer
+
+  def init(arg), do: {:ok, arg}
+  def handle_call(_msg, _from, state), do: {:reply, :ok, state}
+end
+
 defmodule Expert.CodeMod.RenameTest do
   use ExUnit.Case, async: false
   use Patch
@@ -9,6 +16,9 @@ defmodule Expert.CodeMod.RenameTest do
   alias Engine.CodeMod.Rename
   alias Expert.Search.Indexer.Source
   alias Forge.Document
+  alias Forge.ProcessCache
+  alias Forge.Search.Indexer.Entry
+  alias Forge.Search.Indexer.Source.Block
 
   setup do
     project = project()
@@ -1189,6 +1199,643 @@ defmodule Expert.CodeMod.RenameTest do
     end
   end
 
+  describe "rename/4 name conflicts" do
+    test "returns name_conflict when the module already defines the new name with the same arity",
+         context do
+      assert {:error, {:name_conflict, {MyApp.Users, :existing, 1}, :already_defined}} =
+               ~q[
+        defmodule MyApp.Users do
+          def run, do: |helper(1)
+
+          defp helper(x), do: x
+          def existing(x), do: x
+        end
+      ]
+               |> rename("existing", context)
+    end
+
+    test "returns name_conflict when the existing definition is private", context do
+      assert {:error, {:name_conflict, {MyApp.Users, :existing, 1}, :already_defined}} =
+               ~q[
+        defmodule MyApp.Users do
+          def run, do: |helper(1)
+
+          defp helper(x), do: x
+          defp existing(x), do: x
+        end
+      ]
+               |> rename("existing", context)
+    end
+
+    test "returns name_conflict when the existing definition is a macro", context do
+      assert {:error, {:name_conflict, {MyApp.Users, :existing, 1}, :already_defined}} =
+               ~q[
+        defmodule MyApp.Users do
+          def run, do: |helper(1)
+
+          defp helper(x), do: x
+          defmacro existing(x), do: x
+        end
+      ]
+               |> rename("existing", context)
+    end
+
+    test "returns name_conflict when the existing definition is a delegate", context do
+      assert {:error, {:name_conflict, {MyApp.Users, :existing, 1}, :already_defined}} =
+               ~q[
+        defmodule MyApp.Users do
+          def run, do: |helper(1)
+
+          defp helper(x), do: x
+          defdelegate existing(x), to: Enum, as: :count
+        end
+      ]
+               |> rename("existing", context)
+    end
+
+    test "renames when the new name only exists with a different arity", context do
+      assert {:ok, result} =
+               ~q[
+        defmodule MyApp.Users do
+          def run, do: |helper(1)
+
+          defp helper(x), do: x
+          def existing(x, y), do: {x, y}
+        end
+      ]
+               |> rename("existing", context)
+
+      assert result =~ "defp existing(x), do: x"
+    end
+
+    test "renames when another module defines the new name", context do
+      assert {:ok, result} =
+               ~q[
+        defmodule MyApp.Users do
+          def run, do: |helper(1)
+
+          defp helper(x), do: x
+        end
+
+        defmodule MyApp.Other do
+          def existing(x), do: x
+        end
+      ]
+               |> rename("existing", context)
+
+      assert result =~ "defp existing(x), do: x"
+    end
+
+    test "checks every arity that shares a definition with default arguments", context do
+      assert {:error, {:name_conflict, {MyApp.Users, :existing, 1}, :already_defined}} =
+               ~q[
+        defmodule MyApp.Users do
+          def run, do: |helper(1, 2)
+
+          defp helper(a, b \\ 0), do: a + b
+          def existing(x), do: x
+        end
+      ]
+               |> rename("existing", context)
+    end
+
+    test "returns name_conflict when the new name is a Kernel function of the same arity",
+         context do
+      assert {:error, {:name_conflict, {MyApp.Users, :length, 1}, {:imported, Kernel}}} =
+               ~q"""
+                 defmodule MyApp.Users do
+                   def run, do: |helper([])
+
+                   defp helper(x), do: x
+                 end
+               """
+               |> rename("length", context)
+    end
+
+    test "returns name_conflict when the new name is a Kernel guard", context do
+      assert {:error, {:name_conflict, {MyApp.Users, :is_atom, 1}, {:imported, Kernel}}} =
+               ~q[
+        defmodule MyApp.Users do
+          def run, do: |helper(:a)
+
+          defp helper(x), do: x
+        end
+      ]
+               |> rename("is_atom", context)
+    end
+
+    test "returns name_conflict when the new name is a Kernel macro", context do
+      assert {:error, {:name_conflict, {MyApp.Users, :unless, 2}, {:imported, Kernel}}} =
+               ~q[
+        defmodule MyApp.Users do
+          def run, do: |helper(1, 2)
+
+          defp helper(a, b), do: a + b
+        end
+      ]
+               |> rename("unless", context)
+    end
+
+    test "returns name_conflict when a default arity matches a Kernel function", context do
+      assert {:error, {:name_conflict, {MyApp.Users, :max, 2}, {:imported, Kernel}}} =
+               ~q[
+        defmodule MyApp.Users do
+          def run, do: |helper(1)
+
+          defp helper(a, b \\ 0), do: a + b
+        end
+      ]
+               |> rename("max", context)
+    end
+
+    test "renames when the Kernel function has a different arity", context do
+      assert {:ok, result} =
+               ~q[
+        defmodule MyApp.Users do
+          def run, do: |helper(1, 2)
+
+          defp helper(a, b), do: a + b
+        end
+      ]
+               |> rename("length", context)
+
+      assert result =~ "defp length(a, b)"
+    end
+
+    test "renames when Kernel imports are excluded for the new name", context do
+      assert {:ok, result} =
+               ~q"""
+                 defmodule MyApp.Users do
+                   import Kernel, except: [length: 1]
+
+                   def run, do: |helper([])
+
+                   defp helper(x), do: x
+                 end
+               """
+               |> rename("length", context)
+
+      assert result =~ "defp length(x)"
+    end
+
+    test "returns name_conflict when the new name is imported from a loaded module", context do
+      assert {:error, {:name_conflict, {MyApp.Users, :map, 2}, {:imported, Enum}}} =
+               ~q"""
+                 defmodule MyApp.Users do
+                   import Enum
+
+                   def run, do: |helper([], 1)
+
+                   defp helper(a, b), do: {a, b}
+                 end
+               """
+               |> rename("map", context)
+    end
+
+    test "returns name_conflict when the new name is explicitly imported with only", context do
+      assert {:error, {:name_conflict, {MyApp.Users, :map, 2}, {:imported, Enum}}} =
+               ~q"""
+                 defmodule MyApp.Users do
+                   import Enum, only: [map: 2]
+
+                   def run, do: |helper([], 1)
+
+                   defp helper(a, b), do: {a, b}
+                 end
+               """
+               |> rename("map", context)
+    end
+
+    test "renames when the new name is not in the only list of an import", context do
+      assert {:ok, result} =
+               ~q"""
+                 defmodule MyApp.Users do
+                   import Enum, only: [filter: 2]
+
+                   def run, do: |helper([], 1)
+
+                   defp helper(a, b), do: {a, b}
+                 end
+               """
+               |> rename("map", context)
+
+      assert result =~ "defp map(a, b)"
+    end
+
+    test "renames when the new name is in the except list of an import", context do
+      assert {:ok, result} =
+               ~q"""
+                 defmodule MyApp.Users do
+                   import Enum, except: [map: 2]
+
+                   def run, do: |helper([], 1)
+
+                   defp helper(a, b), do: {a, b}
+                 end
+               """
+               |> rename("map", context)
+
+      assert result =~ "defp map(a, b)"
+    end
+
+    test "renames when the module is imported only after the definition scope ends", context do
+      assert {:ok, result} =
+               ~q"""
+                 defmodule MyApp.Users do
+                   def run, do: |helper([], 1)
+
+                   defp helper(a, b), do: {a, b}
+                 end
+
+                 defmodule MyApp.Other do
+                   import Enum
+
+                   def run, do: map([], & &1)
+                 end
+               """
+               |> rename("map", context)
+
+      assert result =~ "defp map(a, b)"
+    end
+
+    test "returns name_conflict when the new name is imported from an unloaded project module",
+         context do
+      assert {:error, {:name_conflict, {MyApp.Users, :fetch, 1}, {:imported, MyApp.Helpers}}} =
+               ~q[
+        defmodule MyApp.Helpers do
+          def fetch(x), do: x
+        end
+
+        defmodule MyApp.Users do
+          import MyApp.Helpers
+
+          def run, do: __MODULE__.|helper(1)
+
+          defp helper(x), do: x
+        end
+      ]
+               |> rename("fetch", context)
+    end
+
+    test "returns name_conflict for macros imported from an unloaded project module", context do
+      assert {:error, {:name_conflict, {MyApp.Users, :fetch, 1}, {:imported, MyApp.Helpers}}} =
+               ~q[
+        defmodule MyApp.Helpers do
+          defmacro fetch(x), do: x
+        end
+
+        defmodule MyApp.Users do
+          import MyApp.Helpers
+
+          def run, do: __MODULE__.|helper(1)
+
+          defp helper(x), do: x
+        end
+      ]
+               |> rename("fetch", context)
+    end
+
+    test "renames when an unloaded project module does not define the new name", context do
+      assert {:ok, result} =
+               ~q[
+        defmodule MyApp.Helpers do
+          def other(x), do: x
+        end
+
+        defmodule MyApp.Users do
+          import MyApp.Helpers
+
+          def run, do: __MODULE__.|helper(1)
+
+          defp helper(x), do: x
+        end
+      ]
+               |> rename("fetch", context)
+
+      assert result =~ "defp fetch(x), do: x"
+    end
+
+    test "renames when an unloaded project module import excludes the new name", context do
+      assert {:ok, result} =
+               ~q"""
+                 defmodule MyApp.Helpers do
+                   def fetch(x), do: x
+                 end
+
+                 defmodule MyApp.Users do
+                   import MyApp.Helpers, except: [fetch: 1]
+
+                   def run, do: __MODULE__.|helper(1)
+
+                   defp helper(x), do: x
+                 end
+               """
+               |> rename("fetch", context)
+
+      assert result =~ "defp fetch(x), do: x"
+    end
+
+    test "returns the document unchanged when renaming to the current name", context do
+      code = ~q[
+        defmodule MyApp.Users do
+          def run, do: helper()
+
+          defp helper, do: :ok
+        end
+      ]
+
+      assert {:ok, ^code} =
+               code
+               |> String.replace("def run, do: helper()", "def run, do: |helper()")
+               |> rename("helper", context)
+    end
+  end
+
+  describe "rename/4 unsupported functions" do
+    test "refuses functions marked with @impl true", context do
+      assert {:error, {:unsupported_rename, {MyApp.Server, :init, 1}, :impl}} =
+               ~q[
+        defmodule MyApp.Server do
+          @impl true
+          def |init(arg), do: {:ok, arg}
+        end
+      ]
+               |> rename("start", context)
+    end
+
+    test "refuses functions marked with @impl and a behaviour module", context do
+      assert {:error, {:unsupported_rename, {MyApp.Server, :init, 1}, :impl}} =
+               ~q[
+        defmodule MyApp.Server do
+          @impl GenServer
+          def |init(arg), do: {:ok, arg}
+        end
+      ]
+               |> rename("start", context)
+    end
+
+    test "refuses functions when only a later clause has @impl", context do
+      assert {:error, {:unsupported_rename, {MyApp.Server, :handle, 1}, :impl}} =
+               ~q[
+        defmodule MyApp.Server do
+          def |handle(:a), do: 1
+
+          @impl true
+          def handle(:b), do: 2
+        end
+      ]
+               |> rename("process", context)
+    end
+
+    test "refuses functions marked with @impl when called from elsewhere", context do
+      assert {:error, {:unsupported_rename, {MyApp.Server, :init, 1}, :impl}} =
+               ~q[
+        defmodule MyApp.Server do
+          @impl true
+          def init(arg), do: {:ok, arg}
+
+          def run, do: |init(1)
+        end
+      ]
+               |> rename("start", context)
+    end
+
+    test "refuses functions marked with @impl that have default arguments", context do
+      assert {:error, {:unsupported_rename, {MyApp.Server, :init, 2}, :impl}} =
+               ~q"""
+                 defmodule MyApp.Server do
+                   @impl true
+                   def |init(arg, opts \\ []), do: {:ok, {arg, opts}}
+                 end
+               """
+               |> rename("start", context)
+    end
+
+    test "renames functions after an @impl false", context do
+      assert {:ok, result} =
+               ~q[
+        defmodule MyApp.Server do
+          @impl false
+          def |helper(arg), do: arg
+        end
+      ]
+               |> rename("assist", context)
+
+      assert result =~ "def assist(arg)"
+    end
+
+    test "renames functions that follow an @impl-annotated function", context do
+      assert {:ok, result} =
+               ~q[
+        defmodule MyApp.Server do
+          @impl true
+          def init(arg), do: {:ok, arg}
+
+          def |helper(arg), do: arg
+        end
+      ]
+               |> rename("assist", context)
+
+      assert result =~ "def assist(arg)"
+      assert result =~ "def init(arg)"
+    end
+
+    test "refuses functions defined inside defimpl", context do
+      assert {:error, {:unsupported_rename, _mfa, :defimpl}} =
+               ~q"""
+                 defmodule MyApp.User do
+                   defstruct [:name]
+                 end
+
+                 defimpl MyApp.Render, for: MyApp.User do
+                   def |render(user), do: user.name
+                 end
+               """
+               |> rename("render", context)
+    end
+
+    test "refuses functions implementing a loaded behaviour without @impl", context do
+      assert {:error, {:unsupported_rename, {MyApp.Server, :init, 1}, {:behaviour, GenServer}}} =
+               ~q[
+        defmodule MyApp.Server do
+          @behaviour GenServer
+
+          def |init(arg), do: {:ok, arg}
+        end
+      ]
+               |> rename("start", context)
+    end
+
+    test "resolves aliased behaviours", context do
+      assert {:error, {:unsupported_rename, {MyApp.Server, :init, 1}, {:behaviour, GenServer}}} =
+               ~q[
+        defmodule MyApp.Server do
+          alias GenServer, as: GS
+          @behaviour GS
+
+          def |init(arg), do: {:ok, arg}
+        end
+      ]
+               |> rename("start", context)
+    end
+
+    test "refuses functions implementing callbacks of a behaviour injected by use", context do
+      assert {:error,
+              {:unsupported_rename, {Expert.CodeMod.RenameTest.GenServerFixture, :handle_call, 3},
+               {:behaviour, GenServer}}} =
+               ~q[
+        defmodule Expert.CodeMod.RenameTest.GenServerFixture do
+          use GenServer
+
+          def |handle_call(_msg, _from, state), do: {:reply, :ok, state}
+        end
+      ]
+               |> rename("answer", context)
+    end
+
+    test "renames functions that are not callbacks of the declared behaviour", context do
+      assert {:ok, result} =
+               ~q[
+        defmodule MyApp.Server do
+          @behaviour GenServer
+
+          def |helper(arg), do: arg
+        end
+      ]
+               |> rename("assist", context)
+
+      assert result =~ "def assist(arg)"
+    end
+
+    test "renames functions with a callback name but a different arity", context do
+      assert {:ok, result} =
+               ~q[
+        defmodule MyApp.Server do
+          @behaviour GenServer
+
+          def |init(a, b), do: {a, b}
+        end
+      ]
+               |> rename("assist", context)
+
+      assert result =~ "def assist(a, b)"
+    end
+
+    test "renames functions when the declared behaviour is not loaded", context do
+      assert {:ok, result} =
+               ~q[
+        defmodule MyApp.Server do
+          @behaviour MyApp.NotLoaded
+
+          def |init(arg), do: {:ok, arg}
+        end
+      ]
+               |> rename("start", context)
+
+      assert result =~ "def start(arg)"
+    end
+
+    test "refuses functions listed in defoverridable", context do
+      assert {:error, {:unsupported_rename, {MyApp.Base, :child, 1}, :overridable}} =
+               ~q[
+        defmodule MyApp.Base do
+          def |child(arg), do: arg
+
+          defoverridable child: 1
+        end
+      ]
+               |> rename("kid", context)
+    end
+
+    test "refuses only the arities listed in defoverridable", context do
+      assert {:ok, result} =
+               ~q[
+        defmodule MyApp.Base do
+          def |child(a, b), do: {a, b}
+          def child(arg), do: arg
+
+          defoverridable child: 1
+        end
+      ]
+               |> rename("kid", context)
+
+      assert result =~ "def kid(a, b)"
+      assert result =~ "def child(arg)"
+    end
+
+    test "refuses functions defined inside a quote block", context do
+      assert {:error, {:unsupported_rename, {MyApp.Base, :child, 1}, :quoted}} =
+               ~q[
+        defmodule MyApp.Base do
+          defmacro __using__(_opts) do
+            quote do
+              def |child(arg), do: arg
+            end
+          end
+        end
+      ]
+               |> rename("kid", context)
+    end
+
+    test "refuses functions injected by use", context do
+      code = ~q[
+        defmodule MyApp.Users do
+          use MyApp.Base
+
+          def run, do: __MODULE__.|injected()
+        end
+      ]
+
+      {position, code} = pop_cursor(code)
+      {:ok, document, analysis} = index(code, context)
+
+      injected =
+        document.path
+        |> Entry.definition(
+          Block.root(),
+          "MyApp.Users.injected/0",
+          {:function, :public},
+          Document.Range.new(
+            Document.Position.new(document, 2, 3),
+            Document.Position.new(document, 2, 18)
+          ),
+          :my_app
+        )
+        |> Entry.put_metadata(%{
+          via: :use,
+          original_mfa: "MyApp.Base.injected/0"
+        })
+
+      Agent.update(context.store, &[injected | &1])
+
+      assert {:error, {:unsupported_rename, {MyApp.Users, :injected, 0}, :use_injected}} =
+               Rename.rename(analysis, position, "other", nil)
+    end
+
+    test "returns the unsupported error from prepare", context do
+      assert {:error, {:unsupported_rename, {MyApp.Server, :init, 1}, :impl}} =
+               ~q[
+        defmodule MyApp.Server do
+          @impl true
+          def |init(arg), do: {:ok, arg}
+        end
+      ]
+               |> prepare(context)
+    end
+
+    test "prepares functions that are not constrained by a behaviour", context do
+      assert {:ok, "helper", _} =
+               ~q[
+        defmodule MyApp.Server do
+          @behaviour GenServer
+
+          def |helper(arg), do: arg
+        end
+      ]
+               |> prepare(context)
+    end
+  end
+
   # Helpers
 
   defp prepare(code, context) do
@@ -1243,6 +1890,7 @@ defmodule Expert.CodeMod.RenameTest do
     with :ok <- Document.Store.open(uri, code, 1),
          {:ok, document, analysis} <- Document.Store.fetch(uri, :analysis),
          {:ok, entries} <- Source.index(document.path, code) do
+      ProcessCache.clear_keys()
       Agent.update(store, fn _ -> entries end)
       {:ok, document, analysis}
     end

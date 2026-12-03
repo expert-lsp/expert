@@ -22,6 +22,8 @@ defmodule Engine.CodeMod.Rename do
           | {:error,
              {:invalid_name, String.t()}
              | {:stale_reference, Path.t(), Range.t()}
+             | {:name_conflict, {module(), atom(), arity()}, Rename.Conflict.reason()}
+             | {:unsupported_rename, {module(), atom(), arity()}, Rename.Guard.reason()}
              | term()}
   def rename(%Analysis{} = analysis, %Position{} = position, new_name, _client_name) do
     with :ok <- validate_name(new_name),

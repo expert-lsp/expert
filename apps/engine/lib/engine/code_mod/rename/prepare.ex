@@ -16,12 +16,22 @@ defmodule Engine.CodeMod.Rename.Prepare do
   require Logger
 
   @spec prepare(Analysis.t(), Position.t()) ::
-          {:ok, String.t(), Range.t()} | {:ok, nil}
+          {:ok, String.t(), Range.t()}
+          | {:ok, nil}
+          | {:error,
+             {:unsupported_rename, {module(), atom(), arity()}, Rename.Guard.reason()}
+             | {:stale_reference, Path.t(), Range.t()}}
   def prepare(%Analysis{} = analysis, %Position{} = position) do
     case resolve(analysis, position) do
-      {:ok, {:function, {_module, fun_name, _arity}}, range} ->
+      {:ok, {:function, %{mfa: {_module, fun_name, _arity}}}, range} ->
         name = Atom.to_string(fun_name)
         {:ok, name, narrow_to_name(range, name)}
+
+      {:error, {:unsupported_rename, _, _}} = error ->
+        error
+
+      {:error, {:stale_reference, _, _}} = error ->
+        error
 
       {:error, _} ->
         {:ok, nil}
@@ -38,11 +48,12 @@ defmodule Engine.CodeMod.Rename.Prepare do
   end
 
   @spec resolve(Analysis.t(), Position.t()) ::
-          {:ok, {:function, {module(), atom(), arity()}}, Range.t()} | {:error, term()}
+          {:ok, {:function, Rename.Function.target()}, Range.t()} | {:error, term()}
   def resolve(%Analysis{} = analysis, %Position{} = position) do
     case Rename.Function.prepare(analysis, position) do
       {:ok, _entity, _range} = result -> result
-      {:error, _} -> handle_unsupported_entity(analysis, position)
+      {:error, :cannot_rename_function} -> handle_unsupported_entity(analysis, position)
+      {:error, _} = error -> error
     end
   end
 
