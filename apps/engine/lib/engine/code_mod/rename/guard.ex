@@ -17,6 +17,7 @@ defmodule Engine.CodeMod.Rename.Guard do
   alias Engine.Module.Loader
   alias Forge.Ast.Analysis
   alias Forge.Document.Position
+  alias Forge.Result
   alias Forge.Search.Indexer.Entry
 
   @type reason ::
@@ -63,21 +64,17 @@ defmodule Engine.CodeMod.Rename.Guard do
   end
 
   defp check_site(target, %{analysis: analysis, entries: entries}) do
-    entries
-    |> Enum.reduce_while({:ok, []}, fn %Entry{} = entry, {:ok, containers} ->
-      case find_container(analysis.ast, entry.range.start) do
-        {:ok, container} -> {:cont, {:ok, [container | containers]}}
-        :error -> {:halt, {:error, {:stale_reference, entry.path, entry.range}}}
-      end
-    end)
-    |> case do
-      {:ok, containers} ->
-        containers
-        |> Enum.uniq_by(& &1.start)
-        |> Enum.find_value(:ok, &container_error(target, analysis, &1))
+    with {:ok, containers} <- Result.map_ok(entries, &entry_container(analysis, &1)) do
+      containers
+      |> Enum.uniq_by(& &1.start)
+      |> Enum.find_value(:ok, &container_error(target, analysis, &1))
+    end
+  end
 
-      {:error, _} = error ->
-        error
+  defp entry_container(analysis, %Entry{} = entry) do
+    case find_container(analysis.ast, entry.range.start) do
+      {:ok, container} -> {:ok, container}
+      :error -> {:error, {:stale_reference, entry.path, entry.range}}
     end
   end
 

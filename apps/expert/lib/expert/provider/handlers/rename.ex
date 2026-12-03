@@ -15,6 +15,7 @@ defmodule Expert.Provider.Handlers.Rename do
   alias Forge.Document
   alias Forge.Document.Changes
   alias Forge.Protocol.Convertible
+  alias Forge.Result
   alias GenLSP.Structures
 
   @impl Expert.Provider.Handler
@@ -52,28 +53,14 @@ defmodule Expert.Provider.Handlers.Rename do
   end
 
   defp to_workspace_edit(results, true) do
-    with {:ok, document_changes} <- map_results(results, &to_text_document_edit/1) do
+    with {:ok, document_changes} <- Result.map_ok(results, &to_text_document_edit/1) do
       {:ok, %Structures.WorkspaceEdit{document_changes: document_changes}}
     end
   end
 
   defp to_workspace_edit(results, false) do
-    with {:ok, entries} <- map_results(results, &to_uri_edits/1) do
+    with {:ok, entries} <- Result.map_ok(results, &to_uri_edits/1) do
       {:ok, %Structures.WorkspaceEdit{changes: Map.new(entries)}}
-    end
-  end
-
-  defp map_results(results, fun) do
-    results
-    |> Enum.reduce_while({:ok, []}, fn changes, {:ok, acc} ->
-      case fun.(changes) do
-        {:ok, mapped} -> {:cont, {:ok, [mapped | acc]}}
-        error -> {:halt, error}
-      end
-    end)
-    |> case do
-      {:ok, mapped} -> {:ok, Enum.reverse(mapped)}
-      error -> error
     end
   end
 

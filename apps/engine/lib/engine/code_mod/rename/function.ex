@@ -16,6 +16,7 @@ defmodule Engine.CodeMod.Rename.Function do
   alias Forge.Document.Range
   alias Forge.Formats
   alias Forge.Project
+  alias Forge.Result
   alias Forge.Search.Indexer.Entry
 
   @type target :: %{
@@ -128,14 +129,9 @@ defmodule Engine.CodeMod.Rename.Function do
     definitions
     |> Enum.group_by(& &1.path)
     |> Enum.sort_by(fn {path, _entries} -> path end)
-    |> Enum.reduce_while({:ok, []}, fn {path, entries}, {:ok, sites} ->
-      case load_site(path, entries) do
-        {:ok, site} -> {:cont, {:ok, [site | sites]}}
-        {:error, _} = error -> {:halt, error}
-      end
-    end)
+    |> Result.map_ok(fn {path, entries} -> load_site(path, entries) end)
     |> case do
-      {:ok, sites} -> {:ok, Map.put(scope, :sites, Enum.reverse(sites))}
+      {:ok, sites} -> {:ok, Map.put(scope, :sites, sites)}
       {:error, _} = error -> error
     end
   end
@@ -159,16 +155,7 @@ defmodule Engine.CodeMod.Rename.Function do
   defp rename_files(entries_by_path, fun_name, new_name) do
     entries_by_path
     |> Enum.sort_by(fn {path, _entries} -> path end)
-    |> Enum.reduce_while({:ok, []}, fn {path, entries}, {:ok, changes} ->
-      case rename_file(path, entries, fun_name, new_name) do
-        {:ok, file_changes} -> {:cont, {:ok, [file_changes | changes]}}
-        {:error, _} = error -> {:halt, error}
-      end
-    end)
-    |> case do
-      {:ok, changes} -> {:ok, Enum.reverse(changes)}
-      {:error, _} = error -> error
-    end
+    |> Result.map_ok(fn {path, entries} -> rename_file(path, entries, fun_name, new_name) end)
   end
 
   defp rename_file(path, entries, fun_name, new_name) do
@@ -198,13 +185,15 @@ defmodule Engine.CodeMod.Rename.Function do
   end
 
   defp locate_all(locator, path, entries) do
-    entries
-    |> Enum.reduce_while({:ok, []}, fn %Entry{range: range}, {:ok, locations} ->
-      case NameLocator.locate(locator, range) do
-        {:ok, entry_locations} -> {:cont, {:ok, entry_locations ++ locations}}
-        :error -> {:halt, {:error, {:stale_reference, path, range}}}
-      end
-    end)
+    with {:ok, locations} <-
+           Result.map_ok(entries, fn %Entry{range: range} ->
+             case NameLocator.locate(locator, range) do
+               {:ok, entry_locations} -> {:ok, entry_locations}
+               :error -> {:error, {:stale_reference, path, range}}
+             end
+           end) do
+      {:ok, Enum.concat(locations)}
+    end
   end
 
   defp to_edit({:name, range}, _fun_name, new_name), do: Edit.new(new_name, range)
