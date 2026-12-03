@@ -9,6 +9,7 @@ defmodule Expert.Provider.Handlers.PrepareRename do
 
   alias Expert.Document.Context
   alias Expert.EngineApi
+  alias Expert.Provider.RenameError
   alias Forge.Ast
   alias Forge.Document
   alias Forge.Protocol.Convertible
@@ -41,6 +42,12 @@ defmodule Expert.Provider.Handlers.PrepareRename do
 
       {:ok, nil} ->
         {:ok, nil}
+
+      {:error, {:unsupported_rename, _, _} = error} ->
+        {:error, :request_failed, RenameError.message(error)}
+
+      {:error, {:stale_reference, _, %Document.Range{}} = error} ->
+        {:error, :request_failed, RenameError.message(error)}
 
       {:error, error} when is_binary(error) ->
         {:error, :request_failed, error}

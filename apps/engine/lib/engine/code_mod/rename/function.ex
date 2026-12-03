@@ -4,8 +4,11 @@ defmodule Engine.CodeMod.Rename.Function do
   and references, and the current document AST for locating the name tokens to edit.
   """
   alias Engine.CodeIntelligence.Entity
+  alias Engine.CodeMod.Rename.Conflict
+  alias Engine.CodeMod.Rename.Guard
+  alias Engine.CodeMod.Rename.Index
   alias Engine.CodeMod.Rename.NameLocator
-  alias Engine.ManagerApi
+  alias Forge.Ast
   alias Forge.Ast.Analysis
   alias Forge.Document
   alias Forge.Document.Edit
@@ -15,34 +18,46 @@ defmodule Engine.CodeMod.Rename.Function do
   alias Forge.Project
   alias Forge.Search.Indexer.Entry
 
+  @type target :: %{
+          mfa: {module(), atom(), arity()},
+          arities: [arity()],
+          definitions: [Entry.t()],
+          entries_by_path: %{Path.t() => [Entry.t()]},
+          sites: [Guard.site()]
+        }
+
   @spec prepare(Analysis.t(), Position.t()) ::
-          {:ok, {:function, {module(), atom(), arity()}}, Range.t()}
-          | {:error, :cannot_rename_function}
+          {:ok, {:function, target()}, Range.t()}
+          | {:error,
+             :cannot_rename_function
+             | {:unsupported_rename, {module(), atom(), arity()}, Guard.reason()}
+             | {:stale_reference, Path.t(), Range.t()}}
   def prepare(%Analysis{} = analysis, %Position{} = position) do
-    resolve(analysis, position)
-  end
-
-  @spec rename(String.t(), {module(), atom(), arity()}) ::
-          {:ok, [Document.Changes.t()]}
-          | {:error, :cannot_rename_function | {:stale_reference, Path.t(), Range.t()}}
-  def rename(new_name, {module, fun_name, arity}) do
-    case rename_scope(module, fun_name, arity) do
-      {:ok, scope} ->
-        rename_files(scope.entries_by_path, fun_name, new_name)
-
-      :error ->
-        {:error, :cannot_rename_function}
+    with {:ok, {:call, module, fun_name, arity}, range} <- Entity.resolve(analysis, position),
+         false <- is_nil(module),
+         {:ok, scope} <- rename_scope(module, fun_name, arity),
+         {:ok, target} <- load_sites(scope),
+         :ok <- Guard.check(target) do
+      {:ok, {:function, target}, range}
+    else
+      {:error, {:unsupported_rename, _, _}} = error -> error
+      {:error, {:stale_reference, _, _}} = error -> error
+      _ -> {:error, :cannot_rename_function}
     end
   end
 
-  defp resolve(%Analysis{} = analysis, %Position{} = position) do
-    with {:ok, {:call, module, fun_name, arity}, range} <- Entity.resolve(analysis, position),
-         false <- is_nil(module),
-         true <- can_rename?(module, fun_name, arity) do
-      {:ok, {:function, {module, fun_name, arity}}, range}
+  @spec rename(String.t(), target()) ::
+          {:ok, [Document.Changes.t()]}
+          | {:error,
+             {:name_conflict, {module(), atom(), arity()}, Conflict.reason()}
+             | {:stale_reference, Path.t(), Range.t()}}
+  def rename(new_name, %{mfa: {_module, fun_name, _arity}} = target) do
+    if Atom.to_string(fun_name) == new_name do
+      {:ok, []}
     else
-      _ ->
-        {:error, :cannot_rename_function}
+      with :ok <- Conflict.check(target, String.to_atom(new_name)) do
+        rename_files(target.entries_by_path, fun_name, new_name)
+      end
     end
   end
 
@@ -52,7 +67,7 @@ defmodule Engine.CodeMod.Rename.Function do
 
     definitions =
       function_prefix
-      |> prefix_entries(type: {:function, :_}, subtype: :definition)
+      |> Index.prefix(type: {:function, :_}, subtype: :definition)
       |> Enum.filter(&(function_entry?(&1) and String.starts_with?(&1.subject, function_prefix)))
 
     target_definition_keys =
@@ -63,28 +78,66 @@ defmodule Engine.CodeMod.Rename.Function do
     if MapSet.size(target_definition_keys) == 0 do
       :error
     else
+      group_definitions =
+        Enum.filter(definitions, &MapSet.member?(target_definition_keys, definition_key(&1)))
+
       subjects =
-        definitions
-        |> Enum.filter(&MapSet.member?(target_definition_keys, definition_key(&1)))
+        group_definitions
         |> Enum.map(& &1.subject)
         |> then(&[target_subject | &1])
         |> MapSet.new()
 
       entries_by_path =
         subjects
-        |> Enum.flat_map(&exact_entries(&1, type: {:function, :_}))
+        |> Enum.flat_map(&Index.exact(&1, type: {:function, :_}))
         |> Enum.filter(&(function_entry?(&1) and owned_entry?(&1)))
         |> Enum.group_by(& &1.path)
 
-      {:ok, %{entries_by_path: entries_by_path}}
+      arities =
+        subjects
+        |> Enum.map(&subject_arity/1)
+        |> Enum.sort()
+
+      {:ok,
+       %{
+         mfa: {module, fun_name, arity},
+         arities: arities,
+         definitions: group_definitions,
+         entries_by_path: entries_by_path
+       }}
     end
   end
 
-  defp can_rename?(module, fun_name, arity) do
-    match?(
-      {:ok, %{entries_by_path: map}} when map_size(map) > 0,
-      rename_scope(module, fun_name, arity)
-    )
+  defp load_sites(%{definitions: definitions} = scope) do
+    definitions
+    |> Enum.group_by(& &1.path)
+    |> Enum.sort_by(fn {path, _entries} -> path end)
+    |> Enum.reduce_while({:ok, []}, fn {path, entries}, {:ok, sites} ->
+      case load_site(path, entries) do
+        {:ok, site} -> {:cont, {:ok, [site | sites]}}
+        {:error, _} = error -> {:halt, error}
+      end
+    end)
+    |> case do
+      {:ok, sites} -> {:ok, Map.put(scope, :sites, Enum.reverse(sites))}
+      {:error, _} = error -> error
+    end
+  end
+
+  defp load_site(path, [%Entry{range: range} | _] = entries) do
+    with {:ok, document} <- Document.Store.open_temporary(Document.Path.ensure_uri(path)),
+         %Analysis{valid?: true} = analysis <- Ast.analyze(document) do
+      {:ok, %{analysis: analysis, entries: entries}}
+    else
+      _ -> {:error, {:stale_reference, path, range}}
+    end
+  end
+
+  defp subject_arity(subject) do
+    subject
+    |> String.split("/")
+    |> List.last()
+    |> String.to_integer()
   end
 
   defp rename_files(entries_by_path, fun_name, new_name) do
@@ -140,23 +193,6 @@ defmodule Engine.CodeMod.Rename.Function do
 
   defp to_edit({:insert_as, :old, range}, fun_name, _new_name),
     do: Edit.new(", as: #{inspect(fun_name)}", range)
-
-  defp exact_entries(subject, constraints) do
-    case ManagerApi.search_store_exact(Engine.get_project(), subject, constraints) do
-      {:ok, entries} ->
-        entries
-
-      _ ->
-        []
-    end
-  end
-
-  defp prefix_entries(prefix, constraints) do
-    case ManagerApi.search_store_prefix(Engine.get_project(), prefix, constraints) do
-      {:ok, entries} -> entries
-      _ -> []
-    end
-  end
 
   defp function_entry?(%Entry{type: {:function, _}}), do: true
   defp function_entry?(_), do: false

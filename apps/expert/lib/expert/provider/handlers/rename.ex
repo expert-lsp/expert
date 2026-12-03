@@ -10,6 +10,7 @@ defmodule Expert.Provider.Handlers.Rename do
   alias Expert.Configuration
   alias Expert.Document.Context
   alias Expert.EngineApi
+  alias Expert.Provider.RenameError
   alias Forge.Ast
   alias Forge.Document
   alias Forge.Document.Changes
@@ -57,11 +58,14 @@ defmodule Expert.Provider.Handlers.Rename do
          "#{inspect(new_name)} is not a valid function name. " <>
            "Use a lowercase identifier (optionally ending in ? or !) that is not a reserved word."}
 
-      {:error, {:stale_reference, path, %Document.Range{} = range}} ->
-        {:error, :request_failed,
-         "Cannot rename: the code at #{path}:#{range.start.line} " <>
-           "no longer matches the search index. Save all files, wait for the project to " <>
-           "recompile and re-index, then try again."}
+      {:error, {:name_conflict, _, _} = error} ->
+        {:error, :request_failed, RenameError.message(error)}
+
+      {:error, {:unsupported_rename, _, _} = error} ->
+        {:error, :request_failed, RenameError.message(error)}
+
+      {:error, {:stale_reference, _, %Document.Range{}} = error} ->
+        {:error, :request_failed, RenameError.message(error)}
 
       {:error, reason} ->
         {:error, :request_failed, inspect(reason)}
