@@ -116,6 +116,9 @@ defmodule Forge.Ast.Tokens do
       {:mult_op, context, operator} ->
         {:operator, operator, to_position(context)}
 
+      {:in_op, context, :"not in", _in_context} ->
+        {:operator, :"not in", to_position(context)}
+
       {:in_op, context, _} ->
         {:operator, :in, to_position(context)}
 

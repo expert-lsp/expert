@@ -32,6 +32,26 @@ defmodule Forge.Ast.TokensTest do
              ]
     end
 
+    test "handles negated membership operators" do
+      {position, document} = pop_cursor("value not in values|", as: :document)
+
+      tokens = Enum.to_list(Tokens.prefix_stream(document, position))
+
+      # Older Elixir versions emit a three-element token, normalized as `in`.
+      assert tokens in [
+               [
+                 {:identifier, ~c"values", {1, 14}},
+                 {:operator, :"not in", {1, 7}},
+                 {:identifier, ~c"value", {1, 1}}
+               ],
+               [
+                 {:identifier, ~c"values", {1, 14}},
+                 {:operator, :in, {1, 7}},
+                 {:identifier, ~c"value", {1, 1}}
+               ]
+             ]
+    end
+
     test "does not crash on mixed-script identifiers" do
       {position, document} = pop_cursor("# сx|", as: :document)
 
