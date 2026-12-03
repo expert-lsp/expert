@@ -60,7 +60,7 @@ defmodule Engine.CodeMod.Rename.Function do
           | {:error,
              {:name_conflict, {module(), atom(), arity()}, Conflict.reason()}
              | {:stale_reference, Path.t(), Range.t()}
-             | {:search_failed, term()}}
+             | Index.error()}
   def rename(new_name, %{mfa: {_module, fun_name, _arity}} = target) do
     if Atom.to_string(fun_name) == new_name do
       {:ok, []}
@@ -75,8 +75,7 @@ defmodule Engine.CodeMod.Rename.Function do
     target_subject = Formats.mfa(module, fun_name, arity)
     function_prefix = Formats.mfa(module, fun_name, "")
 
-    with :ok <- Index.ensure_loaded(project),
-         {:ok, entries} <-
+    with {:ok, entries} <-
            Index.prefix(project, function_prefix, type: {:function, :_}, subtype: :definition) do
       definitions = Enum.filter(entries, &String.starts_with?(&1.subject, function_prefix))
 

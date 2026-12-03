@@ -9,11 +9,6 @@ defmodule Engine.ManagerApi do
 
   @search_timeout 5_000
 
-  @spec search_store_loaded?(Project.t()) :: boolean()
-  def search_store_loaded?(%Project{} = project) do
-    Dispatch.erpc_call(Expert.Search.Store, :loaded?, [project], @search_timeout)
-  end
-
   @spec search_store_exact(Project.t(), Entry.subject_query(), Entry.constraints()) ::
           {:ok, [Entry.t()]} | {:error, term()} | []
   def search_store_exact(%Project{} = project, subject \\ :_, constraints) do
@@ -21,6 +16,17 @@ defmodule Engine.ManagerApi do
       Expert.Search.Store,
       :exact,
       [project, subject, constraints],
+      @search_timeout
+    )
+  end
+
+  @spec search_store_exact_many(Project.t(), [Entry.subject()], Entry.constraints()) ::
+          {:ok, [Entry.t()]} | {:error, term()} | []
+  def search_store_exact_many(%Project{} = project, subjects, constraints) do
+    Dispatch.erpc_call(
+      Expert.Search.Store,
+      :exact_many,
+      [project, subjects, constraints],
       @search_timeout
     )
   end

@@ -24,7 +24,7 @@ defmodule Engine.CodeMod.Rename.Conflict do
           :ok
           | {:error,
              {:name_conflict, {module(), atom(), arity()}, reason()}
-             | {:search_failed, term()}}
+             | Index.error()}
   def check(%{mfa: {module, _, _}, arities: arities, sites: sites, project: project}, new_name)
       when is_atom(new_name) do
     case first_hit(arities, &arity_conflict(project, module, new_name, &1, sites)) do
