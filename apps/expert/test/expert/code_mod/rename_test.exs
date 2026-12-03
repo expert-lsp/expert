@@ -30,10 +30,13 @@ defmodule Expert.CodeMod.RenameTest do
 
     {:ok, store} = Agent.start_link(fn -> [] end)
 
-    patch(Engine.ManagerApi, :search_store_loaded?, fn ^project -> true end)
-
     patch(Engine.ManagerApi, :search_store_exact, fn ^project, subject, constraints ->
       {:ok, query_entries(store, subject, constraints, :exact)}
+    end)
+
+    patch(Engine.ManagerApi, :search_store_exact_many, fn ^project, subjects, constraints ->
+      entries = Enum.flat_map(subjects, &query_entries(store, &1, constraints, :exact))
+      {:ok, entries}
     end)
 
     patch(Engine.ManagerApi, :search_store_prefix, fn ^project, prefix, constraints ->
@@ -1853,7 +1856,7 @@ defmodule Expert.CodeMod.RenameTest do
 
   describe "rename/3 index readiness" do
     setup %{project: project} do
-      patch(Engine.ManagerApi, :search_store_loaded?, fn ^project -> false end)
+      patch(Engine.ManagerApi, :search_store_prefix, fn ^project, _, _ -> {:error, :loading} end)
       :ok
     end
 
@@ -1879,6 +1882,27 @@ defmodule Expert.CodeMod.RenameTest do
         end
       ]
                |> rename("do_work", context)
+    end
+
+    test "prepare returns index_not_ready when the index starts loading after the prefix search",
+         %{project: project} = context do
+      patch(Engine.ManagerApi, :search_store_prefix, fn ^project, prefix, constraints ->
+        {:ok, query_entries(context.store, prefix, constraints, :prefix)}
+      end)
+
+      patch(Engine.ManagerApi, :search_store_exact_many, fn ^project, _, _ ->
+        {:error, :loading}
+      end)
+
+      assert {:error, :index_not_ready} =
+               ~q[
+        defmodule MyApp.Users do
+          def run, do: |helper()
+
+          defp helper, do: :ok
+        end
+      ]
+               |> prepare(context)
     end
 
     test "prepare ignores the index for entities that are not functions", context do
@@ -1927,7 +1951,9 @@ defmodule Expert.CodeMod.RenameTest do
 
     test "prepare returns the failure when the exact search fails",
          %{project: project} = context do
-      patch(Engine.ManagerApi, :search_store_exact, fn ^project, _, _ -> {:error, :exact_boom} end)
+      patch(Engine.ManagerApi, :search_store_exact_many, fn ^project, _, _ ->
+        {:error, :exact_boom}
+      end)
 
       assert {:error, {:search_failed, :exact_boom}} =
                ~q[
