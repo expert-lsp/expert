@@ -62,6 +62,96 @@ defmodule Forge.Ast.TokensTest do
       assert Enum.to_list(Tokens.prefix_stream(document, position)) != nil
     end
 
+    test "preserves token order when a closing delimiter is missing" do
+      {position, document} = pop_cursor("value = [1, other|", as: :document)
+
+      assert Enum.to_list(Tokens.prefix_stream(document, position)) == [
+               {:identifier, ~c"other", {1, 13}},
+               {:comma, :",", {1, 11}},
+               {:int, 1, {1, 10}},
+               {:operator, :"[", {1, 9}},
+               {:match_op, nil, {1, 7}},
+               {:identifier, ~c"value", {1, 1}}
+             ]
+    end
+
+    test "preserves preceding tokens when a string or sigil is unfinished" do
+      for literal <- [~S|"unfinished|, ~S|'unfinished|, ~S|~s(unfinished|, ~S|~r/unfinished|] do
+        {position, document} = pop_cursor("value = " <> literal <> "|", as: :document)
+
+        assert Enum.to_list(Tokens.prefix_stream(document, position)) == [
+                 {:match_op, nil, {1, 7}},
+                 {:identifier, ~c"value", {1, 1}}
+               ]
+      end
+    end
+
+    test "recovers an unexpected closing delimiter using the previous line" do
+      {position, document} = pop_cursor("foo(\nvalue)|", as: :document)
+
+      assert Enum.to_list(Tokens.prefix_stream(document, position)) == [
+               {:eol, ~c"\n", []},
+               {:paren, :")", {2, 6}},
+               {:identifier, ~c"value", {2, 1}},
+               {:operator, :eol, {1, 5}},
+               {:paren, :"(", {1, 4}},
+               {:paren_identifier, ~c"foo", {1, 1}}
+             ]
+    end
+
+    test "normalizes sigils with interpolation, modifiers, and multi-letter names" do
+      for {source, name, delimiter} <- [
+            {~S|~s(value #{name})|, :sigil_s, "("},
+            {~S|~S(value #{name})|, :sigil_S, "("},
+            {~S|~r/foo/i|, :sigil_r, "/"},
+            {~S|~FOO(value)|, :sigil_FOO, "("}
+          ] do
+        {position, document} = pop_cursor(source <> "|", as: :document)
+
+        assert Enum.to_list(Tokens.prefix_stream(document, position)) == [
+                 {:sigil, [name], {1, 1}, delimiter}
+               ]
+      end
+    end
+
+    test "preserves quoted atom and keyword positions across metadata formats" do
+      for source <- [~S|:"foo"|, ~S|:'foo'|] do
+        {position, document} = pop_cursor(source <> "|", as: :document)
+
+        assert [{:atom_quoted, _quote_metadata, {1, 1}}] =
+                 Enum.to_list(Tokens.prefix_stream(document, position))
+      end
+
+      for source <- [~S|"foo": value|, ~S|'foo': value|] do
+        {position, document} = pop_cursor(source <> "|", as: :document)
+
+        assert [
+                 {:identifier, ~c"value", {1, 8}},
+                 {:kw_identifier, _quote_metadata, {1, 1}}
+               ] = Enum.to_list(Tokens.prefix_stream(document, position))
+      end
+    end
+
+    for source <- [
+          ~S|value = [1, other]|,
+          ~S|"before #{value not in values} after"|,
+          ~S|~s(value #{name})|,
+          ~S|~r/foo/i|,
+          ~S|:"foo"|,
+          ~S|"foo": value|
+        ] do
+      test "handles every cursor prefix of #{inspect(source)}" do
+        source = unquote(source)
+
+        for length <- 0..String.length(source) do
+          {prefix, suffix} = String.split_at(source, length)
+          {position, document} = pop_cursor(prefix <> "|" <> suffix, as: :document)
+
+          assert is_list(Enum.to_list(Tokens.prefix_stream(document, position)))
+        end
+      end
+    end
+
     test "returns nothing when cursor is at start" do
       text = ~q[
         |defmodule Foo do
