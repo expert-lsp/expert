@@ -64,8 +64,8 @@ defmodule Expert.Provider.Handlers.Rename do
     end
   end
 
-  defp to_text_document_edit(%Changes{document: document, edits: edits, version: version}) do
-    with {:ok, text_edits} <- Convertible.to_lsp(edits) do
+  defp to_text_document_edit(%Changes{document: document, version: version} = changes) do
+    with {:ok, text_edits} <- Convertible.to_lsp(changes) do
       text_document = %Structures.OptionalVersionedTextDocumentIdentifier{
         uri: document.uri,
         version: version
@@ -79,8 +79,8 @@ defmodule Expert.Provider.Handlers.Rename do
     end
   end
 
-  defp to_uri_edits(%Changes{document: document, edits: edits}) do
-    with {:ok, text_edits} <- Convertible.to_lsp(edits) do
+  defp to_uri_edits(%Changes{document: document} = changes) do
+    with {:ok, text_edits} <- Convertible.to_lsp(changes) do
       {:ok, {document.uri, text_edits}}
     end
   end
