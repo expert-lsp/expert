@@ -72,6 +72,15 @@ defmodule Expert.Search.Indexer.Extractors.FunctionReference do
     end
   end
 
+  # function called on the current module __MODULE__.foo(:arg)
+  def extract(
+        {{:., _, [{:__MODULE__, start_metadata, nil}, fn_name]}, end_metadata, args},
+        %Reducer{} = reducer
+      )
+      when is_atom(fn_name) do
+    entry(reducer, start_metadata, end_metadata, [:__MODULE__], fn_name, args)
+  end
+
   # local function capture &downcase/1
   def extract(
         {:/, _, [{fn_name, end_metadata, nil}, {:__block__, arity_meta, [arity]}]},
@@ -105,6 +114,26 @@ defmodule Expert.Search.Indexer.Extractors.FunctionReference do
     # up the rest of the call and return a reference to MyModule.function/0, which
     # is incorrect
     |> without_further_analysis()
+  end
+
+  # Function capture on the current module: &__MODULE__.foo/3
+  def extract(
+        {:&, _,
+         [
+           {:/, _,
+            [
+              {{:., _, [{:__MODULE__, start_metadata, nil}, function_name]}, _, []},
+              {:__block__, end_metadata, [arity]}
+            ]}
+         ]},
+        %Reducer{} = reducer
+      ) do
+    with {:ok, entry} <-
+           entry(reducer, start_metadata, end_metadata, [:__MODULE__], function_name, arity),
+         {:ok, module_entry} <-
+           Extractors.Module.extract({:__MODULE__, start_metadata, nil}, reducer) do
+      {:ok, [entry, module_entry], nil}
+    end
   end
 
   def extract({:|>, pipe_meta, [pipe_start, {fn_name, meta, args}]}, %Reducer{}) do
