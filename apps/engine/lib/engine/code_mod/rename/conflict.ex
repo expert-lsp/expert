@@ -21,39 +21,63 @@ defmodule Engine.CodeMod.Rename.Conflict do
   @type reason :: :already_defined | {:imported, module()}
 
   @spec check(map(), atom()) ::
-          :ok | {:error, {:name_conflict, {module(), atom(), arity()}, reason()}}
-  def check(%{mfa: {module, _, _}, arities: arities, sites: sites}, new_name)
+          :ok
+          | {:error,
+             {:name_conflict, {module(), atom(), arity()}, reason()}
+             | {:search_failed, term()}}
+  def check(%{mfa: {module, _, _}, arities: arities, sites: sites, project: project}, new_name)
       when is_atom(new_name) do
-    Enum.find_value(arities, :ok, fn arity ->
-      case conflict(module, new_name, arity, sites) do
-        nil -> nil
-        reason -> {:error, {:name_conflict, {module, new_name, arity}, reason}}
+    case first_hit(arities, &arity_conflict(project, module, new_name, &1, sites)) do
+      {:ok, nil} -> :ok
+      {:ok, {arity, reason}} -> {:error, {:name_conflict, {module, new_name, arity}, reason}}
+      {:error, _} = error -> error
+    end
+  end
+
+  defp arity_conflict(project, module, new_name, arity, sites) do
+    with {:ok, defined?} <- defined?(project, module, new_name, arity),
+         {:ok, reason} <- conflict_reason(project, defined?, sites, new_name, arity) do
+      {:ok, reason && {arity, reason}}
+    end
+  end
+
+  defp conflict_reason(_project, true, _sites, _new_name, _arity), do: {:ok, :already_defined}
+
+  defp conflict_reason(project, false, sites, new_name, arity) do
+    with {:ok, imported} <- imported_from(project, sites, new_name, arity) do
+      {:ok, imported && {:imported, imported}}
+    end
+  end
+
+  defp defined?(project, module, new_name, arity) do
+    subject = Formats.mfa(module, new_name, arity)
+
+    Enum.reduce_while([{:function, :_}, {:macro, :_}], {:ok, false}, fn type, acc ->
+      case Index.exact(project, subject, type: type, subtype: :definition) do
+        {:ok, []} -> {:cont, acc}
+        {:ok, [_ | _]} -> {:halt, {:ok, true}}
+        {:error, _} = error -> {:halt, error}
       end
     end)
   end
 
-  defp conflict(module, new_name, arity, sites) do
-    cond do
-      defined?(module, new_name, arity) -> :already_defined
-      imported = imported_from(sites, new_name, arity) -> {:imported, imported}
-      true -> nil
-    end
-  end
+  defp imported_from(project, sites, new_name, arity) do
+    first_hit(sites, fn %{analysis: analysis, entries: entries} ->
+      position = definition_position(entries)
 
-  defp defined?(module, new_name, arity) do
-    subject = Formats.mfa(module, new_name, arity)
-
-    Enum.any?([{:function, :_}, {:macro, :_}], fn type ->
-      Index.exact(subject, type: type, subtype: :definition) != []
+      case loaded_import(analysis, position, new_name, arity) do
+        nil -> unloaded_import(project, analysis, position, new_name, arity)
+        imported_module -> {:ok, imported_module}
+      end
     end)
   end
 
-  defp imported_from(sites, new_name, arity) do
-    Enum.find_value(sites, fn %{analysis: analysis, entries: entries} ->
-      position = definition_position(entries)
-
-      loaded_import(analysis, position, new_name, arity) ||
-        unloaded_import(analysis, position, new_name, arity)
+  defp first_hit(enumerable, fun) do
+    Enum.reduce_while(enumerable, {:ok, nil}, fn item, acc ->
+      case fun.(item) do
+        {:ok, nil} -> {:cont, acc}
+        other -> {:halt, other}
+      end
     end)
   end
 
@@ -72,27 +96,28 @@ defmodule Engine.CodeMod.Rename.Conflict do
     end)
   end
 
-  defp unloaded_import(analysis, position, new_name, arity) do
+  defp unloaded_import(project, analysis, position, new_name, arity) do
     case Analysis.scopes_at(analysis, position) do
       [%Scope{} = scope | _] ->
         scope.imports
         |> Enum.filter(&(Position.compare(&1.range.start, position) == :lt))
-        |> Enum.find_value(&exported_by_unloaded_import(&1, scope, new_name, arity))
+        |> first_hit(&exported_by_unloaded_import(project, &1, scope, new_name, arity))
 
       _ ->
-        nil
+        {:ok, nil}
     end
   end
 
-  defp exported_by_unloaded_import(%Import{} = import, scope, new_name, arity) do
+  defp exported_by_unloaded_import(project, %Import{} = import, scope, new_name, arity) do
     imported_module = Aliases.resolve_at(scope, import.module, import.range.start.line)
 
     with false <- Loader.ensure_loaded?(imported_module),
          kinds when kinds != [] <- imported_kinds(import.selector, new_name, arity),
-         true <- exports?(imported_module, kinds, new_name, arity) do
-      imported_module
+         {:ok, exports?} <- exports?(project, imported_module, kinds, new_name, arity) do
+      {:ok, if(exports?, do: imported_module)}
     else
-      _ -> nil
+      {:error, _} = error -> error
+      _ -> {:ok, nil}
     end
   end
 
@@ -106,13 +131,15 @@ defmodule Engine.CodeMod.Rename.Conflict do
     if {name, arity} in excluded, do: [], else: [:function, :macro]
   end
 
-  defp exports?(imported_module, kinds, name, arity) do
-    imported_module
-    |> Formats.mfa(name, arity)
-    |> Index.exact(subtype: :definition)
-    |> Enum.any?(fn
-      %Entry{type: {kind, visibility}} -> kind in kinds and visibility in [:public, :delegate]
-      %Entry{} -> false
-    end)
+  defp exports?(project, imported_module, kinds, name, arity) do
+    subject = Formats.mfa(imported_module, name, arity)
+
+    with {:ok, entries} <- Index.exact(project, subject, subtype: :definition) do
+      {:ok,
+       Enum.any?(entries, fn
+         %Entry{type: {kind, visibility}} -> kind in kinds and visibility in [:public, :delegate]
+         %Entry{} -> false
+       end)}
+    end
   end
 end

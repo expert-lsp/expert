@@ -43,17 +43,8 @@ defmodule Expert.Provider.Handlers.PrepareRename do
       {:ok, nil} ->
         {:ok, nil}
 
-      {:error, {:unsupported_rename, _, _} = error} ->
-        {:error, :request_failed, RenameError.message(error)}
-
-      {:error, {:stale_reference, _, %Document.Range{}} = error} ->
-        {:error, :request_failed, RenameError.message(error)}
-
-      {:error, error} when is_binary(error) ->
-        {:error, :request_failed, error}
-
-      {:error, error} ->
-        {:error, :request_failed, inspect(error)}
+      {:error, reason} ->
+        {:error, :request_failed, RenameError.message(reason)}
     end
   end
 end

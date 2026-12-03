@@ -30,6 +30,8 @@ defmodule Expert.CodeMod.RenameTest do
 
     {:ok, store} = Agent.start_link(fn -> [] end)
 
+    patch(Engine.ManagerApi, :search_store_loaded?, fn ^project -> true end)
+
     patch(Engine.ManagerApi, :search_store_exact, fn ^project, subject, constraints ->
       {:ok, query_entries(store, subject, constraints, :exact)}
     end)
@@ -117,6 +119,19 @@ defmodule Expert.CodeMod.RenameTest do
                |> prepare(context)
     end
 
+    test "rename returns nothing_to_rename for whitespace inside a function body", context do
+      assert {:error, :nothing_to_rename} =
+               ~q[
+        defmodule MyApp.Users do
+          def run do
+            |
+            :ok
+          end
+        end
+      ]
+               |> rename("other", context)
+    end
+
     test "returns nil inside a comment", context do
       assert {:ok, nil} =
                ~q[
@@ -149,7 +164,7 @@ defmodule Expert.CodeMod.RenameTest do
     end
   end
 
-  describe "rename/4 function" do
+  describe "rename/3 function" do
     test "renames private function at definition", context do
       {:ok, result} =
         ~q[
@@ -501,7 +516,7 @@ defmodule Expert.CodeMod.RenameTest do
     end
   end
 
-  describe "rename/4 defdelegate targets" do
+  describe "rename/3 defdelegate targets" do
     test "adds an as option when the delegated function is renamed", context do
       {:ok, result} =
         ~q[
@@ -681,7 +696,7 @@ defmodule Expert.CodeMod.RenameTest do
     end
   end
 
-  describe "rename/4 defdelegate heads" do
+  describe "rename/3 defdelegate heads" do
     test "adds an as option with the old name when the delegate is renamed", context do
       {:ok, result} =
         ~q[
@@ -777,7 +792,7 @@ defmodule Expert.CodeMod.RenameTest do
     end
   end
 
-  describe "rename/4 specs" do
+  describe "rename/3 specs" do
     test "renames the function name in its spec", context do
       {:ok, result} =
         ~q[
@@ -904,7 +919,7 @@ defmodule Expert.CodeMod.RenameTest do
     end
   end
 
-  describe "rename/4 imports" do
+  describe "rename/3 imports" do
     test "renames the function in an only list", context do
       {:ok, result} =
         ~q"""
@@ -1023,7 +1038,7 @@ defmodule Expert.CodeMod.RenameTest do
     end
   end
 
-  describe "rename/4 __MODULE__ calls" do
+  describe "rename/3 __MODULE__ calls" do
     test "renames calls made through __MODULE__", context do
       {:ok, result} =
         ~q[
@@ -1102,7 +1117,7 @@ defmodule Expert.CodeMod.RenameTest do
     end
   end
 
-  describe "rename/4 name validation" do
+  describe "rename/3 name validation" do
     for invalid_name <- [
           "Foo",
           "1x",
@@ -1160,7 +1175,7 @@ defmodule Expert.CodeMod.RenameTest do
     end
   end
 
-  describe "rename/4 stale references" do
+  describe "rename/3 stale references" do
     test "returns stale_reference error when the document shifted since indexing", context do
       code = ~q[
         defmodule MyApp.Users do
@@ -1175,7 +1190,7 @@ defmodule Expert.CodeMod.RenameTest do
       shift_document(document, "# padding\n\n")
 
       assert {:error, {:stale_reference, path, %Document.Range{} = range}} =
-               Rename.rename(analysis, position, "do_work", nil)
+               Rename.rename(analysis, position, "do_work")
 
       assert path == document.path
       assert range.start.line == 2
@@ -1195,11 +1210,11 @@ defmodule Expert.CodeMod.RenameTest do
       replace_document(document, String.replace(code, "helper", "assist"))
 
       assert {:error, {:stale_reference, _path, %Document.Range{}}} =
-               Rename.rename(analysis, position, "do_work", nil)
+               Rename.rename(analysis, position, "do_work")
     end
   end
 
-  describe "rename/4 name conflicts" do
+  describe "rename/3 name conflicts" do
     test "returns name_conflict when the module already defines the new name with the same arity",
          context do
       assert {:error, {:name_conflict, {MyApp.Users, :existing, 1}, :already_defined}} =
@@ -1551,7 +1566,7 @@ defmodule Expert.CodeMod.RenameTest do
     end
   end
 
-  describe "rename/4 unsupported functions" do
+  describe "rename/3 unsupported functions" do
     test "refuses functions marked with @impl true", context do
       assert {:error, {:unsupported_rename, {MyApp.Server, :init, 1}, :impl}} =
                ~q[
@@ -1809,7 +1824,7 @@ defmodule Expert.CodeMod.RenameTest do
       Agent.update(context.store, &[injected | &1])
 
       assert {:error, {:unsupported_rename, {MyApp.Users, :injected, 0}, :use_injected}} =
-               Rename.rename(analysis, position, "other", nil)
+               Rename.rename(analysis, position, "other")
     end
 
     test "returns the unsupported error from prepare", context do
@@ -1836,7 +1851,149 @@ defmodule Expert.CodeMod.RenameTest do
     end
   end
 
+  describe "rename/3 index readiness" do
+    setup %{project: project} do
+      patch(Engine.ManagerApi, :search_store_loaded?, fn ^project -> false end)
+      :ok
+    end
+
+    test "prepare returns index_not_ready while the index is loading", context do
+      assert {:error, :index_not_ready} =
+               ~q[
+        defmodule MyApp.Users do
+          def run, do: |helper()
+
+          defp helper, do: :ok
+        end
+      ]
+               |> prepare(context)
+    end
+
+    test "rename returns index_not_ready while the index is loading", context do
+      assert {:error, :index_not_ready} =
+               ~q[
+        defmodule MyApp.Users do
+          def run, do: |helper()
+
+          defp helper, do: :ok
+        end
+      ]
+               |> rename("do_work", context)
+    end
+
+    test "prepare ignores the index for entities that are not functions", context do
+      assert {:ok, nil} =
+               ~q[
+        defmodule MyApp.Users do
+          def run do
+            |x = 1
+          end
+        end
+      ]
+               |> prepare(context)
+    end
+  end
+
+  describe "rename/3 search failures" do
+    test "prepare returns the failure when the prefix search fails",
+         %{project: project} = context do
+      patch_prefix_search(project, {:error, :prefix_boom})
+
+      assert {:error, {:search_failed, :prefix_boom}} =
+               ~q[
+        defmodule MyApp.Users do
+          def run, do: |helper()
+
+          defp helper, do: :ok
+        end
+      ]
+               |> prepare(context)
+    end
+
+    test "rename returns the failure when the prefix search fails",
+         %{project: project} = context do
+      patch_prefix_search(project, {:error, :prefix_boom})
+
+      assert {:error, {:search_failed, :prefix_boom}} =
+               ~q[
+        defmodule MyApp.Users do
+          def run, do: |helper()
+
+          defp helper, do: :ok
+        end
+      ]
+               |> rename("do_work", context)
+    end
+
+    test "prepare returns the failure when the exact search fails",
+         %{project: project} = context do
+      patch(Engine.ManagerApi, :search_store_exact, fn ^project, _, _ -> {:error, :exact_boom} end)
+
+      assert {:error, {:search_failed, :exact_boom}} =
+               ~q[
+        defmodule MyApp.Users do
+          def run, do: |helper()
+
+          defp helper, do: :ok
+        end
+      ]
+               |> prepare(context)
+    end
+
+    test "prepare returns the failure when the store is unavailable",
+         %{project: project} = context do
+      patch_prefix_search(project, [])
+
+      assert {:error, {:search_failed, :unavailable}} =
+               ~q[
+        defmodule MyApp.Users do
+          def run, do: |helper()
+
+          defp helper, do: :ok
+        end
+      ]
+               |> prepare(context)
+    end
+  end
+
+  describe "rename/3 document versions" do
+    setup %{project: project} do
+      path = file_path(project, Path.join("lib", "unopened_rename_target.ex"))
+      File.write!(path, "defmodule MyApp.Other do\n  def helper, do: :ok\nend\n")
+      on_exit(fn -> File.rm(path) end)
+
+      {:ok, unopened_path: path}
+    end
+
+    test "carries the editor version for open documents and nil for unopened files", context do
+      code = ~q[
+        defmodule MyApp.Users do
+          def run, do: MyApp.Other.|helper()
+        end
+      ]
+
+      {position, code} = pop_cursor(code)
+      {:ok, document, analysis} = index(code, context)
+
+      {:ok, other_entries} =
+        Source.index(context.unopened_path, File.read!(context.unopened_path))
+
+      Agent.update(context.store, &(other_entries ++ &1))
+
+      assert {:ok, results} = Rename.rename(analysis, position, "do_work")
+
+      by_path = Map.new(results, &{&1.document.path, &1})
+
+      assert %Document.Changes{version: 1} = by_path[document.path]
+      assert %Document.Changes{version: nil} = by_path[context.unopened_path]
+    end
+  end
+
   # Helpers
+
+  defp patch_prefix_search(project, result) do
+    patch(Engine.ManagerApi, :search_store_prefix, fn ^project, _, _ -> result end)
+  end
 
   defp prepare(code, context) do
     with {position, code} <- pop_cursor(code),
@@ -1848,7 +2005,7 @@ defmodule Expert.CodeMod.RenameTest do
   defp rename(code, new_name, context) do
     with {position, code} <- pop_cursor(code),
          {:ok, document, analysis} <- index(code, context),
-         {:ok, results} <- Rename.rename(analysis, position, new_name, nil) do
+         {:ok, results} <- Rename.rename(analysis, position, new_name) do
       case results do
         [%Document.Changes{edits: edits, document: doc}] ->
           {:ok, edited_doc} =

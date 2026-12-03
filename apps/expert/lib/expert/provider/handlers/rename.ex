@@ -38,59 +38,56 @@ defmodule Expert.Provider.Handlers.Rename do
   end
 
   defp rename(project, analysis, position, new_name) do
-    %Configuration{client_name: client_name} = Configuration.get()
-
-    case EngineApi.rename(project, analysis, position, new_name, client_name) do
+    case EngineApi.rename(project, analysis, position, new_name) do
       {:ok, []} ->
         {:ok, nil}
 
       {:ok, results} ->
-        with {:ok, document_changes} <- to_document_changes(results) do
-          {:ok, %Structures.WorkspaceEdit{document_changes: document_changes}}
-        end
+        to_workspace_edit(results, Configuration.client_supports_document_changes?())
 
       {:error, {:unsupported_entity, entity}} ->
         Logger.info("Cannot rename entity: #{inspect(entity)}")
         {:ok, nil}
 
-      {:error, {:invalid_name, new_name}} ->
-        {:error, :request_failed,
-         "#{inspect(new_name)} is not a valid function name. " <>
-           "Use a lowercase identifier (optionally ending in ? or !) that is not a reserved word."}
-
-      {:error, {:name_conflict, _, _} = error} ->
-        {:error, :request_failed, RenameError.message(error)}
-
-      {:error, {:unsupported_rename, _, _} = error} ->
-        {:error, :request_failed, RenameError.message(error)}
-
-      {:error, {:stale_reference, _, %Document.Range{}} = error} ->
-        {:error, :request_failed, RenameError.message(error)}
+      {:error, :nothing_to_rename} ->
+        {:ok, nil}
 
       {:error, reason} ->
-        {:error, :request_failed, inspect(reason)}
+        {:error, :request_failed, RenameError.message(reason)}
     end
   end
 
-  defp to_document_changes(results) do
+  defp to_workspace_edit(results, true) do
+    with {:ok, document_changes} <- map_results(results, &to_text_document_edit/1) do
+      {:ok, %Structures.WorkspaceEdit{document_changes: document_changes}}
+    end
+  end
+
+  defp to_workspace_edit(results, false) do
+    with {:ok, entries} <- map_results(results, &to_uri_edits/1) do
+      {:ok, %Structures.WorkspaceEdit{changes: Map.new(entries)}}
+    end
+  end
+
+  defp map_results(results, fun) do
     results
     |> Enum.reduce_while({:ok, []}, fn changes, {:ok, acc} ->
-      case to_text_document_edit(changes) do
-        {:ok, edit} -> {:cont, {:ok, [edit | acc]}}
+      case fun.(changes) do
+        {:ok, mapped} -> {:cont, {:ok, [mapped | acc]}}
         error -> {:halt, error}
       end
     end)
     |> case do
-      {:ok, edits} -> {:ok, Enum.reverse(edits)}
+      {:ok, mapped} -> {:ok, Enum.reverse(mapped)}
       error -> error
     end
   end
 
-  defp to_text_document_edit(%Changes{document: document, edits: edits}) do
+  defp to_text_document_edit(%Changes{document: document, edits: edits, version: version}) do
     with {:ok, text_edits} <- Convertible.to_lsp(edits) do
       text_document = %Structures.OptionalVersionedTextDocumentIdentifier{
         uri: document.uri,
-        version: document.version
+        version: version
       }
 
       {:ok,
@@ -98,6 +95,12 @@ defmodule Expert.Provider.Handlers.Rename do
          edits: text_edits,
          text_document: text_document
        }}
+    end
+  end
+
+  defp to_uri_edits(%Changes{document: document, edits: edits}) do
+    with {:ok, text_edits} <- Convertible.to_lsp(edits) do
+      {:ok, {document.uri, text_edits}}
     end
   end
 end
