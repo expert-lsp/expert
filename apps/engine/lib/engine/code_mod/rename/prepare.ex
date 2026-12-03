@@ -20,7 +20,8 @@ defmodule Engine.CodeMod.Rename.Prepare do
           | {:ok, nil}
           | {:error,
              {:unsupported_rename, {module(), atom(), arity()}, Rename.Guard.reason()}
-             | {:stale_reference, Path.t(), Range.t()}}
+             | {:stale_reference, Path.t(), Range.t()}
+             | Rename.Index.error()}
   def prepare(%Analysis{} = analysis, %Position{} = position) do
     case resolve(analysis, position) do
       {:ok, {:function, %{mfa: {_module, fun_name, _arity}}}, range} ->
@@ -31,6 +32,12 @@ defmodule Engine.CodeMod.Rename.Prepare do
         error
 
       {:error, {:stale_reference, _, _}} = error ->
+        error
+
+      {:error, :index_not_ready} = error ->
+        error
+
+      {:error, {:search_failed, _}} = error ->
         error
 
       {:error, _} ->
@@ -58,9 +65,13 @@ defmodule Engine.CodeMod.Rename.Prepare do
   end
 
   defp handle_unsupported_entity(analysis, position) do
-    with {:ok, other, _range} <- Entity.resolve(analysis, position) do
-      Logger.info("Unsupported entity for renaming: #{inspect(other)}")
-      {:error, {:unsupported_entity, elem(other, 0)}}
+    case Entity.resolve(analysis, position) do
+      {:ok, other, _range} ->
+        Logger.info("Unsupported entity for renaming: #{inspect(other)}")
+        {:error, {:unsupported_entity, elem(other, 0)}}
+
+      {:error, _} ->
+        {:error, :nothing_to_rename}
     end
   end
 end

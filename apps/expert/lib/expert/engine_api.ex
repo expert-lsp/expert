@@ -193,19 +193,8 @@ defmodule Expert.EngineApi do
     call(project, Engine, :prepare_rename, [analysis, position])
   end
 
-  def rename(
-        %Project{} = project,
-        %Analysis{} = analysis,
-        %Position{} = position,
-        new_name,
-        client_name
-      ) do
-    call(project, Engine, :rename, [
-      analysis,
-      position,
-      new_name,
-      client_name
-    ])
+  def rename(%Project{} = project, %Analysis{} = analysis, %Position{} = position, new_name) do
+    call(project, Engine, :rename, [analysis, position, new_name])
   end
 
   defdelegate stop(project), to: EngineNode

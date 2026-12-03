@@ -91,4 +91,52 @@ defmodule Expert.Provider.Handlers.PrepareRenameTest do
     assert {:ok, %{placeholder: "run", range: %Structures.Range{}}} =
              PrepareRename.handle(request, context)
   end
+
+  test "returns request_failed explaining that the project is still being indexed", %{
+    project: project,
+    request: request,
+    context: context
+  } do
+    patch(EngineApi, :prepare_rename, fn ^project, _, _ -> {:error, :index_not_ready} end)
+
+    assert {:error, :request_failed, message} = PrepareRename.handle(request, context)
+    assert message == "Cannot rename yet: the project is still being indexed."
+  end
+
+  test "returns request_failed explaining that the search index failed", %{
+    project: project,
+    request: request,
+    context: context
+  } do
+    patch(EngineApi, :prepare_rename, fn ^project, _, _ ->
+      {:error, {:search_failed, :timeout}}
+    end)
+
+    assert {:error, :request_failed, message} = PrepareRename.handle(request, context)
+    assert message =~ "search index"
+    assert message =~ ":timeout"
+  end
+
+  test "returns a range and placeholder converted to LSP structures", %{
+    project: project,
+    request: request,
+    context: context
+  } do
+    range =
+      Document.Range.new(
+        Document.Position.new(context.document, 2, 7),
+        Document.Position.new(context.document, 2, 10)
+      )
+
+    patch(EngineApi, :prepare_rename, fn ^project, _, _ -> {:ok, "run", range} end)
+
+    assert {:ok,
+            %{
+              placeholder: "run",
+              range: %Structures.Range{
+                start: %Structures.Position{line: 1, character: 6},
+                end: %Structures.Position{line: 1, character: 9}
+              }
+            }} = PrepareRename.handle(request, context)
+  end
 end
