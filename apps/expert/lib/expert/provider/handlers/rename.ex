@@ -17,8 +17,6 @@ defmodule Expert.Provider.Handlers.Rename do
   alias Forge.Protocol.Convertible
   alias GenLSP.Structures
 
-  require Logger
-
   @impl Expert.Provider.Handler
   def handle(
         %GenLSP.Requests.TextDocumentRename{
@@ -45,11 +43,7 @@ defmodule Expert.Provider.Handlers.Rename do
       {:ok, results} ->
         to_workspace_edit(results, Configuration.client_supports_document_changes?())
 
-      {:error, {:unsupported_entity, entity}} ->
-        Logger.info("Cannot rename entity: #{inspect(entity)}")
-        {:ok, nil}
-
-      {:error, :nothing_to_rename} ->
+      {:error, :not_renamable} ->
         {:ok, nil}
 
       {:error, reason} ->

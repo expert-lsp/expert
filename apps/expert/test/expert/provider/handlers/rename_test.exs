@@ -83,7 +83,7 @@ defmodule Expert.Provider.Handlers.RenameTest do
     request: request,
     context: context
   } do
-    patch(EngineApi, :rename, fn ^project, _, _, _ -> {:error, :nothing_to_rename} end)
+    patch(EngineApi, :rename, fn ^project, _, _, _ -> {:error, :not_renamable} end)
 
     assert {:ok, nil} = Rename.handle(request, context)
   end

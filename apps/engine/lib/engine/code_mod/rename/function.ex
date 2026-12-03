@@ -30,25 +30,28 @@ defmodule Engine.CodeMod.Rename.Function do
   @spec prepare(Analysis.t(), Position.t()) ::
           {:ok, {:function, target()}, Range.t()}
           | {:error,
-             :cannot_rename_function
+             :not_renamable
              | {:unsupported_rename, {module(), atom(), arity()}, Guard.reason()}
              | {:stale_reference, Path.t(), Range.t()}
              | Index.error()}
   def prepare(%Analysis{} = analysis, %Position{} = position) do
     project = Engine.get_project()
 
-    with {:ok, {:call, module, fun_name, arity}, range} <- Entity.resolve(analysis, position),
-         false <- is_nil(module),
+    with {:ok, {:call, module, fun_name, arity}, range} <- resolve_call(analysis, position),
          {:ok, scope} <- rename_scope(project, module, fun_name, arity),
          {:ok, target} <- load_sites(scope),
          :ok <- Guard.check(target) do
       {:ok, {:function, target}, range}
-    else
-      {:error, {:unsupported_rename, _, _}} = error -> error
-      {:error, {:stale_reference, _, _}} = error -> error
-      {:error, :index_not_ready} = error -> error
-      {:error, {:search_failed, _}} = error -> error
-      _ -> {:error, :cannot_rename_function}
+    end
+  end
+
+  defp resolve_call(analysis, position) do
+    case Entity.resolve(analysis, position) do
+      {:ok, {:call, module, _fun_name, _arity}, _range} = resolved when not is_nil(module) ->
+        resolved
+
+      _ ->
+        {:error, :not_renamable}
     end
   end
 
@@ -83,7 +86,7 @@ defmodule Engine.CodeMod.Rename.Function do
         |> MapSet.new(&definition_key/1)
 
       if MapSet.size(target_definition_keys) == 0 do
-        :error
+        {:error, :not_renamable}
       else
         group_definitions =
           Enum.filter(definitions, &MapSet.member?(target_definition_keys, definition_key(&1)))
