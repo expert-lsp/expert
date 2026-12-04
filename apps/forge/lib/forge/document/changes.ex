@@ -13,19 +13,32 @@ defmodule Forge.Document.Changes do
 
   alias Forge.Document
 
-  defstruct [:document, :edits]
+  defstruct [:document, :edits, :version]
   @type edits :: Document.Edit.t() | [Document.Edit.t()]
   @type t :: %__MODULE__{
           document: Document.t(),
-          edits: edits
+          edits: edits,
+          version: Document.version() | nil
         }
 
   @doc """
   Creates a new Changes struct given a document and edits.
 
+  The version defaults to the document's version.
   """
   @spec new(Document.t(), edits()) :: t()
-  def new(document, edits) do
-    %__MODULE__{document: document, edits: edits}
+  def new(%Document{} = document, edits) do
+    new(document, edits, document.version)
+  end
+
+  @doc """
+  Creates a new Changes struct with an explicit version.
+
+  Pass `nil` as the version when the client does not have the document open,
+  for example when it was only loaded temporarily from disk.
+  """
+  @spec new(Document.t(), edits(), Document.version() | nil) :: t()
+  def new(document, edits, version) do
+    %__MODULE__{document: document, edits: edits, version: version}
   end
 end

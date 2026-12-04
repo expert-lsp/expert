@@ -10,6 +10,7 @@ defmodule Expert.ConfigurationTest do
   alias GenLSP.Structures.DidChangeConfigurationParams
   alias GenLSP.Structures.DidChangeWatchedFilesClientCapabilities
   alias GenLSP.Structures.WorkspaceClientCapabilities
+  alias GenLSP.Structures.WorkspaceEditClientCapabilities
 
   setup do
     :persistent_term.erase(Expert.Configuration)
@@ -257,6 +258,36 @@ defmodule Expert.ConfigurationTest do
 
     test "false with default configuration" do
       refute Configuration.client_resolves_code_action_edits?()
+    end
+  end
+
+  describe "client_supports_document_changes?/0" do
+    test "true when the client advertises workspace edit documentChanges" do
+      put_workspace_edit_capabilities(%WorkspaceEditClientCapabilities{document_changes: true})
+
+      assert Configuration.client_supports_document_changes?()
+    end
+
+    test "false when the client explicitly disables documentChanges" do
+      put_workspace_edit_capabilities(%WorkspaceEditClientCapabilities{document_changes: false})
+
+      refute Configuration.client_supports_document_changes?()
+    end
+
+    test "false when the client does not declare documentChanges" do
+      put_workspace_edit_capabilities(%WorkspaceEditClientCapabilities{})
+
+      refute Configuration.client_supports_document_changes?()
+    end
+
+    test "false when the client declares no workspace edit capabilities" do
+      put_workspace_edit_capabilities(nil)
+
+      refute Configuration.client_supports_document_changes?()
+    end
+
+    test "false with default configuration" do
+      refute Configuration.client_supports_document_changes?()
     end
   end
 
@@ -605,6 +636,12 @@ defmodule Expert.ConfigurationTest do
       }
     }
     |> Configuration.new("test-client")
+    |> Configuration.set()
+  end
+
+  defp put_workspace_edit_capabilities(workspace_edit) do
+    %ClientCapabilities{workspace: %WorkspaceClientCapabilities{workspace_edit: workspace_edit}}
+    |> Configuration.new("test")
     |> Configuration.set()
   end
 end

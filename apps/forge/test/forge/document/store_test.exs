@@ -204,6 +204,29 @@ defmodule Forge.Document.StoreTest do
       Process.sleep(120)
       assert Document.Store.open?(ctx.uri)
     end
+
+    test "is reported as temporary", ctx do
+      assert {:ok, _doc} = Document.Store.open_temporary(ctx.uri, 100)
+      assert Document.Store.temporary?(ctx.uri)
+    end
+
+    test "is no longer temporary once opened permanently", ctx do
+      assert {:ok, _doc} = Document.Store.open_temporary(ctx.uri, 100)
+      assert :ok = Document.Store.open(ctx.uri, ctx.contents, 1)
+      refute Document.Store.temporary?(ctx.uri)
+    end
+
+    test "is not reported as temporary after it closes", ctx do
+      assert {:ok, _doc} = Document.Store.open_temporary(ctx.uri, 50)
+      Process.sleep(80)
+      refute Document.Store.temporary?(ctx.uri)
+    end
+
+    test "is not temporary when the document was opened by the client", ctx do
+      assert :ok = Document.Store.open(ctx.uri, ctx.contents, 1)
+      assert {:ok, _doc} = Document.Store.open_temporary(ctx.uri, 100)
+      refute Document.Store.temporary?(ctx.uri)
+    end
   end
 
   describe "derived values" do

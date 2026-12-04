@@ -4,7 +4,7 @@ defmodule Forge.Search.Indexer.Entry do
   alias Forge.Identifier
   alias Forge.Search.Indexer.Source.Block
 
-  @type function_type :: :public | :private | :delegated | :usage
+  @type function_type :: :public | :private | :delegated | :usage | :spec | :import
   @type protocol_type :: :implementation | :definition
 
   @type entry_type ::
@@ -25,7 +25,11 @@ defmodule Forge.Search.Indexer.Entry do
   @type entry_id :: pos_integer() | nil
   @type block_id :: pos_integer() | :root
   @type subject_query :: subject() | :_
-  @type entry_type_query :: entry_type() | :_
+  @type entry_type_query ::
+          entry_type()
+          | {:protocol, protocol_type() | :_}
+          | {:function, function_type() | :_}
+          | :_
   @type entry_subtype_query :: entry_subtype() | :_
   @type constraint :: {:type, entry_type_query()} | {:subtype, entry_subtype_query()}
   @type constraints :: [constraint()]
