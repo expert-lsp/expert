@@ -9,6 +9,9 @@ defmodule Forge.Namespace.Module do
       module_name in Mix.Tasks.Namespace.app_names() ->
         :"xp_#{module_name}"
 
+      module_name in Mix.Tasks.Namespace.erlang_modules() ->
+        :"xp_#{module_name}"
+
       true ->
         module_name
         |> Atom.to_string()
