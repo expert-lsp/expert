@@ -40,9 +40,8 @@ defmodule Engine.CodeIntelligence.Hover do
 
   defp format_doc(%{kind: :module, module: mod, metadata: metadata, docs: docs}) do
     header = mod |> header(:module) |> String.trim() |> code_block()
-    docs = docs |> doc_content() |> section(header: "Documentation", header_level: 1)
 
-    [header, metadata(metadata, :module), docs] |> join_sections(separator())
+    [header, metadata(metadata, :module), doc_content(docs)] |> join_sections(separator())
   end
 
   defp format_doc(%{
@@ -57,18 +56,14 @@ defmodule Engine.CodeIntelligence.Hover do
        })
        when kind in [:function, :macro] do
     header = {mod, fun, args} |> header(kind) |> String.trim() |> code_block()
-    defs_header = if Enum.count_until(specs, 2) > 1, do: "Specs", else: "Spec"
 
     defs =
       specs
       |> defs()
       |> String.trim()
       |> code_block()
-      |> section(header: defs_header, header_level: 1)
 
-    docs = docs |> doc_content() |> section(header: "Documentation", header_level: 1)
-
-    [header, metadata(metadata, kind), defs, docs] |> join_sections(separator())
+    [header, metadata(metadata, kind), defs, doc_content(docs)] |> join_sections(separator())
   end
 
   defp format_doc(%{
@@ -88,11 +83,8 @@ defmodule Engine.CodeIntelligence.Hover do
       |> defs()
       |> String.trim()
       |> code_block()
-      |> section(header: "Definition", header_level: 1)
 
-    docs = docs |> doc_content() |> section(header: "Documentation", header_level: 1)
-
-    [header, metadata(metadata, :type), defs, docs] |> join_sections(separator())
+    [header, metadata(metadata, :type), defs, doc_content(docs)] |> join_sections(separator())
   end
 
   defp format_doc(%{kind: :variable, name: name, type: _type}) do
@@ -103,16 +95,14 @@ defmodule Engine.CodeIntelligence.Hover do
 
   defp format_doc(%{kind: :attribute, name: name, docs: docs}) do
     header = name |> header(:attribute) |> String.trim() |> code_block()
-    docs = docs |> doc_content() |> section(header: "Documentation", header_level: 1)
 
-    [header, kind(:attribute), docs] |> join_sections(separator())
+    [header, kind(:attribute), doc_content(docs)] |> join_sections(separator())
   end
 
   defp format_doc(%{kind: :keyword, name: name, docs: docs}) do
     header = name |> header(:keyword) |> String.trim() |> code_block()
-    docs = docs |> doc_content() |> section(header: "Documentation", header_level: 1)
 
-    [header, kind(:keyword), docs] |> join_sections(separator())
+    [header, kind(:keyword), doc_content(docs)] |> join_sections(separator())
   end
 
   defp format_doc(_), do: nil
@@ -245,20 +235,6 @@ defmodule Engine.CodeIntelligence.Hover do
     ```#{lang}
     #{content}
     ```
-    """
-  end
-
-  defp section(nil, _opts), do: ""
-  defp section("", _opts), do: ""
-
-  defp section(content, opts) do
-    header = Keyword.fetch!(opts, :header)
-    header_level = Keyword.get(opts, :header_level, 2)
-
-    """
-    #{String.duplicate("#", header_level)} #{header}
-
-    #{content}
     """
   end
 

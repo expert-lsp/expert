@@ -167,8 +167,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Documentation
-
       This module has a moduledoc.
       """
 
@@ -360,8 +358,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Documentation
-
       This is a custom behaviour.
 
       ## Callback
@@ -403,8 +399,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _behaviour_
 
       ---
-
-      # Documentation
 
       This is a custom behaviour.
 
@@ -461,8 +455,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Documentation
-
       This is a custom behaviour.
 
       ## Callbacks
@@ -516,8 +508,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Documentation
-
       This is a custom behaviour.
 
       ## Callback
@@ -559,8 +549,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _behaviour_
 
       ---
-
-      # Documentation
 
       This is a custom behaviour.
 
@@ -616,8 +604,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _behaviour_
 
       ---
-
-      # Documentation
 
       This is a custom behaviour.
 
@@ -675,8 +661,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Documentation
-
       This is a custom behaviour.
 
       ## Callback
@@ -718,8 +702,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _behaviour_ (_since_ `1.0.0`)
 
       ---
-
-      # Documentation
 
       This is a custom behaviour.
 
@@ -763,8 +745,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
         **Kind:** _protocol_
 
         ---
-
-        # Documentation
 
         This is a custom protocol.
 
@@ -813,8 +793,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
         **Kind:** _protocol_
 
         ---
-
-        # Documentation
 
         This is a custom protocol.
 
@@ -881,8 +859,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
         ---
 
-        # Documentation
-
         This is a custom protocol.
 
         ## Functions
@@ -940,8 +916,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
         ---
 
-        # Documentation
-
         This is a custom protocol.
 
         ## Function
@@ -981,8 +955,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
         **Kind:** _protocol_ (_since_ `1.0.0`)
 
         ---
-
-        # Documentation
 
         This is a custom protocol.
 
@@ -1025,8 +997,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
         ---
 
-        # Documentation
-
         This is a custom exception.
         """
 
@@ -1063,8 +1033,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
         ---
 
-        # Documentation
-
         This is a custom exception.
         """
 
@@ -1098,8 +1066,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
         **Kind:** _exception_ (_since_ `1.0.0`)
 
         ---
-
-        # Documentation
 
         This is a custom exception.
         """
@@ -1144,8 +1110,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Definition
-
       ```elixir
       @type t() :: %StructWithDoc{
               bar: integer(),
@@ -1155,8 +1119,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       ```
 
       ---
-
-      # Documentation
 
       This module has a moduledoc.
       """
@@ -1196,8 +1158,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Definitions
-
       ```elixir
       @type t() :: %StructWithDoc{foo: String.t()}
 
@@ -1207,8 +1167,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       ```
 
       ---
-
-      # Documentation
 
       This module has a moduledoc.
       """
@@ -1245,8 +1203,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Documentation
-
       This module has a moduledoc.
       """
 
@@ -1282,8 +1238,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _struct_
 
       ---
-
-      # Definition
 
       ```elixir
       @type t() :: %StructWithoutDoc{
@@ -1329,8 +1283,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Definitions
-
       ```elixir
       @type t() :: %StructWithDoc{foo: String.t()}
 
@@ -1340,8 +1292,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       ```
 
       ---
-
-      # Documentation
 
       This module has a moduledoc.
       """
@@ -1386,8 +1336,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Definition
-
       ```elixir
       @type t() :: %StructWithDoc{
               bar: integer(),
@@ -1397,8 +1345,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       ```
 
       ---
-
-      # Documentation
 
       This module has a moduledoc.
       """
@@ -1441,8 +1387,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Definition
-
       ```elixir
       @type t() :: %StructWithDoc{
               bar: integer(),
@@ -1452,8 +1396,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       ```
 
       ---
-
-      # Documentation
 
       This module has a moduledoc.
       """
@@ -1492,15 +1434,11 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Spec
-
       ```elixir
       @spec my_fun(integer(), integer()) :: integer()
       ```
 
       ---
-
-      # Documentation
 
       This function has docs.
       """
@@ -1534,8 +1472,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _function_
 
       ---
-
-      # Specs
 
       ```elixir
       @spec my_fun(integer(), integer()) :: integer()
@@ -1578,8 +1514,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Spec
-
       ```elixir
       @spec my_fun(integer(), integer()) :: integer()
       ```
@@ -1595,8 +1529,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _function_
 
       ---
-
-      # Spec
 
       ```elixir
       @spec my_fun(integer(), integer(), integer()) :: integer()
@@ -1631,8 +1563,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _function_
 
       ---
-
-      # Documentation
 
       Function doc
       """
@@ -1672,15 +1602,11 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Spec
-
       ```elixir
       @spec my_fun(integer(), integer()) :: integer()
       ```
 
       ---
-
-      # Documentation
 
       This function has docs.
       """
@@ -1720,15 +1646,11 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Spec
-
       ```elixir
       @spec my_fun(integer(), integer()) :: integer()
       ```
 
       ---
-
-      # Documentation
 
       This function has docs.
       """
@@ -1766,15 +1688,11 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Spec
-
       ```elixir
       @spec my_fun(integer(), integer()) :: integer()
       ```
 
       ---
-
-      # Documentation
 
       This function has docs.
       """
@@ -1817,8 +1735,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Spec
-
       ```elixir
       @spec my_fun(integer()) :: integer()
       ```
@@ -1858,8 +1774,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _function_
 
       ---
-
-      # Documentation
 
       Greets the given name.
       """
@@ -1906,8 +1820,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _function_
 
       ---
-
-      # Documentation
 
       This is the original implementation
       """
@@ -2015,15 +1927,11 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Spec
-
       ```elixir
       @spec my_macro(expr) :: {:ok, expr} when expr: term()
       ```
 
       ---
-
-      # Documentation
 
       This is a macro.
       """
@@ -2059,8 +1967,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _macro_
 
       ---
-
-      # Specs
 
       ```elixir
       @spec my_macro(atom()) :: {:ok, atom()}
@@ -2111,8 +2017,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Spec
-
       ```elixir
       @spec my_macro(expr) :: {:ok, :atom, expr} when expr: term()
       ```
@@ -2128,8 +2032,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _macro_
 
       ---
-
-      # Spec
 
       ```elixir
       @spec my_macro(expr1, expr2) :: {:ok, expr2, expr1}
@@ -2147,8 +2049,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _macro_
 
       ---
-
-      # Spec
 
       ```elixir
       @spec my_macro(expr1, expr2, expr3) :: {expr3, expr2, expr1}
@@ -2189,8 +2089,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Documentation
-
       This is a macro.
       """
 
@@ -2229,8 +2127,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **This macro is deprecated. Use your_macro/1 instead.**
 
       ---
-
-      # Documentation
 
       This is a macro.
       """
@@ -2271,8 +2167,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Documentation
-
       This is a macro.
       """
 
@@ -2309,8 +2203,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _macro_ (_since_ `1.0.0`)
 
       ---
-
-      # Documentation
 
       This is a macro.
       """
@@ -2349,15 +2241,11 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Spec
-
       ```elixir
       @spec my_guard(term()) :: boolean()
       ```
 
       ---
-
-      # Documentation
 
       This is a guard.
       """
@@ -2391,8 +2279,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _guard_
 
       ---
-
-      # Specs
 
       ```elixir
       @spec my_guard({term(), term(), term()}) :: true
@@ -2437,8 +2323,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Spec
-
       ```elixir
       @spec my_guard(term()) :: boolean()
       ```
@@ -2455,8 +2339,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Spec
-
       ```elixir
       @spec my_guard(term(), non_neg_integer()) :: boolean()
       ```
@@ -2472,8 +2354,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _guard_
 
       ---
-
-      # Spec
 
       ```elixir
       @spec my_guard(term(), term(), non_neg_integer()) :: boolean()
@@ -2510,8 +2390,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _guard_
 
       ---
-
-      # Documentation
 
       This is a guard.
       """
@@ -2551,15 +2429,11 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Spec
-
       ```elixir
       @spec my_guard(term()) :: boolean()
       ```
 
       ---
-
-      # Documentation
 
       This is a guard.
       """
@@ -2599,15 +2473,11 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Spec
-
       ```elixir
       @spec my_guard(term()) :: boolean()
       ```
 
       ---
-
-      # Documentation
 
       This is a guard.
       """
@@ -2645,15 +2515,11 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Spec
-
       ```elixir
       @spec my_guard(term()) :: boolean()
       ```
 
       ---
-
-      # Documentation
 
       This is a guard.
       """
@@ -2691,15 +2557,11 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Definition
-
       ```elixir
       @type my_type() :: integer()
       ```
 
       ---
-
-      # Documentation
 
       This type has docs.
       """
@@ -2733,8 +2595,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _type_
 
       ---
-
-      # Definition
 
       ```elixir
       @type my_type() :: integer()
@@ -2780,8 +2640,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Definition
-
       ```elixir
       @type foo() :: nil | integer()
       ```
@@ -2818,8 +2676,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Definition
-
       ```elixir
       @type my_type() :: integer()
       ```
@@ -2854,8 +2710,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _type_
 
       ---
-
-      # Definition
 
       ```elixir
       @type my_type(var) :: {integer(), var}
@@ -2894,8 +2748,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Definition
-
       ```elixir
       @type my_type() :: integer()
       ```
@@ -2912,8 +2764,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Definition
-
       ```elixir
       @type my_type(var) :: {integer(), var}
       ```
@@ -2929,8 +2779,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _type_
 
       ---
-
-      # Definition
 
       ```elixir
       @type my_type(var1, var2) :: {integer(), var1, var2}
@@ -2966,8 +2814,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _type_
 
       ---
-
-      # Definition
 
       ```elixir
       @opaque my_type(var)
@@ -3022,8 +2868,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Definition
-
       ```elixir
       @opaque very_very_very_long_type(var)
       ```
@@ -3058,8 +2902,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _type_
 
       ---
-
-      # Definition
 
       ```elixir
       @opaque very_very_very_long_type(var)
@@ -3220,8 +3062,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Documentation
-
       Provides a specification for a function.
       """
 
@@ -3296,8 +3136,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Documentation
-
       nil value atom
       """
 
@@ -3340,8 +3178,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _module_
 
       ---
-
-      # Documentation
 
       Greets people.
       """
@@ -3386,15 +3222,11 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Spec
-
       ```elixir
       @spec hello(String.t()) :: String.t()
       ```
 
       ---
-
-      # Documentation
 
       Says hi.
       """
@@ -3443,15 +3275,11 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Spec
-
       ```elixir
       @spec hello(String.t()) :: String.t()
       ```
 
       ---
-
-      # Documentation
 
       Says hi.
       """
@@ -3500,15 +3328,11 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Spec
-
       ```elixir
       @spec is_name(term()) :: boolean()
       ```
 
       ---
-
-      # Documentation
 
       Checks if term is someone we can say hi to.
       """
@@ -3555,15 +3379,11 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Definition
-
       ```elixir
       @type greeting() :: String.t()
       ```
 
       ---
-
-      # Documentation
 
       A greeting.
       """
@@ -3604,15 +3424,11 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Definition
-
       ```elixir
       @type binary() :: <<_::_*8>>
       ```
 
       ---
-
-      # Documentation
 
       A blob of binary data
       """
@@ -3652,8 +3468,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _type_
 
       ---
-
-      # Definition
 
       ```elixir
       @typep my_type() :: integer()
@@ -3695,8 +3509,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _type_
 
       ---
-
-      # Definition
 
       ```elixir
       @opaque my_type()
@@ -3825,8 +3637,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ---
 
-      # Definition
-
       ```elixir
       @type very_very_very_long_type(var) :: {integer(), var}
       ```
@@ -3871,8 +3681,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _type_
 
       ---
-
-      # Definition
 
       ```elixir
       @type very_very_very_long_type(var) :: {integer(), var}

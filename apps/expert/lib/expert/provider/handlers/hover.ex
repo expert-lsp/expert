@@ -178,17 +178,11 @@ defmodule Expert.Provider.Handlers.Hover do
   defp module_content(%Docs{} = docs, kind) do
     module_header = docs |> module_header(kind) |> String.trim() |> Markdown.code_block()
 
-    module_defs_header =
-      if docs.types |> Map.get(:t, []) |> Enum.count_until(2) > 1,
-        do: "Definitions",
-        else: "Definition"
-
     module_defs =
       docs
       |> module_defs(kind)
       |> String.trim()
       |> Markdown.code_block()
-      |> Markdown.section(header: module_defs_header, header_level: 1)
 
     protocol? = protocol?(docs, kind)
 
@@ -208,7 +202,6 @@ defmodule Expert.Provider.Handlers.Hover do
     module_docs =
       [entry_doc_content(docs.doc), module_callbacks]
       |> Markdown.join_sections()
-      |> Markdown.section(header: "Documentation", header_level: 1)
 
     [
       module_header,
@@ -355,33 +348,20 @@ defmodule Expert.Provider.Handlers.Hover do
     end
   end
 
-  defp entry_content(%Docs.Entry{kind: kind} = entry) do
+  defp entry_content(%Docs.Entry{} = entry) do
     entry_header = entry |> entry_header() |> String.trim() |> Markdown.code_block()
-
-    defs_header =
-      cond do
-        kind == :type -> "Definition"
-        Enum.count_until(entry.defs, 2) > 1 -> "Specs"
-        true -> "Spec"
-      end
 
     defs =
       entry
       |> entry_defs()
       |> String.trim()
       |> Markdown.code_block()
-      |> Markdown.section(header: defs_header, header_level: 1)
-
-    docs =
-      entry.doc
-      |> entry_doc_content()
-      |> Markdown.section(header: "Documentation", header_level: 1)
 
     [
       entry_header,
       entry_metadata(entry),
       defs,
-      docs
+      entry_doc_content(entry.doc)
     ]
     |> Markdown.join_sections(Markdown.separator())
   end
