@@ -79,6 +79,52 @@ defmodule Expert.CodeIntelligence.Completion.Translations.ModuleOrBehaviourTest 
     end
   end
 
+  describe "typespecs" do
+    test "aliased struct modules should emit a completion", %{project: project} do
+      source = ~q[
+        defmodule Example do
+          alias Project.Structs.User
+          @spec my_function(user :: Us|
+        end
+      ]
+
+      expected = ~q[
+        defmodule Example do
+          alias Project.Structs.User
+          @spec my_function(user :: User
+        end
+      ]
+
+      assert {:ok, completion} =
+               project
+               |> complete(source)
+               |> fetch_completion(label: "User")
+
+      assert completion.kind == CompletionItemKind.module()
+      assert apply_completion(completion) == expected
+    end
+
+    test "behaviours should emit a completion", %{project: project} do
+      assert {:ok, completion} =
+               project
+               |> complete("@spec my_function(server :: GenSer|")
+               |> fetch_completion(label: "GenServer")
+
+      assert completion.kind == CompletionItemKind.module()
+      assert apply_completion(completion) == "@spec my_function(server :: GenServer"
+    end
+
+    test "protocols should emit a completion", %{project: project} do
+      assert {:ok, completion} =
+               project
+               |> complete("@spec my_function(enum :: Enumer|")
+               |> fetch_completion(label: "Enumerable")
+
+      assert completion.kind == CompletionItemKind.module()
+      assert apply_completion(completion) == "@spec my_function(enum :: Enumerable"
+    end
+  end
+
   describe "erlang module completions" do
     test "unquoted atoms that are modules should emit a completion", %{project: project} do
       assert {:ok, completion} =
