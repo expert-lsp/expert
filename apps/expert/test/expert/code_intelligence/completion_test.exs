@@ -263,11 +263,14 @@ defmodule Expert.CodeIntelligence.CompletionTest do
           completion.label
         end
 
+      assert "Foo-behaviour" in completions
       assert "Foo-module" in completions
       assert "Foo-module-attribute" in completions
+      assert "Foo-protocol" in completions
+      assert "Foo-struct" in completions
       assert "Foo-submodule" in completions
       assert "Foo-typespec(value)" in completions
-      assert Enum.count(completions) == 4
+      assert Enum.count(completions) == 7
     end
 
     test "modules are sorted before functions", %{project: project} do
