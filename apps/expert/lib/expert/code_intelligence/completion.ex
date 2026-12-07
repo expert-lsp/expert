@@ -431,7 +431,14 @@ defmodule Expert.CodeIntelligence.Completion do
   end
 
   defp typespec_or_type_candidate?(%struct_module{}, _)
-       when struct_module in [Candidate.Module, Candidate.Typespec, Candidate.ModuleAttribute] do
+       when struct_module in [
+              Candidate.Behaviour,
+              Candidate.Module,
+              Candidate.ModuleAttribute,
+              Candidate.Protocol,
+              Candidate.Struct,
+              Candidate.Typespec
+            ] do
     true
   end
 

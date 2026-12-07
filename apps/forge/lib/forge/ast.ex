@@ -71,7 +71,6 @@ defmodule Forge.Ast do
   alias Forge.Document.Edit
   alias Forge.Document.Position
   alias Forge.Document.Range
-  alias Future.Code, as: Code
   alias Sourceror.Zipper
 
   require Logger
@@ -325,6 +324,13 @@ defmodule Forge.Ast do
   may return an empty list.
   """
   @spec cursor_path(Analysis.t() | Document.t(), position) :: [Macro.t()]
+  def cursor_path(
+        %Analysis{cursor_path: {{line, character}, path}},
+        %Position{line: line, character: character}
+      ) do
+    path
+  end
+
   def cursor_path(%Analysis{} = analysis, position) do
     cursor_path(analysis.document, position)
   end
@@ -336,12 +342,18 @@ defmodule Forge.Ast do
     case do_container_cursor_to_quoted(document_fragment) do
       {:ok, quoted} ->
         quoted
-        |> Future.Macro.path(&match?({:__cursor__, _, _}, &1))
+        |> Macro.path(&match?({:__cursor__, _, _}, &1))
         |> List.wrap()
 
       _ ->
         []
     end
+  end
+
+  @spec with_cursor_path(Analysis.t(), Position.t()) :: Analysis.t()
+  def with_cursor_path(%Analysis{} = analysis, %Position{} = position) do
+    path = cursor_path(analysis.document, position)
+    %Analysis{analysis | cursor_path: {{position.line, position.character}, path}}
   end
 
   defp cursor_argument(arguments) when is_list(arguments) do
@@ -845,7 +857,7 @@ defmodule Forge.Ast do
     default
   end
 
-  # Similar to `Future.Macro.path/3`, but returns the path to the innermost
+  # Similar to `Macro.path/3`, but returns the path to the innermost
   # node for which `fun` returns truthy instead of the path to the first node
   # that returns such.
   defp innermost_path(ast, acc, fun)

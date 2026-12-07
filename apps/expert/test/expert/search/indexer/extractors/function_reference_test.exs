@@ -168,6 +168,72 @@ defmodule Expert.Search.Indexer.Extractors.FunctionReferenceTest do
     end
   end
 
+  describe "__MODULE__ references" do
+    test "calling a function through __MODULE__ resolves to the current module" do
+      code = in_a_module_function("__MODULE__.test(:arg)")
+
+      {:ok, [reference], _} = index(code)
+
+      assert reference.subject == "Parent.test/1"
+      assert reference.type == {:function, :usage}
+      assert reference.subtype == :reference
+      assert "__MODULE__.test(:arg)" = extract(code, reference.range)
+    end
+
+    test "calling a zero-arg function through __MODULE__ without parens" do
+      code = in_a_module_function("__MODULE__.test")
+
+      {:ok, [reference], _} = index(code)
+
+      assert reference.subject == "Parent.test/0"
+      assert "__MODULE__.test" = extract(code, reference.range)
+    end
+
+    test "__MODULE__ resolves to the innermost module" do
+      code = ~q[
+      defmodule Parent do
+        defmodule Child do
+          def something, do: __MODULE__.test(1, 2)
+        end
+      end
+      ]
+
+      {:ok, [reference], _} = index(code)
+
+      assert reference.subject == "Parent.Child.test/2"
+    end
+
+    test "piping into a __MODULE__ call counts the piped argument" do
+      code = in_a_module_function("1 |> __MODULE__.test(2)")
+
+      {:ok, [reference], _} = index(code)
+
+      assert reference.subject == "Parent.test/2"
+    end
+
+    test "capturing a function through __MODULE__ with arity" do
+      code = in_a_module_function("&__MODULE__.test/2")
+
+      {:ok, [reference], _} = index(code)
+
+      assert reference.subject == "Parent.test/2"
+      assert reference.type == {:function, :usage}
+      assert "__MODULE__.test/2" = extract(code, reference.range)
+    end
+
+    test "capturing through __MODULE__ keeps the __MODULE__ module reference" do
+      code = in_a_module_function("&__MODULE__.test/2")
+
+      {:ok, entries, _} =
+        do_index(code, &(&1.subtype == :reference and &1.type in [:module, {:function, :usage}]))
+
+      assert Enum.sort(Enum.map(entries, &{&1.type, &1.subject})) == [
+               {:module, Parent},
+               {{:function, :usage}, "Parent.test/2"}
+             ]
+    end
+  end
+
   describe "function captures" do
     test "with specified arity" do
       code = in_a_module_function("&OtherModule.test/3")
