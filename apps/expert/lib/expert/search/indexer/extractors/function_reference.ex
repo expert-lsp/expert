@@ -1,5 +1,6 @@
 defmodule Expert.Search.Indexer.Extractors.FunctionReference do
   alias Expert.Search.Indexer.Analyzer
+  alias Expert.Search.Indexer.Extractors
   alias Expert.Search.Indexer.Extractors.FunctionDefinition
   alias Expert.Search.Indexer.Metadata
   alias Expert.Search.Indexer.Source.Reducer
