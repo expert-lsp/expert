@@ -228,6 +228,21 @@ defmodule Expert.CodeIntelligence.ReferencesTest do
       assert decorate(code, first.range) =~ "  def func(x), do: «do_map(x, 3, 5)»"
       assert decorate(code, second.range) =~ "  def func2(x), do: «do_map(x, 3)»"
     end
+
+    test "include calls made through __MODULE__", %{project: project} do
+      referenced = ~q/
+        defmodule Functions do
+          def do_map|(a, b), do: a + b
+
+          def func(x), do: __MODULE__.do_map(x, 1)
+        end
+      /
+
+      {_, code} = pop_cursor(referenced)
+
+      assert [reference] = references(project, referenced, code)
+      assert decorate(code, reference.range) =~ "def func(x), do: «__MODULE__.do_map(x, 1)»"
+    end
   end
 
   describe "references in HEEx templates" do
