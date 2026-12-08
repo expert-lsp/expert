@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.2.5](https://github.com/expert-lsp/expert/compare/v0.2.4...v0.2.5) (2026-12-08)
+
+
+### Features
+
+* index HEEx templates inside ~H sigils ([#1019](https://github.com/expert-lsp/expert/issues/1019)) ([0ea314b](https://github.com/expert-lsp/expert/commit/0ea314bd8edde97cccc6d4e6dad193f60fe68875))
+
+
+### Bug Fixes
+
+* comment handling in HEEx extractor ([#1026](https://github.com/expert-lsp/expert/issues/1026)) ([a240ea1](https://github.com/expert-lsp/expert/commit/a240ea17f07de2f69771ad08f3489328897d37ee))
+* do not compile mix.exs as document ([#1053](https://github.com/expert-lsp/expert/issues/1053)) ([66ecd5c](https://github.com/expert-lsp/expert/commit/66ecd5ce9f39fb545a5c04795b8225b086e7c9e5))
+* do not delete prefixes from completions ([#1050](https://github.com/expert-lsp/expert/issues/1050)) ([0d464b5](https://github.com/expert-lsp/expert/commit/0d464b5187be9c26af60cc05609ef272a66870d9))
+* **expert:** complete struct, behaviour and protocol modules in typespecs ([#1049](https://github.com/expert-lsp/expert/issues/1049)) ([2e02049](https://github.com/expert-lsp/expert/commit/2e02049ee70e86891ebbdfdd6bcf4f14f54c90a1))
+* **expert:** correctly index function calls on __MODULE__ ([#1051](https://github.com/expert-lsp/expert/issues/1051)) ([f06cc75](https://github.com/expert-lsp/expert/commit/f06cc75f8e2f683ab4df9fb3653210b8afec4dea))
+* **expert:** show hover docs for modules that have no compiled beam ([#1030](https://github.com/expert-lsp/expert/issues/1030)) ([1100292](https://github.com/expert-lsp/expert/commit/1100292fe4da774e7c71f121e8e7409e18cfd5f1))
+* namespace erlang applications ([#1052](https://github.com/expert-lsp/expert/issues/1052)) ([e3a2cc5](https://github.com/expert-lsp/expert/commit/e3a2cc5bb5bd3c49bd795ca8fb4aa615ae59aff9))
+
+
+### Performance Improvements
+
+* improve performance of completion ([#1038](https://github.com/expert-lsp/expert/issues/1038)) ([6cf2b7d](https://github.com/expert-lsp/expert/commit/6cf2b7da460eb1d90819de9198359648a853416b))
+
 ## [0.2.4](https://github.com/expert-lsp/expert/compare/v0.2.3...v0.2.4) (2026-11-17)
 
 
