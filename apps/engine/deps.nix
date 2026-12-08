@@ -212,8 +212,8 @@ let
             src = fetchFromGitHub {
               owner = "elixir-lsp";
               repo = "elixir_sense";
-              rev = "4cbae01eda2208aa12fda728b47f690a1495639d";
-              hash = "sha256-HkvKqeliYtBQ6h4OH1B40pRaPC8Fj3nUUoke4kKpMJk=";
+              rev = "02aef4f3b2e240027fcfdbfac8ca7257953ade67";
+              hash = "sha256-rzUz7d5hTrxUVxQvYbJo74tgVLAkNFKJsMKH5U9S6To=";
             };
 
             beamDeps = [
@@ -418,8 +418,8 @@ let
             src = fetchFromGitHub {
               owner = "lukaszsamson";
               repo = "toxic2";
-              rev = "c47c911dac5aafa860206d222a781c3d71afc843";
-              hash = "sha256-RN07birO0YzKfsBcRyLNeTO0gyc9OvRfD6Rxd9e/bGY=";
+              rev = "79e583a3d0f9f37925fc78f77937ac5fe36729f1";
+              hash = "sha256-1Hj6MEcx3s4Kov4EkLzbm7zb7/e6USDcpcS1EnyCmBs=";
             };
           };
         in
