@@ -138,6 +138,7 @@ defmodule Expert.Application do
       {Task.Supervisor, name: :expert_task_queue},
       {GenLSP.Buffer, [name: Expert.Buffer] ++ buffer_opts},
       {Expert.Project.Store, []},
+      {Expert.Progress, []},
       {Expert.EngineBuilds, []},
       hex_cache_child_spec(),
       {Expert,
