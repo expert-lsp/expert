@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.7](https://github.com/expert-lsp/expert/compare/v0.2.6...v0.2.7) (2026-12-08)
+
+
+### Performance Improvements
+
+* improve completion performance in large files ([#1058](https://github.com/expert-lsp/expert/issues/1058)) ([9ccf498](https://github.com/expert-lsp/expert/commit/9ccf49869b4f012770fc7a09029296be2cd21658))
+
 ## [0.2.6](https://github.com/expert-lsp/expert/compare/v0.2.5...v0.2.6) (2026-12-08)
 
 
