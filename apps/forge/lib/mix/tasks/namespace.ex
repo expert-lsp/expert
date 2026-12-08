@@ -68,6 +68,19 @@ defmodule Mix.Tasks.Namespace do
   defp incremental_transforms(base_directory, output_directory, opts) do
     Application.ensure_all_started(:briefly)
 
+    {app_to_root_modules, erlang_modules} = mappings()
+
+    mappings =
+      :erlang.term_to_binary({Enum.sort(app_to_root_modules), Enum.sort(erlang_modules)})
+
+    mappings_path = Path.join(output_directory, "mappings")
+
+    # Files in the output directory carry the names the mappings gave them
+    # when they were written, so none of them can be kept when the mappings change
+    if File.read(mappings_path) != {:ok, mappings} do
+      File.rm_rf!(Path.join(output_directory, "lib"))
+    end
+
     classification =
       Forge.Namespace.FileSync.classify_files(base_directory, output_directory)
 
@@ -91,6 +104,7 @@ defmodule Mix.Tasks.Namespace do
 
     # Copy temp directory back to output directory
     File.cp_r!(tmp_dir, output_directory)
+    File.write!(mappings_path, mappings)
   end
 
   def app_names do
@@ -104,6 +118,14 @@ defmodule Mix.Tasks.Namespace do
   end
 
   def app_to_root_modules do
+    elem(mappings(), 0)
+  end
+
+  def erlang_modules do
+    elem(mappings(), 1)
+  end
+
+  defp mappings do
     case :persistent_term.get(__MODULE__, :not_loaded) do
       :not_loaded ->
         init()
@@ -113,9 +135,9 @@ defmodule Mix.Tasks.Namespace do
     end
   end
 
-  defp register_mappings(app_to_root_modules) do
-    :persistent_term.put(__MODULE__, app_to_root_modules)
-    app_to_root_modules
+  defp register_mappings(mappings) do
+    :persistent_term.put(__MODULE__, mappings)
+    mappings
   end
 
   defp root_modules_for_apps(deps_apps) do
@@ -130,6 +152,15 @@ defmodule Mix.Tasks.Namespace do
     end)
     |> Enum.reject(&is_nil/1)
     |> Map.new()
+  end
+
+  defp erlang_modules_for_apps(deps_apps) do
+    for app_name <- deps_apps,
+        module <- app_modules(app_name),
+        match?({:erlang, _}, Ast.Module.safe_split(module)),
+        into: MapSet.new() do
+      module
+    end
   end
 
   defp app_modules(dep_app) do
@@ -163,12 +194,17 @@ defmodule Mix.Tasks.Namespace do
   end
 
   defp init do
-    discover_deps_apps()
-    |> Enum.concat(@no_app_deps)
-    |> Kernel.--(@excluded_apps)
-    |> root_modules_for_apps()
-    |> Map.merge(extra_apps())
-    |> register_mappings()
+    deps_apps =
+      discover_deps_apps()
+      |> Enum.concat(@no_app_deps)
+      |> Kernel.--(@excluded_apps)
+
+    app_to_root_modules =
+      deps_apps
+      |> root_modules_for_apps()
+      |> Map.merge(extra_apps())
+
+    register_mappings({app_to_root_modules, erlang_modules_for_apps(deps_apps)})
   end
 
   defp discover_deps_apps do
