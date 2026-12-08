@@ -32,7 +32,8 @@ defmodule Forge.CodeIntelligence.Docs.Entry do
           optional(:since) => String.t(),
           optional(:guard) => boolean(),
           optional(:opaque) => boolean(),
-          optional(:deprecated) => boolean()
+          optional(:deprecated) => String.t(),
+          optional(:behaviours) => [module()]
         }
 
   @known_metadata [:defaults, :since, :guard, :opaque, :deprecated]
