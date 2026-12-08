@@ -31,9 +31,8 @@ defmodule Forge.Namespace.Module do
   def prefixed?(@namespace_prefix <> _),
     do: true
 
-  def prefixed?("xp" <> _),
-def prefixed?("xp_" <> _),
-do: true
+  def prefixed?("xp_" <> _),
+    do: true
 
   def prefixed?([?x, ?p, ?_ | _]), do: true
   def prefixed?([?E, ?l, ?i, ?x, ?i, ?r, ?., ?X, ?P | _]), do: true
