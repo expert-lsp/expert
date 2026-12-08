@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.6](https://github.com/expert-lsp/expert/compare/v0.2.5...v0.2.6) (2026-12-08)
+
+
+### Bug Fixes
+
+* hovering on `not in` ([#1054](https://github.com/expert-lsp/expert/issues/1054)) ([5b870b6](https://github.com/expert-lsp/expert/commit/5b870b609193268fc06329de02ed1e18fc45b24d))
+
 ## [0.2.5](https://github.com/expert-lsp/expert/compare/v0.2.4...v0.2.5) (2026-12-08)
 
 
