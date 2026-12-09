@@ -9,7 +9,7 @@ defmodule Engine.Progress do
 
   @impl true
   def begin(title, opts \\ []) when is_list(opts) do
-    Dispatch.erpc_call(Expert.Progress, :begin, [title, opts])
+    Dispatch.erpc_call(Expert.Progress, :begin, [title, Keyword.put_new(opts, :owner, self())])
   end
 
   @impl true

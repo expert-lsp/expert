@@ -42,10 +42,6 @@ defmodule Expert.Port do
     "REBAR_CACHE_DIR"
   ]
 
-  # Interactive shell discovery may retry once without interactive mode.
-  @doc false
-  def path_discovery_timeout, do: 2 * @path_fetch_cmd_timeout_ms
-
   @doc """
   Launches Elixir in a port.
 

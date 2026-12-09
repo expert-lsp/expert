@@ -223,6 +223,13 @@ defmodule Expert.EngineNodeTest do
     assert {"REBAR_CACHE_DIR", "/isolated/rebar_cache"} in env
   end
 
+  test "stops when the node cannot start distribution", %{project: project} do
+    patch(Forge.Project, :node_name, fn _project -> :"not a node name" end)
+
+    assert {{:shutdown, {:node_exit, node_exit}}, _call} = catch_exit(EngineNode.start(project))
+    assert %{status: 1, last_message: "error starting node" <> _} = node_exit
+  end
+
   test "shuts down with error message if exited with error code", %{project: project} do
     {:ok, _node_name, node_pid} = EngineNode.start(project)
 
