@@ -20,6 +20,17 @@ defmodule Engine.ManagerApi do
     )
   end
 
+  @spec search_store_exact_many(Project.t(), [Entry.subject()], Entry.constraints()) ::
+          {:ok, [Entry.t()]} | {:error, term()} | []
+  def search_store_exact_many(%Project{} = project, subjects, constraints) do
+    Dispatch.erpc_call(
+      Expert.Search.Store,
+      :exact_many,
+      [project, subjects, constraints],
+      @search_timeout
+    )
+  end
+
   @spec search_store_prefix(Project.t(), String.t(), Entry.constraints()) ::
           {:ok, [Entry.t()]} | {:error, term()} | []
   def search_store_prefix(%Project{} = project, prefix, constraints) do

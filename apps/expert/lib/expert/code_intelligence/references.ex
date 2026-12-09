@@ -206,7 +206,9 @@ defmodule Expert.CodeIntelligence.References do
 
   defp do_find_references(_resolved, _project, _include_definitions?), do: []
 
-  defp function_entry?(%Entry{type: {:function, _}}), do: true
+  defp function_entry?(%Entry{type: {:function, type}}) when type not in [:spec, :import],
+    do: true
+
   defp function_entry?(_), do: false
 
   defp maybe_rewrite_resolution({:call, Kernel, :defstruct, 1}, analysis, position) do
