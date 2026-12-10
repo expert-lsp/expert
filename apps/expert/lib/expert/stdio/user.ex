@@ -47,11 +47,19 @@ defmodule Expert.Stdio.User do
   """
   @spec start() :: pid()
   def start do
-    if ~c"--stdio" in :init.get_plain_arguments() do
-      {:ok, pid} = GenServer.start_link(__MODULE__, [], name: :user)
-      pid
-    else
-      :user_drv.start()
+    args = :init.get_plain_arguments()
+
+    cond do
+      ~c"--stdio" in args ->
+        {:ok, pid} = GenServer.start_link(__MODULE__, [], name: :user)
+        pid
+
+      # Engine subcommands prompt on stdin, which a shell would take over.
+      ~c"engine" in args ->
+        :user_drv.start(user_drv_options())
+
+      true ->
+        :user_drv.start()
     end
   end
 

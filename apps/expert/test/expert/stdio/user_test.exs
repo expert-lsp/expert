@@ -119,6 +119,15 @@ defmodule Expert.Stdio.UserTest do
     assert stdout =~ "ON_STDOUT"
   end
 
+  # `expert engine clean` prompts on stdin, so the shell must not take stdin away from it.
+  test "engine subcommands read stdin without a shell" do
+    stdout =
+      run(~s|IO.write(inspect(IO.gets("")))|, stdio: false, args: ["engine"], stdin: "y\n")
+
+    assert stdout =~ ~s("y\\n")
+    refute stdout =~ "Eshell"
+  end
+
   defp run(script, opts \\ []) do
     suffix = "#{System.pid()}_#{:erlang.unique_integer([:positive])}"
     path = Path.join(System.tmp_dir!(), "stdio_user_#{suffix}.exs")
@@ -142,7 +151,9 @@ defmodule Expert.Stdio.UserTest do
 
     # `start/0` only reserves stdout when the stdio transport was asked for, so pass it
     # through the same way the release does.
-    args = ["--erl", erl_flags, path] ++ if(opts[:stdio] == false, do: [], else: ["--stdio"])
+    args =
+      ["--erl", erl_flags, path] ++
+        Keyword.get(opts, :args, []) ++ if(opts[:stdio] == false, do: [], else: ["--stdio"])
 
     port_opts = [:binary, :exit_status]
 
