@@ -41,6 +41,8 @@ defmodule Expert.Integrations do
 
   def indexer_module_names, do: @indexer_module_names
 
+  def documents, do: [Expert.Integrations.EEx.document()]
+
   def index_beam(project, binary, exports, metadata, source_path) do
     Enum.flat_map(@beam_indexers, & &1.index(project, binary, exports, metadata, source_path))
   end

@@ -2,6 +2,7 @@ defmodule Expert.Integrations.SemanticMetadata.Handlers do
   @moduledoc false
 
   alias Expert.EngineApi
+  alias Expert.Integrations
   alias Expert.Integrations.SemanticMetadata.Completion
   alias Expert.Integrations.SemanticMetadata.Completion.Result
   alias Expert.Integrations.SemanticMetadata.CursorScope
@@ -73,16 +74,16 @@ defmodule Expert.Integrations.SemanticMetadata.Handlers do
 
       handlers ->
         request = Map.merge(request(scope, cursor_path, env), fields)
-        results = EngineApi.call_handlers(env.project, handlers, request)
+        results = run(scope.document, handlers, env.project, request)
         decode_all(facet, handlers, results, decoder)
     end
   end
 
-  # Release namespacing rewrites `:expert` in Expert's code to `:xp_expert`, so we
-  # match the key of library documents by name.
+  # Release namespacing rewrites `:expert` here and in Expert's own documents to
+  # `:xp_expert`, so we match the key of library documents by name.
   defp handlers(data, facet) do
     for {key, %{facets: %{^facet => handlers}}} when is_atom(key) <- data,
-        Atom.to_string(key) == "expert",
+        key == :expert or Atom.to_string(key) == "expert",
         is_list(handlers),
         {module, function, 1} when is_atom(module) and is_atom(function) <- handlers,
         do: {module, function}
@@ -136,6 +137,19 @@ defmodule Expert.Integrations.SemanticMetadata.Handlers do
 
   defp cursor_context(%Env{} = env) do
     if Env.in_context?(env, :string), do: :string, else: :code
+  end
+
+  # The engine doesn't load Expert's modules, so we run Expert's own handlers here.
+  defp run(document, handlers, project, request) do
+    if document in Integrations.documents(),
+      do: Enum.map(handlers, &call(&1, request)),
+      else: EngineApi.call_handlers(project, handlers, request)
+  end
+
+  defp call({module, function}, request) do
+    {:ok, apply(module, function, [request])}
+  catch
+    kind, reason -> {:error, Exception.format(kind, reason, __STACKTRACE__)}
   end
 
   defp decode_all(facet, handlers, results, decoder) do
