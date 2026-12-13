@@ -17,6 +17,10 @@ defmodule Expert.EngineApi do
     |> :erpc.call(m, f, a)
   end
 
+  def call_handlers(%Project{} = project, handlers, request) do
+    call(project, Engine, :call_handlers, [handlers, request])
+  end
+
   def schedule_compile(%Project{} = project, force?) do
     call(project, Engine, :schedule_compile, [force?])
   end
@@ -110,8 +114,13 @@ defmodule Expert.EngineApi do
     call(project, Engine, :declaration, [document, position])
   end
 
-  def definition(%Project{} = project, %Document{} = document, %Position{} = position) do
+  def definition(%Project{} = project, %source{} = document, %Position{} = position)
+      when source in [Document, Analysis] do
     call(project, Engine, :definition, [document, position])
+  end
+
+  def entity_definition(%Project{} = project, %Document{} = document, entity) do
+    call(project, Engine, :entity_definition, [entity, document])
   end
 
   def implementation(%Project{} = project, %Document{} = document, %Position{} = position) do

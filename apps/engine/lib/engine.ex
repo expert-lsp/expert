@@ -72,6 +72,10 @@ defmodule Engine do
 
   defdelegate runtime_versions, to: Forge.VM.Versions, as: :current
 
+  defdelegate call_handlers(handlers, request), to: Engine.ExtensionHandlers, as: :call_all
+
+  defdelegate entity_definition(entity, document), to: CodeIntelligence.Definition
+
   def list_apps do
     for {app, _, _} <- :application.loaded_applications(),
         not Forge.Namespace.Module.prefixed?(app),

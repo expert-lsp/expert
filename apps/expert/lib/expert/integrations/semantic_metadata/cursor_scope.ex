@@ -18,12 +18,29 @@ defmodule Expert.Integrations.SemanticMetadata.CursorScope do
 
   @type t :: %__MODULE__{
           argument: Macro.t() | nil,
+          arguments: [Macro.t()],
+          call: Macro.t() | nil,
+          cursor_env: map() | nil,
+          data: keyword(),
           document: map() | nil,
           entries: [map()],
-          id: term()
+          id: term(),
+          sigil: map() | nil,
+          target: mfa() | nil
         }
 
-  defstruct [:argument, :document, :id, entries: []]
+  defstruct [
+    :argument,
+    :call,
+    :cursor_env,
+    :document,
+    :id,
+    :sigil,
+    :target,
+    arguments: [],
+    data: [],
+    entries: []
+  ]
 
   # The innermost context applies. In Elixir that is a sigil or a call, and the
   # language context covers the code outside of them.
@@ -72,7 +89,8 @@ defmodule Expert.Integrations.SemanticMetadata.CursorScope do
     with true <- Enum.any?(documents, &Enum.any?(&1.contexts, fn context -> context[:sigil] end)),
          {:ok, sigil} <- sigil_at(env.analysis, env.position, cursor_path),
          {document, context} <- find_context(documents, &(&1[:sigil] == sigil.name)) do
-      {:ok, enter(%__MODULE__{}, document, context)}
+      cursor_env = EngineApi.cursor_env(env.project, env.document, env.position)
+      {:ok, enter(%__MODULE__{sigil: sigil, cursor_env: cursor_env}, document, context)}
     else
       _ -> :error
     end
@@ -129,7 +147,13 @@ defmodule Expert.Integrations.SemanticMetadata.CursorScope do
     if target?(descriptor, context.mfa, scope.entries, cursor_env, env) do
       argument = if match?({:argument, _}, context_position(context)), do: descriptor.argument
 
-      %__MODULE__{argument: argument}
+      %__MODULE__{
+        argument: argument,
+        arguments: descriptor.arguments,
+        call: descriptor.container,
+        cursor_env: cursor_env,
+        target: context.mfa
+      }
       |> enter(document, context)
       |> follow_value_scopes(argument)
     else
@@ -138,8 +162,8 @@ defmodule Expert.Integrations.SemanticMetadata.CursorScope do
   end
 
   defp enter(%__MODULE__{} = scope, document, %{scope: id}) do
-    %{entries: entries} = Map.fetch!(document.scopes, id)
-    %{scope | document: document, id: id, entries: entries}
+    %{entries: entries} = selected = Map.fetch!(document.scopes, id)
+    %{scope | document: document, id: id, entries: entries, data: Map.get(selected, :data, [])}
   end
 
   defp follow_value_scopes(scope, nil), do: scope
@@ -344,9 +368,16 @@ defmodule Expert.Integrations.SemanticMetadata.CursorScope do
          {line, column} when is_integer(line) and is_integer(column) <-
            {meta[:line], meta[:column]},
          opening_end = column + String.length("~" <> sigil_name <> delimiter),
-         {:ok, content_start, content_end} <-
+         {:ok, content_start, {end_line, end_column} = content_end} <-
            sigil_content(lines, {line, opening_end}, delimiter, parts) do
-      %{name: sigil_name, content: range(content_start, content_end)}
+      closing = Map.get(@closing_delimiters, delimiter, delimiter)
+      sigil_end = {end_line, end_column + String.length(closing) + length(modifiers)}
+
+      %{
+        name: sigil_name,
+        range: range({line, column}, sigil_end),
+        content: range(content_start, content_end)
+      }
     else
       _ -> nil
     end
