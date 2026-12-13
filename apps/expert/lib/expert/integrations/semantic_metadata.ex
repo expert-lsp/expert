@@ -1,6 +1,7 @@
 defmodule Expert.Integrations.SemanticMetadata do
   @moduledoc false
 
+  alias Expert.Integrations
   alias Expert.Integrations.SemanticMetadata.Completion
   alias Expert.Integrations.SemanticMetadata.CursorScope
   alias Expert.Integrations.SemanticMetadata.Entity
@@ -41,15 +42,18 @@ defmodule Expert.Integrations.SemanticMetadata do
   a call to `Ecto.Query.from/2`.
   """
   def documents_at(%Project{} = project, %Analysis{} = analysis, %Position{} = position) do
-    with {:ok, [_ | _] = lookups} <-
+    own = Enum.filter(Integrations.documents(), &language?(&1, analysis.document.language_id))
+
+    with {:ok, lookups} <-
            read(Store.prefix(project, Indexer.lookup_subject_prefix(), @integration_entries)),
+         true <- lookups != [] or own != [],
          cursor_path = Ast.cursor_path(analysis, position),
          lookups =
            Enum.filter(lookups, &at_cursor?(&1, cursor_path, analysis.document.language_id)),
          {:ok, documents} <- looked_up_documents(project, lookups) do
-      {:ok, documents, cursor_path}
+      {:ok, documents ++ own, cursor_path}
     else
-      {:ok, []} -> {:ok, [], nil}
+      false -> {:ok, [], nil}
       {:error, _reason} = error -> error
     end
   end
@@ -130,6 +134,10 @@ defmodule Expert.Integrations.SemanticMetadata do
     |> Enum.sort()
     |> Enum.map(fn {path, calls} -> %{path: path, calls: Enum.sort(calls)} end)
   end
+
+  # Expert's own documents aren't in the index, so we match their languages here.
+  defp language?(document, language_id),
+    do: Enum.any?(document.contexts, &match?(%{language_id: ^language_id}, &1))
 
   # The cursor path has no node for a sigil around plain text, so we read every sigil.
   defp at_cursor?(%Entry{subject: subject}, cursor_path, language_id) do

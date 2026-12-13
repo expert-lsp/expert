@@ -2,6 +2,7 @@ defmodule Expert.Integrations.SemanticMetadata.Handlers do
   @moduledoc false
 
   alias Expert.EngineApi
+  alias Expert.Integrations
   alias Expert.Integrations.SemanticMetadata.Completion
   alias Expert.Integrations.SemanticMetadata.Completion.Result
   alias Expert.Integrations.SemanticMetadata.CursorScope
@@ -80,16 +81,15 @@ defmodule Expert.Integrations.SemanticMetadata.Handlers do
       handlers ->
         project = env.project
         request = Map.merge(request(scope, cursor_path, env), fields)
-        call = &EngineApi.call_handler(project, &1, request)
-        call_all(handlers, facet, call, decoder)
+        call_all(handlers, facet, &call(scope.document, &1, project, request), decoder)
     end
   end
 
-  # Release namespacing rewrites `:expert` in Expert's code to `:xp_expert`, so we
-  # match the key of library documents by name.
+  # Release namespacing rewrites `:expert` here and in Expert's own documents to
+  # `:xp_expert`, so we match the key of library documents by name.
   defp handlers(data, facet) do
     for {key, %{facets: %{^facet => handlers}}} when is_atom(key) <- data,
-        Atom.to_string(key) == "expert",
+        key == :expert or Atom.to_string(key) == "expert",
         is_list(handlers),
         {module, function, 1} when is_atom(module) and is_atom(function) <- handlers,
         do: {module, function}
@@ -143,6 +143,13 @@ defmodule Expert.Integrations.SemanticMetadata.Handlers do
 
   defp cursor_context(%Env{} = env) do
     if Env.in_context?(env, :string), do: :string, else: :code
+  end
+
+  # The engine doesn't load Expert's modules, so we run Expert's own handlers here.
+  defp call(document, {module, function} = handler, project, request) do
+    if document in Integrations.documents(),
+      do: apply(module, function, [request]),
+      else: EngineApi.call_handler(project, handler, request)
   end
 
   defp call_all(handlers, facet, call, decoder) do
