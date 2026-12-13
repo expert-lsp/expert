@@ -3,6 +3,8 @@ defmodule Expert.CodeIntelligence.References do
 
   alias Expert.CodeIntelligence.Variable
   alias Expert.EngineApi
+  alias Expert.Integrations.SemanticMetadata
+  alias Expert.Integrations.SemanticMetadata.Positions
   alias Expert.Search.Indexer
   alias Expert.Search.Indexer.Analyzer
   alias Expert.Search.Indexer.Manifest
@@ -31,17 +33,36 @@ defmodule Expert.CodeIntelligence.References do
         |> Variable.references(position, name, include_definitions?)
         |> Enum.map(&Location.new(&1.range, analysis.document.uri))
 
-      :error ->
-        case indexed_references(project, analysis, position, include_definitions?) do
-          [_ | _] = references ->
-            references
-
-          [] when engine_ready? ->
-            engine_references(project, analysis, position, include_definitions?)
-
-          [] ->
-            []
+      :error when engine_ready? ->
+        with :ignore <- integration_references(project, analysis, position, include_definitions?),
+             entry = entry_at(project, analysis, position),
+             [] <-
+               entry
+               |> references_for_entry(project, include_definitions?)
+               |> add_provided(project, entry_entity(entry)) do
+          engine_references(project, analysis, position, include_definitions?)
         end
+
+      :error ->
+        project
+        |> entry_at(analysis, position)
+        |> references_for_entry(project, include_definitions?)
+    end
+  end
+
+  defp integration_references(project, analysis, position, include_definitions?) do
+    cursor = SemanticMetadata.cursor(project, analysis, position)
+
+    case SemanticMetadata.resolve(cursor) do
+      {:entity, entity, range} ->
+        find_references({:ok, entity, range}, project, analysis, position, include_definitions?)
+
+      {:delegate, source} ->
+        {delegated, position} = Positions.delegated(analysis, source, position)
+        engine_references(project, delegated, position, include_definitions?)
+
+      :ignore ->
+        :ignore
     end
   end
 
@@ -58,17 +79,32 @@ defmodule Expert.CodeIntelligence.References do
     end
   end
 
-  defp indexed_references(project, analysis, position, include_definitions?) do
-    case entry_at(project, analysis, position) do
-      %Entry{} = reference -> references_for_entry(reference, project, include_definitions?)
-      nil -> []
-    end
-  end
-
   defp engine_references(project, analysis, position, include_definitions?) do
     project
     |> EngineApi.resolve_entity(analysis, position)
     |> find_references(project, analysis, position, include_definitions?)
+  end
+
+  defp entry_entity(%Entry{type: {kind, _}, subject: subject}) when kind in [:function, :macro] do
+    case Forge.Code.parse_mfa(subject) do
+      {module, function, arity} -> {:call, module, function, arity}
+      nil -> nil
+    end
+  end
+
+  defp entry_entity(%Entry{type: type, subject: subject}) when type in [:module, :struct],
+    do: {type, subject}
+
+  defp entry_entity(_entry), do: nil
+
+  defp add_provided(references, _project, nil), do: references
+
+  defp add_provided(references, project, entity) do
+    Enum.uniq_by(references ++ SemanticMetadata.references(project, entity), fn
+      %Location{range: range} = location ->
+        {Location.uri(location), range.start.line, range.start.character, range.end.line,
+         range.end.character}
+    end)
   end
 
   def entry_at(
@@ -149,6 +185,8 @@ defmodule Expert.CodeIntelligence.References do
     query(subject, project, type: type, subtype: subtype(include_definitions?))
   end
 
+  defp references_for_entry(nil, %Project{}, _include_definitions?), do: []
+
   defp find_references(
          {:ok, resolved, _range},
          %Project{} = project,
@@ -156,9 +194,11 @@ defmodule Expert.CodeIntelligence.References do
          %Position{} = position,
          include_definitions?
        ) do
+    resolved = maybe_rewrite_resolution(resolved, analysis, position)
+
     resolved
-    |> maybe_rewrite_resolution(analysis, position)
     |> do_find_references(project, include_definitions?)
+    |> add_provided(project, resolved)
   end
 
   defp find_references(_result, _project, _analysis, _position, _include_definitions?), do: []

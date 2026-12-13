@@ -2,15 +2,14 @@ defmodule Expert.Provider.Handlers.Hover do
   @behaviour Expert.Provider.Handler
 
   alias Expert.CodeIntelligence.Hex
-  alias Expert.CodeIntelligence.References
   alias Expert.Document.Context
   alias Expert.EngineApi
   alias Expert.Integrations
   alias Expert.Integrations.SemanticMetadata
+  alias Expert.Integrations.SemanticMetadata.Entity
   alias Expert.Provider.Markdown
   alias Expert.Search.Store
   alias Forge.Ast
-  alias Forge.Ast.Analysis
   alias Forge.Ast.Env
   alias Forge.CodeIntelligence.Docs
   alias Forge.Document
@@ -33,7 +32,7 @@ defmodule Expert.Provider.Handlers.Hover do
            nil <- hex_hover(document, analysis, params.position, project) do
         cursor = SemanticMetadata.cursor(project, analysis, params.position)
         integration_hovers = integration_hovers(project, analysis, params.position)
-        generic_hover = generic_hover(project, document, analysis, params.position)
+        generic_hover = generic_hover(project, document, analysis, params.position, cursor)
         combine_hovers(SemanticMetadata.hover(cursor), integration_hovers, generic_hover)
       else
         %Structures.Hover{} = hover ->
@@ -53,8 +52,8 @@ defmodule Expert.Provider.Handlers.Hover do
     end
   end
 
-  defp generic_hover(project, document, analysis, position) do
-    with {:ok, entity, range} <- resolve_entity(project, analysis, position),
+  defp generic_hover(project, document, analysis, position, cursor) do
+    with {:ok, entity, range} <- Entity.resolve(project, analysis, position, cursor),
          {:ok, markdown} <- hover_content(entity, project) do
       {:ok, markdown, range}
     else
@@ -96,12 +95,6 @@ defmodule Expert.Provider.Handlers.Hover do
       %Structures.Hover{contents: Markdown.to_content(markdown)}
     else
       _ -> nil
-    end
-  end
-
-  defp resolve_entity(%Project{} = project, %Analysis{} = analysis, %Position{} = position) do
-    with :error <- References.indexed_call(project, analysis, position) do
-      EngineApi.resolve_entity(project, analysis, position)
     end
   end
 

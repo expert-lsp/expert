@@ -1,6 +1,7 @@
 defmodule Expert.Integrations.SemanticMetadata.Indexer do
   @behaviour Expert.Integrations
 
+  alias Expert.Integrations.SemanticMetadata.Handlers
   alias Expert.Search.Indexer.BeamFile
   alias Forge.Search.Indexer.Entry
 
@@ -18,7 +19,8 @@ defmodule Expert.Integrations.SemanticMetadata.Indexer do
 
   def entries(source_path, key, document) do
     lookups =
-      for lookup when lookup != nil <- document.contexts |> Enum.map(&lookup/1) |> Enum.uniq(),
+      for lookup when lookup != nil <-
+            Enum.uniq(handler_lookups(document) ++ Enum.map(document.contexts, &lookup/1)),
           do: Entry.integration(source_path, @provider, :context, lookup_key(lookup), key)
 
     [Entry.integration(source_path, @provider, :dsl, key, document) | lookups]
@@ -42,6 +44,13 @@ defmodule Expert.Integrations.SemanticMetadata.Indexer do
           do: document
     else
       _ -> []
+    end
+  end
+
+  defp handler_lookups(document) do
+    case Handlers.document_handlers(document, :references) do
+      [] -> []
+      _handlers -> [{:handlers, :references}]
     end
   end
 

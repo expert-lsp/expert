@@ -15,43 +15,65 @@ defmodule Engine.CodeIntelligence.Definition do
 
   require Logger
 
-  @spec definition(Document.t(), Position.t()) :: {:ok, [Location.t()]} | {:error, String.t()}
+  @spec definition(Document.t() | Analysis.t(), Position.t()) ::
+          {:ok, [Location.t()]} | {:error, String.t()}
   def definition(%Document{} = document, %Position{} = position) do
     with {:ok, _, analysis} <- Document.Store.fetch(document.uri, :analysis),
-         {:ok, entity, _range} <- Entity.resolve(analysis, position) do
-      fetch_definition(entity, analysis, position)
+         do: definition(analysis, position)
+  end
+
+  def definition(%Analysis{} = analysis, %Position{} = position) do
+    with {:ok, entity, _range} <- Entity.resolve(analysis, position),
+         do: fetch_definition(entity, analysis, position)
+  end
+
+  defp fetch_definition(resolved, %Analysis{} = analysis, %Position{} = position)
+       when elem(resolved, 0) in [:struct, :module, :call] do
+    maybe_fallback_to_elixir_sense(resolved, indexed_locations(resolved), analysis, position)
+  end
+
+  defp fetch_definition(_, %Analysis{} = analysis, %Position{} = position) do
+    elixir_sense_definition(analysis, position)
+  end
+
+  @spec entity_definition(Entity.resolved(), Document.t()) ::
+          {:ok, Location.t() | [Location.t()] | nil} | {:error, String.t()}
+  def entity_definition(resolved, %Document{} = document) do
+    case indexed_locations(resolved) do
+      [] ->
+        with {:ok, nil} <- resolved |> source_location() |> parse_location(document) do
+          elixir_sense_definitions_for_other_arities(resolved, document)
+        end
+
+      [location] ->
+        {:ok, location}
+
+      locations ->
+        {:ok, locations}
     end
   end
 
-  defp fetch_definition({type, entity} = resolved, %Analysis{} = analysis, %Position{} = position)
-       when type in [:struct, :module] do
+  defp indexed_locations({type, entity}) when type in [:struct, :module] do
     module = Formats.module(entity)
 
-    locations =
-      case ManagerApi.search_store_exact(Engine.get_project(), module,
-             type: type,
-             subtype: :definition
-           ) do
-        {:ok, entries} ->
-          for entry <- entries,
-              result = to_location(entry),
-              match?({:ok, _}, result) do
-            {:ok, location} = result
-            location
-          end
+    case ManagerApi.search_store_exact(Engine.get_project(), module,
+           type: type,
+           subtype: :definition
+         ) do
+      {:ok, entries} ->
+        for entry <- entries,
+            result = to_location(entry),
+            match?({:ok, _}, result) do
+          {:ok, location} = result
+          location
+        end
 
-        _ ->
-          []
-      end
-
-    maybe_fallback_to_elixir_sense(resolved, locations, analysis, position)
+      _ ->
+        []
+    end
   end
 
-  defp fetch_definition(
-         {:call, module, function, arity} = resolved,
-         %Analysis{} = analysis,
-         %Position{} = position
-       ) do
+  defp indexed_locations({:call, module, function, arity}) do
     mfa = Formats.mfa(module, function, arity)
 
     definitions =
@@ -67,37 +89,41 @@ defmodule Engine.CodeIntelligence.Definition do
         location
       end
 
-    locations =
-      case locations do
-        [] ->
-          prefix = "#{Formats.module(module)}.#{function}/"
+    case locations do
+      [] ->
+        prefix = "#{Formats.module(module)}.#{function}/"
 
-          definitions =
-            prefix
-            |> query_search_index_by_prefix(subtype: :definition)
-            |> expand_definitions()
-            |> Enum.sort_by(&arity_from_subject/1)
+        definitions =
+          prefix
+          |> query_search_index_by_prefix(subtype: :definition)
+          |> expand_definitions()
+          |> Enum.sort_by(&arity_from_subject/1)
 
-          for entry <- definitions,
-              result = to_location(entry),
-              match?({:ok, _}, result) do
-            {:ok, location} = result
-            location
-          end
-          # A function with default arguments is indexed under several arities
-          # that all point at the same definition, so dedupe by source range.
-          |> Enum.uniq_by(&{&1.document.uri, &1.range})
+        for entry <- definitions,
+            result = to_location(entry),
+            match?({:ok, _}, result) do
+          {:ok, location} = result
+          location
+        end
+        # A function with default arguments is indexed under several arities
+        # that all point at the same definition, so dedupe by source range.
+        |> Enum.uniq_by(&{&1.document.uri, &1.range})
 
-        locations ->
-          locations
-      end
-
-    maybe_fallback_to_elixir_sense(resolved, locations, analysis, position)
+      locations ->
+        locations
+    end
   end
 
-  defp fetch_definition(_, %Analysis{} = analysis, %Position{} = position) do
-    elixir_sense_definition(analysis, position)
-  end
+  defp indexed_locations(_resolved), do: []
+
+  defp source_location({type, module}) when type in [:struct, :module],
+    do: ElixirSenseLocation.find_mod_fun_source(module, nil, :any)
+
+  defp source_location({:call, module, function, arity}),
+    do: ElixirSenseLocation.find_mod_fun_source(module, function, arity)
+
+  defp source_location({:type, module, type, arity}),
+    do: ElixirSenseLocation.find_type_source(module, type, arity)
 
   defp maybe_fallback_to_elixir_sense(resolved, locations, analysis, position) do
     case locations do
