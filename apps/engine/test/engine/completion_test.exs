@@ -7,10 +7,12 @@ defmodule Engine.CompletionTest do
   import Forge.Test.Fixtures
   import Forge.Test.Quiet
 
+  alias Engine.CodeMod.Format.Cache
   alias Engine.Completion
   alias Forge.Ast
   alias Forge.Ast.Env
   alias Forge.Document
+  alias Forge.Project
 
   describe "struct_fields/2" do
     test "returns the field completion for current module" do
@@ -235,6 +237,41 @@ defmodule Engine.CompletionTest do
         |> private(Completion.strip_struct_operator())
 
       assert doc == "def my_function(Lo)"
+    end
+  end
+
+  describe "callables/3" do
+    setup do
+      patch(Cache, :fetch_formatter, fn _project, _path ->
+        {:ok, nil, [locals_without_parens: [field: 2]]}
+      end)
+
+      project = project()
+      path = Path.join([Project.root_path(project), "lib", "macros.ex"])
+
+      {:ok, project: project, path: path}
+    end
+
+    test "names the arguments of a signature", %{project: project, path: path} do
+      callable = {:value, 2, ~S"value(name, opts \\ [])"}
+
+      assert Completion.callables(project, path, [callable]) ==
+               [{["name", ~S"opts \\ []"], true}]
+    end
+
+    test "names no arguments without a signature", %{project: project, path: path} do
+      callable = {:value, 2, nil}
+
+      assert Completion.callables(project, path, [callable]) == [{nil, true}]
+    end
+
+    test "takes no parentheses for a local that the formatter writes without them", %{
+      project: project,
+      path: path
+    } do
+      callable = {:field, 2, "field(name, type)"}
+
+      assert Completion.callables(project, path, [callable]) == [{["name", "type"], false}]
     end
   end
 

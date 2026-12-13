@@ -33,6 +33,10 @@ defmodule Expert.EngineApi do
     call(project, Ast, :analyze, [document, opts])
   end
 
+  def cursor_env(%Project{} = project, %Document{} = document, %Position{} = position) do
+    call(project, Analysis, :cursor_env, [document, position])
+  end
+
   def expand_alias(
         %Project{} = project,
         segments_or_module,
@@ -89,6 +93,10 @@ defmodule Expert.EngineApi do
   def complete(%Project{} = project, %Env{} = env) do
     Logger.info("Completion for #{inspect(env.position)}")
     call(project, Engine, :complete, [%Env{env | analysis: nil}])
+  end
+
+  def callables(%Project{} = project, path, callables) do
+    call(project, Engine, :callables, [project, path, callables])
   end
 
   def complete_struct_fields(%Project{} = project, %Analysis{} = analysis, %Position{} = position) do
