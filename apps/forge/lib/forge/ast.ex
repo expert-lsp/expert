@@ -164,8 +164,8 @@ defmodule Forge.Ast do
   for features like document outline on syntactically invalid code.
   """
   @spec from(Document.t() | Analysis.t() | String.t()) ::
-          {:ok, Macro.t(), comment_metadata()}
-          | {:error, Macro.t(), parse_error(), comment_metadata()}
+          {:ok, Macro.t(), [comment_metadata()]}
+          | {:error, Macro.t(), parse_error(), [comment_metadata()]}
           | {:error, parse_error()}
   def from(%Document{} = document) do
     document

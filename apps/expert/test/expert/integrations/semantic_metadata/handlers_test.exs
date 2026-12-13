@@ -558,6 +558,15 @@ defmodule Expert.Integrations.SemanticMetadata.HandlersTest do
       assert Enum.sort(documents) == Enum.sort([query, sigil])
     end
 
+    test "reads Expert's own documents for the language of the document", %{project: project} do
+      env = env(project, "<%= fo| %>", document: file_uri(project, "lib/page.eex"))
+
+      assert {:ok, documents, _cursor_path} =
+               SemanticMetadata.documents_at(project, env.analysis, env.position)
+
+      assert documents == [Expert.Integrations.EEx.document()]
+    end
+
     test "has no scope in a comment", %{project: project} do
       put_documents(project, [query_document([])])
 
@@ -780,6 +789,34 @@ defmodule Expert.Integrations.SemanticMetadata.HandlersTest do
 
       assert_received {:request, %{imports: imports}}
       assert {Enum, "map", 2} in imports
+    end
+
+    test "completes EEx templates with Expert's handler", %{project: project} do
+      put_documents(project, [query_document([])])
+
+      source = "<% import My.Query, only: [from: 2] %>\n<%= from user in User, where: coal| %>"
+      uri = file_uri(project, "lib/query.eex")
+
+      assert %CompletionList{
+               items: [
+                 %CompletionItem{
+                   label: "coalesce(arg1, arg2)",
+                   documentation: %{value: "Returns the first non-null value."},
+                   text_edit: %Document.Changes{document: %Document{uri: ^uri}}
+                 }
+               ],
+               is_incomplete: true
+             } = CompletionCase.complete(project, source, path: "lib/query.eex", as_list: false)
+    end
+
+    test "completes the EEx tag after a comment tag on its line", %{project: project} do
+      put_documents(project, [query_document([])])
+
+      source =
+        "<% import My.Query, only: [from: 2] %>\n<% # users %><%= from user in User, where: coal| %>"
+
+      assert [%CompletionItem{label: "coalesce(arg1, arg2)"}] =
+               CompletionCase.complete(project, source, path: "lib/query.eex")
     end
 
     test "follows a handler delegation only once", %{project: project} do
