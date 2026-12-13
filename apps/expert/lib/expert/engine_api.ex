@@ -1,4 +1,5 @@
 defmodule Expert.EngineApi do
+  alias Engine.ExtensionHandlers
   alias Expert.EngineNode
   alias Forge.Ast
   alias Forge.Ast.Analysis
@@ -15,6 +16,13 @@ defmodule Expert.EngineApi do
     project
     |> Project.node_name()
     |> :erpc.call(m, f, a)
+  end
+
+  @doc "Calls a handler in a task linked to the caller, so it stops when the caller stops."
+  def call_handler(%Project{} = project, handler, request) do
+    {ExtensionHandlers.Supervisor, Project.node_name(project)}
+    |> Task.Supervisor.async(ExtensionHandlers, :run, [handler, request])
+    |> Task.await(:infinity)
   end
 
   def schedule_compile(%Project{} = project, force?) do
@@ -110,8 +118,13 @@ defmodule Expert.EngineApi do
     call(project, Engine, :declaration, [document, position])
   end
 
-  def definition(%Project{} = project, %Document{} = document, %Position{} = position) do
+  def definition(%Project{} = project, %source{} = document, %Position{} = position)
+      when source in [Document, Analysis] do
     call(project, Engine, :definition, [document, position])
+  end
+
+  def entity_definition(%Project{} = project, %Document{} = document, entity) do
+    call(project, Engine, :entity_definition, [entity, document])
   end
 
   def implementation(%Project{} = project, %Document{} = document, %Position{} = position) do

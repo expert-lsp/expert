@@ -76,6 +76,8 @@ defmodule Engine do
 
   defdelegate rename(analysis, position, new_name), to: Engine.CodeMod.Rename
 
+  defdelegate entity_definition(entity, document), to: CodeIntelligence.Definition
+
   def list_apps do
     for {app, _, _} <- :application.loaded_applications(),
         not Forge.Namespace.Module.prefixed?(app),

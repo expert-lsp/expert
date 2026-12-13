@@ -75,6 +75,57 @@ defmodule Expert.Provider.Handlers.SignatureHelpTest do
     assert markdown =~ "@spec map"
   end
 
+  test "puts integration signatures in place of Elixir signatures with the same label" do
+    project = project()
+    document = Document.new(file_uri(project, "lib/signature_help.ex"), "Enum.map([1], nil)", 3)
+    context = Context.new(document.uri, document, project)
+
+    lsp_request =
+      %TextDocumentSignatureHelp{
+        id: 1,
+        params: %Structures.SignatureHelpParams{
+          text_document: %Structures.TextDocumentIdentifier{uri: document.uri},
+          position: %Structures.Position{line: 0, character: 14}
+        }
+      }
+
+    assert {:ok, request} = Convert.to_native(lsp_request, document)
+    assert :ok = Document.Store.open(document.uri, "Enum.map([1], nil)", 3)
+
+    patch(EngineApi, :signature_help, fn _project, _document, _position ->
+      %{
+        active_param: 0,
+        signatures: [
+          %{name: "map", params: ["enumerable", "fun"], documentation: "Built-in."},
+          %{name: "other", params: ["value"]}
+        ]
+      }
+    end)
+
+    patch(Expert.Integrations.SemanticMetadata, :signature_help, [
+      %{
+        label: "map(enumerable, fun)",
+        parameters: ["enumerable", "fun"],
+        doc: "Integration.",
+        active_parameter: 1
+      }
+    ])
+
+    assert {:ok,
+            %Structures.SignatureHelp{
+              active_signature: 0,
+              active_parameter: 1,
+              signatures: [
+                %Structures.SignatureInformation{
+                  label: "map(enumerable, fun)",
+                  active_parameter: 1,
+                  documentation: %Structures.MarkupContent{value: "Integration."}
+                },
+                %Structures.SignatureInformation{label: "other(value)", active_parameter: nil}
+              ]
+            }} = SignatureHelp.handle(request, context)
+  end
+
   test "returns nil when there is no call at the cursor" do
     project = project()
     document = Document.new("file:///signature_help.ex", "value = 1", 1)

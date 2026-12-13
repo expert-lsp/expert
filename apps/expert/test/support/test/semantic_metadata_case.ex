@@ -7,6 +7,7 @@ defmodule Expert.Test.SemanticMetadataCase do
   alias Expert.Integrations.SemanticMetadata.Indexer
   alias Expert.Search.Indexer.BeamFile
   alias Expert.Search.Indexer.ModuleRegistry
+  alias Expert.Search.Indexer.Source
   alias Expert.Search.Store
   alias Expert.Search.Store.Backends.Sqlite
   alias Forge.Ast
@@ -27,6 +28,7 @@ defmodule Expert.Test.SemanticMetadataCase do
         {:ok, _} = Application.ensure_all_started(:briefly)
         {:ok, root} = Briefly.create(directory: true)
         project = root |> Forge.Document.Path.to_uri() |> Forge.Project.new()
+        start_supervised!({Task.Supervisor, name: :expert_task_queue})
         start_supervised!({Expert.Project.Store, []})
 
         start_supervised!(
@@ -64,7 +66,7 @@ defmodule Expert.Test.SemanticMetadataCase do
     Store.insert(project, entries)
   end
 
-  def query_document do
+  def query_document(data \\ []) do
     %{
       contexts: [%{mfa: {My.Query, :from, 2}, argument: 1, scope: :query_options}],
       scopes: %{
@@ -81,10 +83,16 @@ defmodule Expert.Test.SemanticMetadataCase do
               mfa: {My.Query.API, :coalesce, 2},
               doc: "Returns the first non-null value."
             }
-          ]
+          ],
+          data: data
         }
       }
     }
+  end
+
+  def index_source(project, path, source) do
+    {:ok, entries} = Source.index(path, source)
+    Store.insert(project, entries)
   end
 
   def register_beam!(project, dir, source) do
@@ -114,15 +122,23 @@ defmodule Expert.Test.SemanticMetadataCase do
   def complete(project, source, opts \\ []),
     do: project |> env(source, opts) |> SemanticMetadata.complete()
 
-  def hover(project, source, opts \\ []) do
-    env = env(project, source, opts)
-    project |> SemanticMetadata.cursor(env.analysis, env.position) |> SemanticMetadata.hover()
-  end
+  def hover(project, source, opts \\ []), do: request(:hover, project, source, opts)
+  def definition(project, source, opts \\ []), do: request(:definition, project, source, opts)
+  def resolve(project, source, opts \\ []), do: request(:resolve, project, source, opts)
 
-  defp env(project, source, opts) do
+  def signature_help(project, source, opts \\ []),
+    do: request(:signature_help, project, source, opts)
+
+  def env(project, source, opts \\ []) do
     {position, document} = CursorSupport.pop_cursor(source, Keyword.put_new(opts, :as, :document))
     {:ok, env} = Env.new(project, Ast.analyze(document), position)
     env
+  end
+
+  defp request(function, project, source, opts) do
+    env = env(project, source, opts)
+    cursor = SemanticMetadata.cursor(project, env.analysis, env.position)
+    apply(SemanticMetadata, function, [cursor])
   end
 
   defp unload(module) do

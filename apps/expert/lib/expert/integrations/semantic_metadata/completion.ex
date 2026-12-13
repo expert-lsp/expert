@@ -5,6 +5,7 @@ defmodule Expert.Integrations.SemanticMetadata.Completion do
   alias Expert.Integrations.SemanticMetadata
   alias Expert.Integrations.SemanticMetadata.Completion.Result
   alias Expert.Integrations.SemanticMetadata.CursorScope
+  alias Expert.Integrations.SemanticMetadata.Handlers
   alias Expert.Search.Indexer.ModuleRegistry
   alias Forge.Ast.Env
   alias Forge.CodeIntelligence.Docs
@@ -23,16 +24,16 @@ defmodule Expert.Integrations.SemanticMetadata.Completion do
          {:ok, [_ | _] = documents, cursor_path} <-
            SemanticMetadata.documents_at(env.project, env.analysis, env.position),
          {:ok, scope} <- CursorScope.at(env, cursor_path, documents) do
-      complete_scope(scope, env)
+      complete_scope(scope, cursor_path, env)
     else
       _ -> %Result{}
     end
   end
 
-  defp complete_scope(scope, env) do
-    case static_candidates(scope, env) do
-      [] -> %Result{}
-      static -> %Result{mode: :augment, candidates: static, incomplete?: true}
+  defp complete_scope(scope, cursor_path, env) do
+    case Handlers.complete(scope, cursor_path, env) do
+      %Result{mode: :delegate} = delegation -> delegation
+      provided -> merge(static_candidates(scope, env), provided)
     end
   end
 
@@ -58,6 +59,11 @@ defmodule Expert.Integrations.SemanticMetadata.Completion do
     do: Atom.to_string(name) in existing
 
   defp existing_keyword?(_entry, _existing), do: false
+
+  defp merge([], %Result{} = provided), do: provided
+
+  defp merge(static, %Result{} = provided),
+    do: %Result{provided | candidates: static ++ provided.candidates, incomplete?: true}
 
   defp items(entries, %Env{} = env) do
     docs = module_docs(entries, env.project)

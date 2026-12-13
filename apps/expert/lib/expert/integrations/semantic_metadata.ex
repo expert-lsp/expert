@@ -3,8 +3,11 @@ defmodule Expert.Integrations.SemanticMetadata do
 
   alias Expert.Integrations.SemanticMetadata.Completion
   alias Expert.Integrations.SemanticMetadata.CursorScope
+  alias Expert.Integrations.SemanticMetadata.Entity
+  alias Expert.Integrations.SemanticMetadata.Handlers
   alias Expert.Integrations.SemanticMetadata.Indexer
   alias Expert.Search.Store
+  alias Expert.Search.Subject
   alias Forge.Ast
   alias Forge.Ast.Analysis
   alias Forge.Ast.Env
@@ -57,13 +60,44 @@ defmodule Expert.Integrations.SemanticMetadata do
          {:ok, scope} <- CursorScope.at(env, cursor_path, documents) do
       {identifier, range} = identifier_at(env)
 
-      {:ok, %{scope: scope, env: env, identifier: identifier, range: range}}
+      {:ok,
+       %{scope: scope, cursor_path: cursor_path, env: env, identifier: identifier, range: range}}
     else
       _ -> :error
     end
   end
 
-  def hover({:ok, %{scope: scope, identifier: identifier, env: env, range: range}}) do
+  def hover({:ok, cursor}), do: Handlers.hover(cursor) ++ entry_hovers(cursor)
+  def hover(:error), do: []
+
+  def definition({:ok, cursor}), do: Handlers.definition(cursor)
+  def definition(:error), do: []
+
+  def resolve({:ok, cursor}), do: Handlers.resolve(cursor)
+  def resolve(:error), do: :ignore
+
+  def signature_help({:ok, cursor}), do: Handlers.signature_help(cursor)
+  def signature_help(:error), do: []
+
+  def references(%Project{} = project, entity) do
+    subject = Indexer.lookup_subject({:handlers, :references})
+
+    with {:ok, [_ | _] = lookups} <- read(Store.exact(project, subject, @integration_entries)),
+         {:ok, documents} <- looked_up_documents(project, lookups),
+         %{} = entity <- Entity.to_spec(project, entity) do
+      calls = context_calls(project, documents)
+
+      for document <- documents,
+          [_ | _] = files <- [calls_of(calls, document)],
+          handlers = Handlers.document_handlers(document, :references),
+          location <- Handlers.references(handlers, project, entity, files),
+          do: location
+    else
+      _ -> []
+    end
+  end
+
+  defp entry_hovers(%{scope: scope, identifier: identifier, env: env, range: range}) do
     with %{} = entry <- Enum.find(scope.entries, &(Completion.entry_name(&1) == identifier)),
          documentation when documentation != "" <- Completion.documentation(entry, env.project) do
       [{documentation, range}]
@@ -72,7 +106,29 @@ defmodule Expert.Integrations.SemanticMetadata do
     end
   end
 
-  def hover(:error), do: []
+  defp context_calls(project, documents) do
+    subjects =
+      for document <- documents,
+          %{mfa: {module, function, arity}} <- document.contexts,
+          into: %{},
+          do: {Subject.mfa(module, function, arity), {module, function, arity}}
+
+    case Store.exact_many(project, Map.keys(subjects), subtype: :reference) do
+      {:ok, entries} -> Enum.group_by(entries, &Map.fetch!(subjects, &1.subject))
+      _error -> %{}
+    end
+  end
+
+  defp calls_of(calls, document) do
+    for %{mfa: target} <- document.contexts,
+        %Entry{path: path, range: range} <- Map.get(calls, target, []),
+        uniq: true do
+      {path, %{position: Map.take(range.start, [:line, :character]), target: target}}
+    end
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    |> Enum.sort()
+    |> Enum.map(fn {path, calls} -> %{path: path, calls: Enum.sort(calls)} end)
+  end
 
   # The cursor path has no node for a sigil around plain text, so we read every sigil.
   defp at_cursor?(%Entry{subject: subject}, cursor_path, language_id) do
