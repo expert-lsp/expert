@@ -77,6 +77,75 @@ defmodule Forge.Ast.Analysis do
   end
 
   @doc """
+  Returns the compiler environment at `position`, or `nil`.
+  """
+  @spec cursor_env(Document.t(), Position.t()) ::
+          %{imports: [{module(), String.t(), arity()}], aliases: %{[atom()] => module()}} | nil
+  def cursor_env(%Document{} = document, %Position{} = position) do
+    with {:ok, quoted} <- document |> Document.fragment(position) |> Forge.Ast.fragment(),
+         %{} = env <- quoted |> unwrap_literals() |> expand_cursor_env(document.path) do
+      %{
+        imports:
+          for(
+            {module, name, arity} <- imported_mfas(env),
+            do: {module, Atom.to_string(name), arity}
+          ),
+        aliases:
+          Map.new(env.aliases, fn {as, module} ->
+            {:elixir, segments} = Forge.Ast.Module.safe_split(as, as: :atoms)
+            {segments, module}
+          end)
+      }
+    else
+      _ -> nil
+    end
+  end
+
+  # Macros that drop or reject an argument leave no environment for a cursor in
+  # it, so we move the cursor to the call and expand again.
+  defp expand_cursor_env(quoted, path) do
+    with {:ok, cursor_envs} when cursor_envs == %{} <- expand_cursor_envs(quoted, path),
+         {:ok, quoted} <- cursor_at_call(quoted) do
+      expand_cursor_env(quoted, path)
+    else
+      {:ok, cursor_envs} -> cursor_envs |> Map.values() |> hd()
+      _ -> nil
+    end
+  end
+
+  defp cursor_at_call(quoted) do
+    with [cursor | ancestors] <- Macro.path(quoted, &match?({:__cursor__, _, _}, &1)),
+         {_form, _meta, _arguments} = call <- Enum.find(ancestors, &call?/1) do
+      {:ok,
+       Macro.prewalk(quoted, fn
+         ^call -> cursor
+         node -> node
+       end)}
+    else
+      _ -> :error
+    end
+  end
+
+  defp call?({form, _meta, arguments}), do: form != :__block__ and is_list(arguments)
+  defp call?(_node), do: false
+
+  # The parser wraps literals in `__block__` nodes to keep their metadata.
+  # Macros expect plain literals, such as `:name` in `field :name, :string`.
+  defp unwrap_literals(ast) do
+    Macro.prewalk(ast, fn
+      {:__block__, _meta, [literal]}
+      when is_atom(literal) or is_number(literal) or is_binary(literal) or is_list(literal) ->
+        literal
+
+      {:__block__, _meta, [{_left, _right} = pair]} ->
+        pair
+
+      node ->
+        node
+    end)
+  end
+
+  @doc """
   Returns the scopes for the given position, sorted by nearest proximity.
   """
   def scopes_at(%__MODULE__{scopes: scopes}, %Position{} = position) do

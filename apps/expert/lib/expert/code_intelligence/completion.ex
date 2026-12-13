@@ -5,6 +5,8 @@ defmodule Expert.CodeIntelligence.Completion do
   alias Expert.Configuration
   alias Expert.EngineApi
   alias Expert.Integrations
+  alias Expert.Integrations.SemanticMetadata
+  alias Expert.Integrations.SemanticMetadata.Completion.Result
   alias Expert.Project.Intelligence
   alias Forge.Ast.Analysis
   alias Forge.Ast.Env
@@ -36,6 +38,8 @@ defmodule Expert.CodeIntelligence.Completion do
       ) do
     case Env.new(project, analysis, position) do
       {:ok, env} ->
+        semantic_result = SemanticMetadata.complete(env)
+
         hex_context =
           if Hex.project_file?(project, analysis.document) do
             case Hex.Context.detect(analysis, position) do
@@ -45,7 +49,10 @@ defmodule Expert.CodeIntelligence.Completion do
           end
 
         hex_items = hex_items_for_context(hex_context, project, env)
-        {regular_items, contextual_incomplete?} = completions(project, env, context)
+
+        {regular_items, contextual_incomplete?} =
+          semantic_completions(project, env, context, semantic_result)
+
         all = hex_items ++ regular_items
         log_candidates(all)
 
@@ -80,6 +87,16 @@ defmodule Expert.CodeIntelligence.Completion do
       end)
 
     Logger.info([log_iolist, "]"])
+  end
+
+  defp semantic_completions(project, env, context, %Result{} = result) do
+    items = translate_semantic_candidates(result.candidates, env)
+    labels = MapSet.new(items, & &1.label)
+    {other_items, incomplete?} = completions(project, env, context)
+
+    {Enum.map(items, &Builder.set_sort_scope(&1, "000")) ++
+       Enum.reject(other_items, &MapSet.member?(labels, &1.label)),
+     incomplete? or result.incomplete?}
   end
 
   defp completions(%Project{} = project, %Env{} = env, %CompletionContext{} = context) do
@@ -119,6 +136,42 @@ defmodule Expert.CodeIntelligence.Completion do
   end
 
   defp wrap_list_item(item), do: item
+
+  defp translate_semantic_candidates(candidates, env) do
+    hint_start =
+      case Code.Fragment.cursor_context(env.prefix) do
+        # nothing typed: from(User, |
+        :expr -> env.position.character
+        # nothing typed after the name of a call: from(|
+        {:local_call, _name} -> env.position.character
+        # an alias with its qualifier: Ecto.En|
+        {:alias, alias} -> env.position.character - length(alias)
+        _context -> nil
+      end
+
+    candidates
+    |> Enum.flat_map(fn candidate ->
+      case Translatable.translate(candidate, Builder, env) do
+        :skip -> []
+        items -> items |> List.wrap() |> Enum.map(&replace_hint(&1, candidate, hint_start))
+      end
+    end)
+    |> Enum.uniq_by(&{&1.label, &1.kind})
+  end
+
+  defp replace_hint(item, _candidate, nil), do: item
+
+  defp replace_hint(
+         %CompletionItem{text_edit: %Changes{edits: %Edit{range: range} = edit} = changes} = item,
+         _candidate,
+         hint_start
+       ) do
+    start = Position.new(changes.document, range.start.line, hint_start)
+    edit = %Edit{edit | range: %{range | start: start}}
+    %CompletionItem{item | text_edit: Changes.new(changes.document, edit)}
+  end
+
+  defp replace_hint(item, _candidate, _hint_start), do: item
 
   defp augment(items, ordinary_items, incomplete?) do
     items = Enum.map(items, &Builder.set_sort_scope(&1, "000"))

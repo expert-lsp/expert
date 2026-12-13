@@ -9,8 +9,10 @@ defmodule Expert.Provider.Handlers.HoverTest do
   alias Expert.Document.Context
   alias Expert.EngineApi
   alias Expert.Integrations
+  alias Expert.Integrations.SemanticMetadata
   alias Expert.Protocol.Convert
   alias Expert.Provider.Handlers
+  alias Expert.Provider.Markdown
   alias Expert.Search
   alias Expert.Search.Store
   alias Forge.Document
@@ -74,6 +76,29 @@ defmodule Expert.Provider.Handlers.HoverTest do
     assert contents.value =~ "---"
     assert range.start.character == 1
     assert range.end.character == 7
+  end
+
+  test "lists semantic hovers before the generic hover", %{project: project} do
+    patch(SemanticMetadata, :hover, fn _cursor ->
+      [{"Semantic documentation", hover_range(Document.Lines.new("option"), 1, 2, 1, 6)}]
+    end)
+
+    patch(EngineApi, :resolve_entity, {:error, :not_found})
+
+    patch(EngineApi, :hover, fn _project, document, _position ->
+      {:ok, "Generic documentation", hover_range(document, 1, 1, 1, 7)}
+    end)
+
+    assert {:ok, %Structures.Hover{contents: contents, range: range}} = hover(project, "|option")
+
+    assert contents.value ==
+             Markdown.join_sections(
+               ["Semantic documentation", "Generic documentation"],
+               Markdown.separator()
+             )
+
+    assert range.start.character == 2
+    assert range.end.character == 6
   end
 
   test "deduplicates identical integration and generic hover documentation", %{project: project} do
