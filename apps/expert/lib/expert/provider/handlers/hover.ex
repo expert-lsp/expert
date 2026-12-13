@@ -6,6 +6,7 @@ defmodule Expert.Provider.Handlers.Hover do
   alias Expert.Document.Context
   alias Expert.EngineApi
   alias Expert.Integrations
+  alias Expert.Integrations.SemanticMetadata
   alias Expert.Provider.Markdown
   alias Expert.Search.Store
   alias Forge.Ast
@@ -30,15 +31,16 @@ defmodule Expert.Provider.Handlers.Hover do
       with {:ok, _document, %Ast.Analysis{} = analysis} <-
              Document.Store.fetch(document.uri, :analysis),
            nil <- hex_hover(document, analysis, params.position, project) do
+        cursor = SemanticMetadata.cursor(project, analysis, params.position)
         integration_hovers = integration_hovers(project, analysis, params.position)
         generic_hover = generic_hover(project, document, analysis, params.position)
-        combine_hovers(integration_hovers, generic_hover)
+        combine_hovers(SemanticMetadata.hover(cursor), integration_hovers, generic_hover)
       else
         %Structures.Hover{} = hover ->
           hover
 
         _ ->
-          combine_hovers([], elixir_sense_hover(project, document, params.position))
+          combine_hovers([], [], elixir_sense_hover(project, document, params.position))
       end
 
     {:ok, maybe_hover}
@@ -62,11 +64,12 @@ defmodule Expert.Provider.Handlers.Hover do
     end
   end
 
-  defp combine_hovers(integration_hovers, generic_hover) do
+  defp combine_hovers(semantic_hovers, integration_hovers, generic_hover) do
     hovers =
-      integration_hovers
-      |> prepend_hover(generic_hover)
-      |> Enum.uniq_by(&elem(&1, 0))
+      Enum.uniq_by(
+        semantic_hovers ++ prepend_hover(integration_hovers, generic_hover),
+        &elem(&1, 0)
+      )
 
     case hovers do
       [] ->

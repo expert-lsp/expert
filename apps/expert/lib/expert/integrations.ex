@@ -19,6 +19,7 @@ defmodule Expert.Integrations do
   @optional_callbacks index: 5, complete: 1, hover: 1
 
   @integrations [
+    {Expert.Integrations.SemanticMetadata.Indexer, [:index]},
     {Expert.Integrations.Spark.Indexer, [:index]},
     {Expert.Integrations.Spark.Completion, [:complete]},
     {Expert.Integrations.Spark.Hover, [:hover]}
