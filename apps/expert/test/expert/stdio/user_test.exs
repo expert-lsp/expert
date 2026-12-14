@@ -119,7 +119,7 @@ defmodule Expert.Stdio.UserTest do
   end
 
   # Commands such as `expert engine clean` prompt on stdin, and a shell would take it from them.
-  test "without --stdio, stdin is read by the app, not a shell" do
+  test "without --stdio, stdin is read by the app" do
     stdout = run(~s|IO.write(inspect(IO.gets("")))|, stdio: false, stdin: "y\n")
 
     assert stdout =~ ~s("y\\n")
