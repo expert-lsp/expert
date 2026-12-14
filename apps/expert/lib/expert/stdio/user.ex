@@ -47,19 +47,12 @@ defmodule Expert.Stdio.User do
   """
   @spec start() :: pid()
   def start do
-    args = :init.get_plain_arguments()
-
-    cond do
-      ~c"--stdio" in args ->
-        {:ok, pid} = GenServer.start_link(__MODULE__, [], name: :user)
-        pid
-
-      # Engine subcommands prompt on stdin, which a shell would take over.
-      ~c"engine" in args ->
-        :user_drv.start(user_drv_options())
-
-      true ->
-        :user_drv.start()
+    if ~c"--stdio" in :init.get_plain_arguments() do
+      {:ok, pid} = GenServer.start_link(__MODULE__, [], name: :user)
+      pid
+    else
+      # The launchers pass `-noshell`, which `-user` overrides, so start no shell as OTP would.
+      :user_drv.start(user_drv_options())
     end
   end
 
