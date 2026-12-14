@@ -68,6 +68,7 @@ defmodule Forge.Completion.Candidate do
       :type,
       :visibility,
       :spec,
+      :summary,
       :metadata,
       parens?: true
     ]
