@@ -51,7 +51,8 @@ defmodule Expert.Stdio.User do
       {:ok, pid} = GenServer.start_link(__MODULE__, [], name: :user)
       pid
     else
-      :user_drv.start()
+      # The launchers pass `-noshell`, which `-user` overrides, so start no shell as OTP would.
+      :user_drv.start(user_drv_options())
     end
   end
 
