@@ -451,6 +451,52 @@ defmodule Expert.Integrations.SemanticMetadata.CompletionTest do
     end
   end
 
+  test "completes the entries of several documents", %{project: project} do
+    put_documents(project, [
+      query_document(),
+      %{
+        contexts: [%{mfa: {My.Query, :from, 2}, argument: 1, scope: :options}],
+        scopes: %{
+          options: %{
+            entries: [
+              %{kind: :keyword, name: :limit, doc: "Sets the maximum result count."},
+              %{kind: :keyword, name: :where, value_scope: :macros},
+              %{kind: :keyword, name: :preset, value_scope: :presets}
+            ]
+          },
+          macros: %{entries: [%{kind: :literal, value: :published}]},
+          presets: %{entries: [%{kind: :literal, value: :recent}]}
+        }
+      }
+    ])
+
+    assert labels(complete(project, "My.Query.from(User, |)")) == ["limit", "preset", "where"]
+    assert labels(complete(project, "My.Query.from(User, limit: 1, |)")) == ["preset", "where"]
+
+    assert labels(complete(project, "My.Query.from(User, where: |)")) ==
+             [":published", "coalesce/2"]
+
+    assert labels(complete(project, "My.Query.from(User, preset: |)")) == [":recent"]
+
+    assert %Result{candidates: [%{documentation: "Sets the maximum result count."}]} =
+             complete(project, "My.Query.from(User, lim|)")
+  end
+
+  test "completes the block of a call that also describes its last argument", %{
+    project: project
+  } do
+    put_documents(project, [
+      dsl_document(%{root: %{entries: [%{kind: :literal, value: :in_block}]}}),
+      %{
+        contexts: [%{mfa: {My.DSL, :configure, 1}, argument: 0, scope: :options}],
+        scopes: %{options: %{entries: [%{kind: :keyword, name: :name}]}}
+      }
+    ])
+
+    assert labels(complete(project, "My.DSL.configure do\n  |\nend")) == [":in_block"]
+    assert labels(complete(project, "My.DSL.configure(|)")) == ["name"]
+  end
+
   test "selects the scope of the innermost context", %{project: project} do
     put_documents(project, [
       query_document(),
