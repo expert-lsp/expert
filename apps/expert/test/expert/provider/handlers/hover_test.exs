@@ -1002,8 +1002,8 @@ defmodule Expert.Provider.Handlers.HoverTest do
     end
   end
 
-  describe "hover inside strings" do
-    test "returns nil inside a plain string (not interpolation)", %{project: project} do
+  describe "string hover" do
+    test "returns nil inside a plain value", %{project: project} do
       hovered = ~q[
         defmodule StringHover do
           def foo do
@@ -1015,8 +1015,8 @@ defmodule Expert.Provider.Handlers.HoverTest do
       assert {:ok, nil} = hover(project, hovered)
     end
 
-    test "returns a result inside string interpolation", %{project: project} do
-      hovered = ~S[
+    test "returns a result inside interpolation", %{project: project} do
+      hovered = ~Q[
         defmodule StringHover do
           def foo do
             "hello #{Str|ing}"
@@ -1024,7 +1024,162 @@ defmodule Expert.Provider.Handlers.HoverTest do
         end
       ]
 
-      assert {:ok, %Structures.Hover{}} = hover(project, hovered)
+      assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
+
+      assert ~S'"hello #{«String»}"' =
+               hovered |> strip_cursor() |> decorate(result.range) |> String.trim()
+    end
+  end
+
+  describe "sigil hover" do
+    test "returns nil inside a plain value when using a lowercase sigil", %{project: project} do
+      hovered = ~q[
+        defmodule SigilHover do
+          def foo do
+            ~s(hello {Str|ing})
+          end
+        end
+      ]
+
+      assert {:ok, nil} = hover(project, hovered)
+    end
+
+    test "returns nil inside a plain value when using heredocs", %{project: project} do
+      hovered = ~q[
+        defmodule SigilHover do
+          def foo do
+            ~s"""
+            hello {Str|ing}
+            """
+          end
+        end
+      ]
+
+      assert {:ok, nil} = hover(project, hovered)
+    end
+
+    test "returns nil inside a plain value when using an uppercase sigil", %{project: project} do
+      hovered = ~Q[
+        defmodule SigilHover do
+          def foo do
+            ~S(hello #{Str|ing})
+          end
+        end
+      ]
+
+      assert {:ok, nil} = hover(project, hovered)
+    end
+
+    test "returns nil inside a plain value when using a multi-letter sigil", %{project: project} do
+      hovered = ~Q[
+        defmodule SigilHover do
+          def sigil_SIGIL(string, _opts), do: string
+
+          def foo do
+            ~SIGIL(hello #{Str|ing})
+          end
+        end
+      ]
+
+      assert {:ok, nil} = hover(project, hovered)
+    end
+
+    test "returns a result inside interpolation when using a lowercase sigil", %{project: project} do
+      hovered = ~Q[
+        defmodule SigilHover do
+          def foo do
+            ~s(hello #{Str|ing})
+          end
+        end
+      ]
+
+      assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
+
+      assert ~S"~s(hello #{«String»})" =
+               hovered |> strip_cursor() |> decorate(result.range) |> String.trim()
+    end
+
+    test "returns a result inside interpolation when using heredocs", %{project: project} do
+      hovered = ~Q[
+        defmodule SigilHover do
+          def foo do
+            ~s"""
+            hello #{Str|ing}
+            """
+          end
+        end
+      ]
+
+      assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
+
+      assert ~S"hello #{«String»}" =
+               hovered |> strip_cursor() |> decorate(result.range) |> String.trim()
+    end
+
+    test "returns a result for a lowercase sigil", %{project: project} do
+      hovered = ~Q[
+        defmodule SigilHover do
+          def foo do
+            ~|s(hello #{String})
+          end
+        end
+      ]
+
+      assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
+
+      assert ~S"«~s»(hello #{String})" =
+               hovered |> strip_cursor() |> decorate(result.range) |> String.trim()
+    end
+
+    test "returns a result for an uppercase sigil", %{project: project} do
+      hovered = ~Q[
+        defmodule SigilHover do
+          def foo do
+            ~|S(hello #{String})
+          end
+        end
+      ]
+
+      assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
+
+      assert ~S"«~S»(hello #{String})" =
+               hovered |> strip_cursor() |> decorate(result.range) |> String.trim()
+    end
+
+    test "returns a result for a multi-letter sigil", %{project: project} do
+      hovered = ~Q[
+        defmodule SigilHover do
+          def sigil_SIGIL(string, _opts), do: string
+
+          def foo do
+            ~|SIGIL(hello #{String})
+          end
+        end
+      ]
+
+      assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
+
+      assert ~S"«~SIGIL»(hello #{String})" =
+               hovered |> strip_cursor() |> decorate(result.range) |> String.trim()
+    end
+
+    test "does not recognise multi-letter sigil as a module of the same name", %{project: project} do
+      hovered = ~Q[
+        defmodule SIGIL do
+        end
+        defmodule SigilHover do
+          def sigil_SIGIL(string, _opts), do: string
+
+          def foo do
+            ~|SIGIL(hello #{String})
+          end
+        end
+      ]
+
+      assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
+
+      assert ~S"«~SIGIL»(hello #{String})" =
+               hovered |> strip_cursor() |> decorate(result.range) |> String.trim()
     end
   end
 

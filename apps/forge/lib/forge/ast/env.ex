@@ -35,7 +35,7 @@ defmodule Forge.Ast.Env do
           position: Position.t(),
           position_module: String.t(),
           zero_based_character: non_neg_integer(),
-          detected_contexts: %{atom() => boolean()}
+          detected_contexts: %{context_type() => boolean()}
         }
 
   @type token_value :: String.t() | charlist() | atom()
@@ -43,20 +43,28 @@ defmodule Forge.Ast.Env do
   @type token_count :: pos_integer | :all
 
   @type context_type ::
-          :pipe
-          | :alias
-          | :struct_reference
-          | :struct_fields
+          :alias
+          | :behaviour
+          | :bitstring
+          | :callback
+          | :comment
+          | :doc
+          | :function_capture
+          | :impl
+          | :import
+          | :macrocallback
+          | :moduledoc
+          | :pipe
+          | :require
+          | :sigil
+          | :spec
+          | :string
           | :struct_field_key
           | :struct_field_value
-          | :function_capture
-          | :bitstring
-          | :comment
-          | :string
-          | :use
-          | :impl
-          | :spec
+          | :struct_fields
+          | :struct_reference
           | :type
+          | :use
 
   def new(%Project{} = project, %Analysis{} = analysis, %Position{} = cursor_position) do
     zero_based_character = cursor_position.character - 1
@@ -129,6 +137,7 @@ defmodule Forge.Ast.Env do
     :moduledoc => {Detection.ModuleAttribute, [:moduledoc]},
     :pipe => Detection.Pipe,
     :require => Detection.Require,
+    :sigil => Detection.Sigil,
     :spec => Detection.Spec,
     :string => Detection.String,
     :struct_field_key => Detection.StructFieldKey,
