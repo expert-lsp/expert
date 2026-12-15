@@ -61,8 +61,9 @@ defmodule Expert.Protocol.Conversions do
 
       true ->
         with {:ok, line} <- Lines.fetch_line(lines, document_line_number),
-             {:ok, elixir_character} <- extract_elixir_character(position, line) do
-          {:ok, ElixirPosition.new(lines, document_line_number, elixir_character)}
+             {:ok, elixir_character, utf16_character} <- extract_elixir_character(position, line) do
+          elixir_position = ElixirPosition.new(lines, document_line_number, elixir_character)
+          {:ok, %ElixirPosition{elixir_position | utf16_character: utf16_character}}
         end
     end
   end
@@ -153,13 +154,13 @@ defmodule Expert.Protocol.Conversions do
   end
 
   defp extract_elixir_character(%LSPosition{} = position, line(ascii?: true)) do
-    {:ok, position.character + 1}
+    {:ok, position.character + 1, nil}
   end
 
   defp extract_elixir_character(%LSPosition{} = position, line(text: utf8_text)) do
-    case CodeUnit.utf16_offset_to_utf8_offset(utf8_text, position.character) do
-      {:ok, _code_unit} = result -> result
-      {:error, :out_of_bounds} -> {:ok, position.character + 1}
+    case CodeUnit.utf16_offset_to_utf8_position(utf8_text, position.character) do
+      {:ok, character} -> {:ok, character + 1, position.character}
+      {:error, :out_of_bounds} -> {:ok, position.character + 1, nil}
       {:error, _reason} = result -> result
     end
   end
