@@ -1446,6 +1446,18 @@ end")
       assert Enum.any?(entries, fn entry -> Path.basename(entry.path) == @ephemeral_file_name end)
     end
 
+    test "keeps the enabled integrations recorded after an incremental update", %{
+      project: project
+    } do
+      assert :ok = Indexer.update_index(project)
+
+      refute ManifestStore.integrations_changed?(
+               project,
+               Manifest.new([]),
+               Integrations.indexer_module_names()
+             )
+    end
+
     test "replaces the full index when enabled integrations change", %{
       project: project,
       entries: previous_entries
@@ -1467,6 +1479,18 @@ end")
         |> MapSet.new(identity)
 
       assert MapSet.subset?(previous, updated)
+    end
+
+    test "defers the full index for changed integrations until the project compiles", %{
+      project: project
+    } do
+      patch(Integrations, :indexer_module_names, fn -> ["New.Indexer"] end)
+      FakeBackend.reset_calls()
+
+      assert :ok = Indexer.update_index(project, compiled?: false)
+
+      assert inserted_entries(FakeBackend.calls()) == []
+      assert ManifestStore.integrations_changed?(project, Manifest.new([]), ["New.Indexer"])
     end
 
     test "returns the file paths of deleted files", %{project: project, file_path: file_path} do
