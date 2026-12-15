@@ -216,6 +216,15 @@ defmodule Forge.Project do
   end
 
   @doc """
+  Returns the full path to the directory where expert puts fetched dependencies
+  """
+  def deps_path(%__MODULE__{} = project) do
+    project
+    |> workspace_path()
+    |> Path.join("deps")
+  end
+
+  @doc """
   Returns the full path to the directory where expert puts build artifacts
   """
   def build_path(%__MODULE__{} = project) do

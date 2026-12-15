@@ -8,15 +8,15 @@ defmodule Engine.Build.Project do
 
   require Logger
 
-  def compile(%Project{kind: :mix} = project, initial?, force?) do
+  def compile(%Project{kind: :mix} = project, fetch_deps?, force?) do
     Engine.Mix.reload_project(project, fn loaded ->
       with_progress("Building #{Project.display_name(loaded)}", fn token ->
-        do_compile(loaded, initial?, force?, token)
+        do_compile(loaded, fetch_deps?, force?, token)
       end)
     end)
   end
 
-  def compile(%Project{}, _initial?, _force?) do
+  def compile(%Project{}, _fetch_deps?, _force?) do
     :ok
   end
 
@@ -28,7 +28,7 @@ defmodule Engine.Build.Project do
         with_progress(
           "Fetching dependencies for #{Project.display_name(project)}",
           fn token ->
-            prepare_for_project_build(token)
+            prepare_for_project_build(loaded, token)
             Engine.Mix.record_deps(loaded)
             {:ok, []}
           end
@@ -45,6 +45,15 @@ defmodule Engine.Build.Project do
     :ok
   end
 
+  def lockfile(%Project{project_module: nil}) do
+    nil
+  end
+
+  def lockfile(%Project{} = project) do
+    mix_exs_dir = project |> Project.mix_exs_path() |> Path.dirname()
+    Path.expand(project.project_module.project()[:lockfile] || "mix.lock", mix_exs_dir)
+  end
+
   defp with_progress(message, fun) do
     Progress.with_progress(message, fn token ->
       Build.set_progress_token(token)
@@ -57,11 +66,11 @@ defmodule Engine.Build.Project do
     end)
   end
 
-  defp do_compile(project, initial?, force?, token) do
+  defp do_compile(project, fetch_deps?, force?, token) do
     Mix.Task.clear()
 
     case Isolation.with_diagnostics(Project.mix_exs_path(project), fn ->
-           if initial?, do: prepare_for_project_build(token)
+           if fetch_deps?, do: prepare_for_project_build(project, token)
 
            Engine.Mix.record_deps(project)
            Mix.Task.clear()
@@ -95,7 +104,7 @@ defmodule Engine.Build.Project do
     end
   end
 
-  defp prepare_for_project_build(token) do
+  defp prepare_for_project_build(project, token) do
     if Internet.connected_to_internet?() do
       Progress.report(token, message: "mix local.hex")
       Mix.Task.run("local.hex", ~w(--force --if-missing))
@@ -104,9 +113,29 @@ defmodule Engine.Build.Project do
       Mix.Task.run("local.rebar", ~w(--force --if-missing))
 
       Progress.report(token, message: "mix deps.get")
+      copy_lockfile(project)
       Mix.Task.run("deps.get")
     else
       Logger.warning("Could not connect to hex.pm, dependencies will not be fetched")
+    end
+  end
+
+  # The fetch writes what it resolves to the workspace's lockfile instead of the
+  # project's. When mix.exs has dependencies the project hasn't fetched yet, the
+  # workspace's lockfile is the only one that has them, so the project's replaces
+  # it only after it changes.
+  defp copy_lockfile(project) do
+    copied_lockfile = Project.workspace_path(project, "project.mix.lock")
+
+    case File.read(lockfile(project)) do
+      {:ok, contents} ->
+        if File.read(copied_lockfile) != {:ok, contents} do
+          File.write!(copied_lockfile, contents)
+          File.write!(Mix.Project.config()[:lockfile], contents)
+        end
+
+      {:error, _} ->
+        :ok
     end
   end
 end

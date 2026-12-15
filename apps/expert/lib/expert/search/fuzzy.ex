@@ -283,6 +283,7 @@ defmodule Expert.Search.Fuzzy do
       |> Path.join("deps")
     end)
     |> Enum.filter(&File.exists?/1)
+    |> Enum.concat([Project.deps_path(project)])
   end
 
   defp deps_roots(_), do: []

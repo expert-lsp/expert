@@ -1731,7 +1731,7 @@ end")
       |> Project.new()
       |> Project.set_project_module(project_module)
 
-    {:ok, deps_root} = Engine.Mix.in_project(project, fn _ -> Mix.Project.deps_path() end)
+    deps_root = Path.join(app_root, "deps")
     {:ok, build_path} = Engine.Mix.in_project(project, fn _ -> Mix.Project.build_path() end)
 
     direct_dep_root = Path.join(deps_root, Atom.to_string(direct_dep_app))

@@ -61,10 +61,7 @@ defmodule Engine.Mix do
         relative_paths: false
       )
 
-      Mix.ProjectStack.post_config(
-        build_path: Project.versioned_build_path(project),
-        prune_code_paths: false
-      )
+      Mix.ProjectStack.post_config([prune_code_paths: false] ++ workspace_config(project))
 
       case Isolation.with_diagnostics(path, fn -> compile_project_file(project, path) end) do
         {:ok, loaded, diagnostics} ->
@@ -242,7 +239,6 @@ defmodule Engine.Mix do
   defp ensure_project_loaded(%Project{} = project), do: project
 
   defp load_project_from_mix_exs(%Project{} = project) do
-    build_path = Project.versioned_build_path(project)
     mix_exs_dir = project |> Project.mix_exs_path() |> Path.dirname()
 
     # Mix.Project.in_project/4 loads and caches the mix.exs module, but pushes
@@ -251,7 +247,7 @@ defmodule Engine.Mix do
     Mix.Project.in_project(
       Project.atom_name(project),
       mix_exs_dir,
-      [build_path: build_path],
+      workspace_config(project),
       fn project_module ->
         Project.set_project_module(project, project_module)
       end
@@ -381,7 +377,8 @@ defmodule Engine.Mix do
   end
 
   defp push_project(%Project{} = project) do
-    Mix.ProjectStack.post_config(build_path: Project.versioned_build_path(project))
+    config = workspace_config(project)
+    Mix.ProjectStack.post_config(config)
 
     try do
       Mix.Project.push(
@@ -392,10 +389,20 @@ defmodule Engine.Mix do
     rescue
       ex ->
         # Only a successful push consumes the post_config; leaving it behind
-        # would give the next project Mix pushes the engine's build path.
-        Mix.ProjectStack.pop_post_config(:build_path)
+        # would give the next project Mix pushes the engine's paths.
+        config |> Keyword.keys() |> Enum.each(&Mix.ProjectStack.pop_post_config/1)
         reraise ex, __STACKTRACE__
     end
+  end
+
+  # Mix writes compiled code, fetched dependencies and the lock to these paths,
+  # so pointing them at the workspace keeps the project's own copies untouched.
+  defp workspace_config(%Project{} = project) do
+    [
+      build_path: Project.versioned_build_path(project),
+      deps_path: Project.deps_path(project),
+      lockfile: Project.workspace_path(project, "mix.lock")
+    ]
   end
 
   defp run_and_normalize(fun) do
