@@ -259,6 +259,60 @@ defmodule Engine.MixReloadTest do
     assert File.read!(Project.workspace_path(project, "mix.lock")) =~ newer
   end
 
+  test "locations in a dependency point to the project's copy", %{root: root, tmp_dir: tmp_dir} do
+    {dependency, _locked, _newer} = git_dependency(tmp_dir)
+    context = start_project(root, mix_source_with_dependency(git: dependency))
+    project = context.project
+    document = open_dependent(root)
+    assert [] = initial_build(context)
+
+    source = File.read!(Path.join(dependency, "lib/dependency.ex"))
+    uri = root |> write("deps/dependency/lib/dependency.ex", source) |> Document.Path.to_uri()
+    behaviour = Document.Position.new(document, 2, 15)
+    callback = Document.Position.new(document, 3, 8)
+    call = Document.Position.new(document, 3, 28)
+
+    assert {:ok, %Document.Location{uri: ^uri}} =
+             EngineApi.declaration(project, document, callback)
+
+    assert {:ok, %Document.Location{uri: ^uri}} = EngineApi.definition(project, document, call)
+
+    assert {:ok, implementations} = EngineApi.implementation(project, document, behaviour)
+    assert uri in Enum.map(implementations, & &1.uri)
+  end
+
+  test "a dependency the project hasn't fetched has no locations", %{root: root, tmp_dir: tmp_dir} do
+    {dependency, _locked, _newer} = git_dependency(tmp_dir)
+    context = start_project(root, mix_source_with_dependency(git: dependency))
+    project = context.project
+    document = open_dependent(root)
+    assert [] = initial_build(context)
+
+    behaviour = Document.Position.new(document, 2, 15)
+    callback = Document.Position.new(document, 3, 8)
+    call = Document.Position.new(document, 3, 28)
+
+    assert {:ok, nil} = EngineApi.declaration(project, document, callback)
+    assert {:ok, nil} = EngineApi.definition(project, document, call)
+
+    assert {:ok, [implementation]} = EngineApi.implementation(project, document, behaviour)
+    assert implementation.uri == document.uri
+  end
+
+  defp open_dependent(root) do
+    source = """
+    defmodule Dependent do
+      @behaviour Dependency
+      def run, do: Dependency.value()
+    end
+    """
+
+    uri = root |> write("lib/dependent.ex", source) |> Document.Path.to_uri()
+
+    :ok = Document.Store.open(uri, source, 1)
+    Document.new(uri, source, 1)
+  end
+
   defp mix_source_with_dependency(dependency) do
     String.replace(mix_source(), "deps: []", "deps: [{:dependency, #{inspect(dependency)}}]")
   end
@@ -273,10 +327,22 @@ defmodule Engine.MixReloadTest do
     end
     """)
 
-    write(path, "lib/dependency.ex", "defmodule Dependency do\n def value, do: :locked\nend")
+    write(
+      path,
+      "lib/dependency.ex",
+      "defmodule Dependency do\n @callback run() :: term()\n def value, do: :locked\nend"
+    )
+
     git(path, ~w(init --quiet))
     locked = commit(path)
-    write(path, "lib/dependency.ex", "defmodule Dependency do\n def value, do: :newer\nend")
+
+    write(
+      path,
+      "lib/dependency.ex",
+      "defmodule Dependency do\n @callback run() :: term()\n def value, do: :newer\nend\n" <>
+        "defmodule Dependency.Default do\n @behaviour Dependency\n def run, do: :ok\nend"
+    )
+
     newer = commit(path)
 
     {path, locked, newer}

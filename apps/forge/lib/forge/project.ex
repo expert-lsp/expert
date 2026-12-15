@@ -225,6 +225,24 @@ defmodule Forge.Project do
   end
 
   @doc """
+  Returns the full path to the project's own copy of a dependency file that expert fetched
+
+  Any other path is returned unchanged
+  """
+  @spec project_file(String.t(), String.t() | nil) :: String.t()
+  def project_file(path, project_deps_path) do
+    # Projects can be opened through a symlink, but compiled modules have the real
+    # path, so we can't match on the project root.
+    case String.split(Forge.Path.normalize(path), "/#{@workspace_directory_name}/deps/") do
+      [_root, dependency_file] ->
+        project_deps_path |> Path.join(dependency_file) |> Forge.Path.native()
+
+      _ ->
+        path
+    end
+  end
+
+  @doc """
   Returns the full path to the directory where expert puts build artifacts
   """
   def build_path(%__MODULE__{} = project) do

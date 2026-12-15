@@ -6,12 +6,13 @@ defmodule Expert.Search.Indexer.Paths do
 
   @indexable_extensions [".ex", ".exs"]
 
-  defstruct source_paths: [], beam_paths: [], applications: %{}
+  defstruct source_paths: [], beam_paths: [], applications: %{}, deps_path: nil
 
   @type t :: %__MODULE__{
           source_paths: [Path.t()],
           beam_paths: [Path.t()],
-          applications: %{optional(Path.t()) => atom()}
+          applications: %{optional(Path.t()) => atom()},
+          deps_path: Path.t() | nil
         }
 
   def for_project(%Project{} = project) do
@@ -67,7 +68,8 @@ defmodule Expert.Search.Indexer.Paths do
         %__MODULE__{
           source_paths: sources,
           beam_paths: Enum.map(artifacts, &elem(&1, 0)),
-          applications: applications
+          applications: applications,
+          deps_path: info.deps_path
         }
 
       {:error, _} ->

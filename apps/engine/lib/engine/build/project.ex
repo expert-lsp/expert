@@ -45,13 +45,8 @@ defmodule Engine.Build.Project do
     :ok
   end
 
-  def lockfile(%Project{project_module: nil}) do
-    nil
-  end
-
   def lockfile(%Project{} = project) do
-    mix_exs_dir = project |> Project.mix_exs_path() |> Path.dirname()
-    Path.expand(project.project_module.project()[:lockfile] || "mix.lock", mix_exs_dir)
+    Engine.Mix.path_from_mix_exs(project, :lockfile, "mix.lock")
   end
 
   defp with_progress(message, fun) do
@@ -120,10 +115,9 @@ defmodule Engine.Build.Project do
     end
   end
 
-  # The fetch writes what it resolves to the workspace's lockfile instead of the
-  # project's. When mix.exs has dependencies the project hasn't fetched yet, the
-  # workspace's lockfile is the only one that has them, so the project's replaces
-  # it only after it changes.
+  # Users can add a dependency to mix.exs and not fetch it. In that case our
+  # lockfile is more up to date than the project's, so we only replace it when the
+  # project's lockfile changes.
   defp copy_lockfile(project) do
     copied_lockfile = Project.workspace_path(project, "project.mix.lock")
 
@@ -134,7 +128,7 @@ defmodule Engine.Build.Project do
           File.write!(Mix.Project.config()[:lockfile], contents)
         end
 
-      {:error, _} ->
+      {:error, :enoent} ->
         :ok
     end
   end

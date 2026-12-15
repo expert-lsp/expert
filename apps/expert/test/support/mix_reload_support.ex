@@ -18,7 +18,7 @@ defmodule Expert.Test.MixReloadSupport do
     start_supervised!(Expert.EngineBuilds)
     start_supervised!(Store)
     start_supervised!(Forge.NodePortMapper)
-    start_supervised!({Document.Store, []})
+    start_supervised!({Document.Store, derive: [analysis: &Forge.Ast.analyze/1]})
     {:ok, root: Path.join(tmp_dir, "project")}
   end
 

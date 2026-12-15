@@ -163,7 +163,7 @@ defmodule Expert.Search.Indexer do
   end
 
   defp beam_items_and_siblings(plan, manifest, paths, project) do
-    beam_items = beam_items(plan.beam_paths_to_index, paths.applications, project)
+    beam_items = beam_items(plan.beam_paths_to_index, paths, project)
 
     manifest_entries =
       Enum.flat_map(beam_items, fn {_batch, entries} -> entries end)
@@ -173,7 +173,7 @@ defmodule Expert.Search.Indexer do
     if sibling_paths == [] do
       {beam_items, manifest_entries, []}
     else
-      sibling_items = beam_items(sibling_paths, paths.applications, project)
+      sibling_items = beam_items(sibling_paths, paths, project)
 
       sibling_manifest_entries =
         Enum.flat_map(sibling_items, fn {_batch, entries} -> entries end)
@@ -182,9 +182,13 @@ defmodule Expert.Search.Indexer do
     end
   end
 
-  defp beam_items(beam_paths, applications, project) do
+  defp beam_items(beam_paths, paths, project) do
     beam_paths
-    |> Beams.stream(project: project, applications: applications)
+    |> Beams.stream(
+      project: project,
+      applications: paths.applications,
+      deps_path: paths.deps_path
+    )
     |> Enum.to_list()
   end
 
@@ -326,15 +330,18 @@ defmodule Expert.Search.Indexer do
   defp index_stream(
          project,
          source_paths,
-         beam_paths,
-         applications,
+         paths,
          current_source_paths,
          engine?,
          caller
        ) do
     beam_items =
-      beam_paths
-      |> Beams.stream(project: project, applications: applications)
+      paths.beam_paths
+      |> Beams.stream(
+        project: project,
+        applications: paths.applications,
+        deps_path: paths.deps_path
+      )
       |> Stream.take_while(fn _item -> Process.alive?(caller) end)
       |> Enum.to_list()
 
@@ -388,8 +395,7 @@ defmodule Expert.Search.Indexer do
         project
         |> index_stream(
           paths.source_paths,
-          paths.beam_paths,
-          paths.applications,
+          paths,
           paths.source_paths,
           engine?,
           caller

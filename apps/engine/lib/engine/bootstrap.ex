@@ -59,8 +59,6 @@ defmodule Engine.Bootstrap do
   # Mix.Project config, which causes them to write compiled artifacts to the
   # default _build directory instead of expert build path.
   # This ensures the build path is set regardless of elixir version.
-  # The same processes look for dependencies in the default deps directory, so
-  # the deps path is set as well.
   defp set_mix_paths(%Project{} = project) do
     versioned_build = Project.versioned_build_path(project)
     build_path = Path.join(versioned_build, Atom.to_string(Mix.env()))

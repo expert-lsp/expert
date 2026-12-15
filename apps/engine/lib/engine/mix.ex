@@ -203,6 +203,25 @@ defmodule Engine.Mix do
     :persistent_term.get({__MODULE__, :deps_paths}, %{})
   end
 
+  # We compile dependencies from .expert/deps, but users should only ever see the
+  # files in their own deps directory.
+  def fetch_project_file(path) do
+    project_deps_path = :persistent_term.get({__MODULE__, :project_deps_path}, nil)
+    project_file = Project.project_file(path, project_deps_path)
+
+    if project_file == path or File.regular?(project_file),
+      do: {:ok, project_file},
+      else: {:error, :not_fetched}
+  end
+
+  # We override `deps_path` and `lockfile` when we load the project, so we need to
+  # read the original values from mix.exs.
+  def path_from_mix_exs(%Project{project_module: project_module} = project, key, default) do
+    config = if project_module, do: project_module.project(), else: []
+
+    Path.expand(config[key] || default, Project.root_path(project))
+  end
+
   @doc "Returns evaluated Mix configuration from the project's runtime."
   def project_configuration(%Project{kind: :mix} = project) do
     in_project(project, fn project_module ->
@@ -217,7 +236,12 @@ defmodule Engine.Mix do
         config: Mix.Project.config(),
         project_config: project_module.project(),
         build_path: Mix.Project.build_path(),
-        deps_path: Mix.Project.deps_path(),
+        deps_path:
+          path_from_mix_exs(
+            %Project{project | project_module: project_module},
+            :deps_path,
+            "deps"
+          ),
         apps_paths: Mix.Project.apps_paths(),
         dependency_apps: dependencies,
         env: Mix.env(),
@@ -277,6 +301,11 @@ defmodule Engine.Mix do
   end
 
   def record_deps(%Project{} = project) do
+    put_persistent(
+      {__MODULE__, :project_deps_path},
+      path_from_mix_exs(project, :deps_path, "deps")
+    )
+
     deps_paths = Mix.Project.deps_paths()
     put_persistent({__MODULE__, :deps_paths}, deps_paths)
     record_deps_formatter_opts(project, deps_paths)
@@ -395,8 +424,8 @@ defmodule Engine.Mix do
     end
   end
 
-  # Mix writes compiled code, fetched dependencies and the lock to these paths,
-  # so pointing them at the workspace keeps the project's own copies untouched.
+  # We fetch and compile dependencies in the .expert directory, so that we never
+  # modify the project's deps or mix.lock.
   defp workspace_config(%Project{} = project) do
     [
       build_path: Project.versioned_build_path(project),
