@@ -22,16 +22,12 @@ defmodule Expert.Integrations.SemanticMetadata.Handlers do
   @kinds Candidate.Generic.kinds()
   @timeout 10_000
 
-  def complete(
-        %CursorScope{} = scope,
-        cursor_path,
-        %Env{document: document, position: position} = env
-      ) do
+  def complete(scopes, cursor_path, %Env{document: document, position: position} = env) do
     fields = %{context: cursor_context(env), hint: hint(env)}
     decoder = &completion(&1, document, position)
 
-    scope
-    |> invoke_all(:completion, cursor_path, env, fields, decoder)
+    scopes
+    |> Enum.flat_map(&invoke_all(&1, :completion, cursor_path, env, fields, decoder))
     |> combine_completions()
   end
 
@@ -51,9 +47,11 @@ defmodule Expert.Integrations.SemanticMetadata.Handlers do
   end
 
   def signature_help(cursor) do
-    cursor.scope
-    |> invoke_all(:signature_help, cursor.cursor_path, cursor.env, %{}, &signatures/1)
-    |> Enum.concat()
+    for scope <- cursor.scopes,
+        signatures <-
+          invoke_all(scope, :signature_help, cursor.cursor_path, cursor.env, %{}, &signatures/1),
+        signature <- signatures,
+        do: signature
   end
 
   def document_handlers(document, facet), do: handlers(Map.get(document, :data, []), facet)
@@ -70,7 +68,7 @@ defmodule Expert.Integrations.SemanticMetadata.Handlers do
   defp invoke_identifier(%{env: env} = cursor, facet, decoder) do
     range = if cursor.range, do: Positions.range(env.document, cursor.range)
     fields = %{identifier: cursor.identifier, range: range}
-    invoke_all(cursor.scope, facet, cursor.cursor_path, env, fields, decoder)
+    Enum.flat_map(cursor.scopes, &invoke_all(&1, facet, cursor.cursor_path, env, fields, decoder))
   end
 
   defp invoke_all(%CursorScope{} = scope, facet, cursor_path, env, fields, decoder) do

@@ -23,30 +23,30 @@ defmodule Expert.Integrations.SemanticMetadata.Completion do
     with false <- Env.in_context?(env, :comment),
          {:ok, [_ | _] = documents, cursor_path} <-
            SemanticMetadata.documents_at(env.project, env.analysis, env.position),
-         {:ok, scope} <- CursorScope.at(env, cursor_path, documents) do
-      complete_scope(scope, cursor_path, env)
+         {:ok, scopes} <- CursorScope.at(env, cursor_path, documents) do
+      complete_scopes(scopes, cursor_path, env)
     else
       _ -> %Result{}
     end
   end
 
-  defp complete_scope(scope, cursor_path, env) do
-    case Handlers.complete(scope, cursor_path, env) do
+  defp complete_scopes(scopes, cursor_path, env) do
+    case Handlers.complete(scopes, cursor_path, env) do
       %Result{mode: :delegate} = delegation -> delegation
-      provided -> merge(static_candidates(scope, env), provided)
+      provided -> merge(static_candidates(scopes, env), provided)
     end
   end
 
-  defp static_candidates(scope, %Env{} = env) do
+  defp static_candidates(scopes, %Env{} = env) do
     if Env.in_context?(env, :string) or
          match?({:dot, _, _}, Code.Fragment.cursor_context(env.prefix)) do
       []
     else
-      existing_keywords = CursorScope.existing_keywords(scope)
+      existing_keywords = CursorScope.existing_keywords(scopes)
       hint = env |> hint() |> String.downcase()
 
       entries =
-        for entry <- scope.entries,
+        for entry <- CursorScope.entries(scopes),
             not existing_keyword?(entry, existing_keywords),
             entry |> entry_name() |> String.downcase() |> String.starts_with?(hint),
             do: entry

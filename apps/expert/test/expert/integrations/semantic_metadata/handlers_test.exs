@@ -6,7 +6,9 @@ defmodule Expert.Integrations.SemanticMetadata.HandlersTest do
   alias Expert.EngineApi
   alias Expert.Integrations.SemanticMetadata
   alias Expert.Integrations.SemanticMetadata.Completion.Result
+  alias Expert.Integrations.SemanticMetadata.Indexer
   alias Expert.Search.Indexer.ModuleRegistry
+  alias Expert.Search.Store
   alias Expert.Test.Expert.CompletionCase
   alias Forge.Ast
   alias Forge.Completion.Candidate
@@ -311,6 +313,74 @@ defmodule Expert.Integrations.SemanticMetadata.HandlersTest do
       refute_received :called_hover_handler
     end
 
+    test "combines the items of the handlers of several documents", %{project: project} do
+      first = unique_module("First")
+      second = unique_module("Second")
+
+      put_documents(project, [
+        query_document(expert: %{facets: %{completion: [{first, :complete, 1}]}}),
+        %{
+          contexts: [%{mfa: {My.Query, :from, 2}, argument: 1, scope: :options}],
+          scopes: %{
+            options: %{entries: [%{kind: :keyword, name: :where, value_scope: :macros}]},
+            macros: %{
+              entries: [],
+              data: [expert: %{facets: %{completion: [{second, :complete, 1}]}}]
+            }
+          }
+        }
+      ])
+
+      stub_handler_calls(fn
+        ^project, ^first, :complete, [%{semantic: %{scope: :expressions}}] ->
+          [%{label: "first", kind: :field}]
+
+        ^project, ^second, :complete, [%{semantic: %{scope: :macros}}] ->
+          [%{label: "second", kind: :field}]
+      end)
+
+      assert %Result{
+               mode: :augment,
+               candidates: [
+                 %Candidate.Function{name: "coalesce"},
+                 %Candidate.Generic{label: "first"},
+                 %Candidate.Generic{label: "second"}
+               ]
+             } = complete(project, "My.Query.from(user in User, where: |)")
+    end
+
+    test "resolves with the document of the module that defines the function first", %{
+      project: project
+    } do
+      library = unique_module("Library")
+      other = unique_module("Other")
+
+      document = fn handler ->
+        %{
+          contexts: [%{mfa: {library, :run, 1}, argument: 0, scope: :options}],
+          scopes: %{
+            options: %{
+              entries: [],
+              data: [expert: %{facets: %{resolve: [{handler, :resolve, 1}]}}]
+            }
+          }
+        }
+      end
+
+      Store.insert(
+        project,
+        Indexer.entries(file_path(project, "lib/a.ex"), "Elixir.A/0", document.(other)) ++
+          Indexer.entries(file_path(project, "lib/b.ex"), "#{library}/0", document.(library))
+      )
+
+      stub_handler_calls(fn _project, module, :resolve, [_request] ->
+        %{entity: %{kind: :module, module: module}}
+      end)
+
+      source = "#{inspect(library)}.run(:na|me)"
+      assert {:entity, {:module, ^library}, _range} = resolve(project, source)
+    end
+
     test "keeps the items of the other handlers when one fails", %{project: project} do
       failing = unique_module("Failing")
       working = unique_module("Working")
@@ -555,7 +625,22 @@ defmodule Expert.Integrations.SemanticMetadata.HandlersTest do
       assert {:ok, documents, _cursor_path} =
                SemanticMetadata.documents_at(project, env.analysis, env.position)
 
-      assert Enum.sort(documents) == Enum.sort([query, sigil])
+      assert Enum.sort(for {_key, document} <- documents, do: document) ==
+               Enum.sort([query, sigil])
+    end
+
+    test "reads a module that is indexed from two directories once", %{project: project} do
+      for path <- ["lib/a.ex", "lib/b.ex"] do
+        Store.insert(
+          project,
+          Indexer.entries(file_path(project, path), "Elixir.My.Query/0", query_document())
+        )
+      end
+
+      env = env(project, "My.Query.from(user in User, where: |)")
+
+      assert {:ok, [{"Elixir.My.Query/0", _document}], _cursor_path} =
+               SemanticMetadata.documents_at(project, env.analysis, env.position)
     end
 
     test "reads Expert's own documents for the language of the document", %{project: project} do
@@ -564,7 +649,8 @@ defmodule Expert.Integrations.SemanticMetadata.HandlersTest do
       assert {:ok, documents, _cursor_path} =
                SemanticMetadata.documents_at(project, env.analysis, env.position)
 
-      assert documents == [Expert.Integrations.EEx.document()]
+      assert [{_key, document}] = documents
+      assert document == Expert.Integrations.EEx.document()
     end
 
     test "has no scope in a comment", %{project: project} do

@@ -153,9 +153,39 @@ My.Query.from(User, where: ~SQL"a = 1")
 ```
 
 The contexts of a document MUST be unique: no two contexts in `:contexts` have
-the same function argument, function block, language ID, or sigil. Documents of
-different libraries MAY have the same context. One of them applies, and which
-one is unspecified.
+the same function argument, function block, language ID, or sigil.
+
+### Several documents
+
+Several documents MAY have the same context, and all of them apply. A library
+can describe functions of another library, and a project can add its own macros
+to the ones that a library describes. With this document and the one in
+[Storage](#storage), the value of `where:` can use `coalesce/2`, `true`,
+`false`, and `MyApp.QueryMacros.published_since/1`:
+
+```elixir
+%{
+  contexts: [
+    %{mfa: {My.Query, :from, 2}, argument: 1, scope: :query_options}
+  ],
+  scopes: %{
+    query_options: %{
+      entries: [%{kind: :keyword, name: :where, value_scope: :macros}]
+    },
+    macros: %{
+      entries: [%{kind: :macro, mfa: {MyApp.QueryMacros, :published_since, 1}}]
+    }
+  }
+}
+```
+
+Scope names belong to their document, so the two `:query_options` scopes are
+different scopes. An entry that is in several documents, such as `:where` above,
+counts as one entry. Its documentation is the first `:doc` in document order,
+and the value scopes of all of them apply to its value.
+
+In a function context, the documents of the module that defines the function
+come first. The other documents are in the order of the names of their modules.
 
 ### Function argument context
 
@@ -555,8 +585,9 @@ module with `alias MyApp.Account`:
 ### Several handlers
 
 A scope MAY have several handlers of a facet, in one list or under several
-`:expert` keys. All of them take the request, in the order of the keys and
-then of each list, and their results combine:
+`:expert` keys, and [several documents](#several-documents) can have handlers
+for the same position. All of them take the request, in the order of the
+documents, then of the keys, and then of each list. Their results combine:
 
 | Facet | Combined result |
 |---|---|

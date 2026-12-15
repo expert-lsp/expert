@@ -38,10 +38,14 @@ defmodule Expert.Integrations.SemanticMetadata do
       }
 
   this function will return that document because the cursor is in the argument `1` of
-  a call to `Ecto.Query.from/2`.
+  a call to `Ecto.Query.from/2`. Documents come with the key that they are stored
+  under, which starts with the module that publishes them.
   """
   def documents_at(%Project{} = project, %Analysis{} = analysis, %Position{} = position) do
-    own = Enum.filter(Integrations.documents(), &language?(&1, analysis.document.language_id))
+    own =
+      for document <- Integrations.documents(),
+          language?(document, analysis.document.language_id),
+          do: {"expert", document}
 
     with {:ok, lookups} <-
            read(Store.prefix(project, Indexer.lookup_subject_prefix(), @integration_entries)),
@@ -61,11 +65,11 @@ defmodule Expert.Integrations.SemanticMetadata do
     with {:ok, [_ | _] = documents, cursor_path} <- documents_at(project, analysis, position),
          {:ok, env} <- Env.new(project, analysis, position),
          false <- Env.in_context?(env, :comment) or Env.in_context?(env, :string),
-         {:ok, scope} <- CursorScope.at(env, cursor_path, documents) do
+         {:ok, scopes} <- CursorScope.at(env, cursor_path, documents) do
       {identifier, range} = identifier_at(env)
 
       {:ok,
-       %{scope: scope, cursor_path: cursor_path, env: env, identifier: identifier, range: range}}
+       %{scopes: scopes, cursor_path: cursor_path, env: env, identifier: identifier, range: range}}
     else
       _ -> :error
     end
@@ -89,6 +93,7 @@ defmodule Expert.Integrations.SemanticMetadata do
     with {:ok, [_ | _] = lookups} <- read(Store.exact(project, subject, @integration_entries)),
          {:ok, documents} <- looked_up_documents(project, lookups),
          %{} = entity <- Entity.to_spec(project, entity) do
+      documents = for {_key, document} <- documents, do: document
       calls = context_calls(project, documents)
 
       for document <- documents,
@@ -101,8 +106,11 @@ defmodule Expert.Integrations.SemanticMetadata do
     end
   end
 
-  defp entry_hovers(%{scope: scope, identifier: identifier, env: env, range: range}) do
-    with %{} = entry <- Enum.find(scope.entries, &(Completion.entry_name(&1) == identifier)),
+  defp entry_hovers(%{scopes: scopes, identifier: identifier, env: env, range: range}) do
+    with %{} = entry <-
+           scopes
+           |> CursorScope.entries()
+           |> Enum.find(&(Completion.entry_name(&1) == identifier)),
          documentation when documentation != "" <- Completion.documentation(entry, env.project) do
       [{documentation, range}]
     else
@@ -149,17 +157,21 @@ defmodule Expert.Integrations.SemanticMetadata do
   defp looked_up_documents(_project, []), do: {:ok, []}
 
   defp looked_up_documents(project, lookups) do
-    subjects =
+    keys =
       for %Entry{metadata: %{payload: key}} <- lookups,
-          uniq: true,
-          do: Indexer.document_subject(key)
+          into: %{},
+          do: {Indexer.document_subject(key), key}
 
-    with {:ok, entries} <- read(Store.exact_many(project, subjects, @integration_entries)),
-         do: {:ok, documents(entries)}
+    with {:ok, entries} <- read(Store.exact_many(project, Map.keys(keys), @integration_entries)),
+         do: {:ok, documents(entries, keys)}
   end
 
-  defp documents(entries),
-    do: for(%Entry{metadata: %{payload: document}} <- entries, do: document)
+  # The same module can be in several directories, so we keep one document per key.
+  defp documents(entries, keys) do
+    entries
+    |> Map.new(&{Map.fetch!(keys, &1.subject), &1.metadata.payload})
+    |> Enum.sort()
+  end
 
   # The store answers `[]` while it is not ready.
   defp read({:ok, entries}), do: {:ok, entries}

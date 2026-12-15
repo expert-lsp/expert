@@ -42,18 +42,33 @@ defmodule Expert.Integrations.SemanticMetadata.CursorScope do
     entries: []
   ]
 
-  # The innermost context applies. In Elixir that is a sigil or a call, and the
-  # language context covers the code outside of them.
+  # The innermost context applies, with the scopes of every document that has it.
+  # In Elixir that is a sigil or a call, and the language context covers the code
+  # outside of them.
   def at(%Env{document: %{language_id: language_id}} = env, cursor_path, documents)
       when language_id in @elixir_language_ids do
-    with :error <- code_scope(documents, cursor_path, env), do: language_scope(documents, env)
+    with :error <- code_scopes(documents, cursor_path, env), do: language_scopes(documents, env)
   end
 
   def at(%Env{} = env, cursor_path, documents) do
-    with :error <- language_scope(documents, env), do: code_scope(documents, cursor_path, env)
+    with :error <- language_scopes(documents, env), do: code_scopes(documents, cursor_path, env)
   end
 
-  def existing_keywords(%__MODULE__{argument: argument}) when argument != nil do
+  # Several documents can have the same entry, so we keep the first one with docs.
+  def entries(scopes) do
+    entries = Enum.flat_map(scopes, & &1.entries)
+
+    documented =
+      for %{doc: _doc} = entry <- Enum.reverse(entries), into: %{}, do: {entry_key(entry), entry}
+
+    entries
+    |> Enum.uniq_by(&entry_key/1)
+    |> Enum.map(&Map.get(documented, entry_key(&1), &1))
+  end
+
+  defp entry_key(entry), do: Map.take(entry, [:kind, :mfa, :name, :value])
+
+  def existing_keywords([%__MODULE__{argument: argument} | _]) when argument != nil do
     with {:ok, path} <- Ast.keyword_path_at_cursor(argument),
          keywords when is_list(keywords) <- cursor_keywords(argument, path) do
       for {key, _value} <- keywords, name = Ast.keyword_key(key), name != nil, do: name
@@ -62,52 +77,55 @@ defmodule Expert.Integrations.SemanticMetadata.CursorScope do
     end
   end
 
-  def existing_keywords(%__MODULE__{}), do: []
+  def existing_keywords(_scopes), do: []
 
   def call_names(cursor_path) do
     for %{call: {form, _, _}} <- call_descriptors(cursor_path), uniq: true, do: call_name(form)
   end
 
-  defp language_scope(documents, %Env{} = env) do
+  defp language_scopes(documents, %Env{} = env) do
     language_id = env.document.language_id
 
-    case find_context(documents, &match?(%{language_id: ^language_id}, &1)) do
-      {document, context} ->
-        {:ok, enter(%__MODULE__{}, document, context)}
-
-      nil ->
-        :error
+    case find_contexts(documents, &match?(%{language_id: ^language_id}, &1)) do
+      [] -> :error
+      contexts -> {:ok, enter_all(%__MODULE__{}, contexts)}
     end
   end
 
-  defp code_scope(documents, cursor_path, env) do
-    with :error <- sigil_scope(documents, cursor_path, env),
-         do: call_scope(documents, cursor_path, env)
+  defp code_scopes(documents, cursor_path, env) do
+    with :error <- sigil_scopes(documents, cursor_path, env),
+         do: call_scopes(documents, cursor_path, env)
   end
 
-  defp sigil_scope(documents, cursor_path, %Env{} = env) do
-    with true <- Enum.any?(documents, &Enum.any?(&1.contexts, fn context -> context[:sigil] end)),
+  defp sigil_scopes(documents, cursor_path, %Env{} = env) do
+    with [_ | _] <- find_contexts(documents, &is_map_key(&1, :sigil)),
          {:ok, sigil} <- sigil_at(env.analysis, env.position, cursor_path),
-         {document, context} <- find_context(documents, &(&1[:sigil] == sigil.name)) do
+         [_ | _] = contexts <- find_contexts(documents, &(&1[:sigil] == sigil.name)) do
       cursor_env = EngineApi.cursor_env(env.project, env.document, env.position)
-      {:ok, enter(%__MODULE__{sigil: sigil, cursor_env: cursor_env}, document, context)}
+      {:ok, enter_all(%__MODULE__{sigil: sigil, cursor_env: cursor_env}, contexts)}
     else
       _ -> :error
     end
   end
 
-  defp call_scope(documents, cursor_path, %Env{} = env) do
+  defp call_scopes(documents, cursor_path, %Env{} = env) do
     contexts =
-      for document <- documents,
-          %{mfa: {_module, name, _arity}} = context <- document.contexts,
-          do: {name, document, context}
+      for {key, document} <- documents,
+          %{mfa: _mfa} = context <- document.contexts,
+          do: {key, document, context}
+
+    # The documents of the module that defines the function go first.
+    contexts =
+      Enum.sort_by(contexts, fn {key, _document, %{mfa: {module, _name, _arity}}} ->
+        not String.starts_with?(key, "#{module}/")
+      end)
 
     candidates =
       for %{call: {form, _, _}} = descriptor <- call_descriptors(cursor_path),
           name = call_name(form),
           matches =
             for(
-              {^name, document, context} <- contexts,
+              {_key, document, %{mfa: {_module, ^name, _arity}} = context} <- contexts,
               context_position(context) in [descriptor.position, {:argument, descriptor.index}],
               do: {document, context}
             ),
@@ -119,46 +137,58 @@ defmodule Expert.Integrations.SemanticMetadata.CursorScope do
         cursor_env = EngineApi.cursor_env(env.project, env.document, env.position)
         arities = call_arities(env.analysis.ast)
 
-        scope =
+        scopes =
           for {descriptor, matches} <- candidates,
               descriptor = Map.put(descriptor, :arity, call_arity(descriptor, arities)),
-              {document, context} <- matches,
-              reduce: %__MODULE__{} do
-            scope -> apply_call_context(scope, document, descriptor, context, cursor_env, env)
+              reduce: [] do
+            scopes -> apply_call_contexts(scopes, descriptor, matches, cursor_env, env)
           end
 
-        if scope.id == nil, do: :error, else: {:ok, scope}
+        if scopes == [], do: :error, else: {:ok, scopes}
 
       _ ->
         :error
     end
   end
 
-  defp find_context(documents, fun) do
-    Enum.find_value(documents, fn document ->
-      case Enum.find(document.contexts, fun) do
-        nil -> nil
-        context -> {document, context}
-      end
-    end)
+  defp find_contexts(documents, fun) do
+    for {_key, document} <- documents,
+        context <- Enum.filter(document.contexts, fun),
+        do: {document, context}
   end
 
-  defp apply_call_context(scope, document, descriptor, context, cursor_env, env) do
-    if target?(descriptor, context.mfa, scope.entries, cursor_env, env) do
-      argument = if match?({:argument, _}, context_position(context)), do: descriptor.argument
+  defp apply_call_contexts(scopes, descriptor, matches, cursor_env, env) do
+    entries = Enum.flat_map(scopes, & &1.entries)
 
-      %__MODULE__{
-        argument: argument,
-        arguments: descriptor.arguments,
-        call: descriptor.container,
-        cursor_env: cursor_env,
-        target: context.mfa
-      }
-      |> enter(document, context)
-      |> follow_value_scopes(argument)
-    else
-      scope
+    scope = %__MODULE__{
+      arguments: descriptor.arguments,
+      call: descriptor.container,
+      cursor_env: cursor_env
+    }
+
+    matches
+    |> Enum.filter(fn {_document, context} ->
+      target?(descriptor, context.mfa, entries, cursor_env, env)
+    end)
+    |> Enum.split_with(fn {_document, context} -> is_map_key(context, :block) end)
+    |> case do
+      {[], []} ->
+        scopes
+
+      {[], contexts} ->
+        %{scope | argument: descriptor.argument}
+        |> enter_all(contexts)
+        |> Enum.flat_map(&follow_value_scopes/1)
+
+      # Blocks are inside the last argument, so their contexts are the innermost.
+      {contexts, _arguments} ->
+        enter_all(scope, contexts)
     end
+  end
+
+  defp enter_all(scope, contexts) do
+    for {document, context} <- contexts,
+        do: enter(%{scope | target: context[:mfa]}, document, context)
   end
 
   defp enter(%__MODULE__{} = scope, document, %{scope: id}) do
@@ -166,19 +196,17 @@ defmodule Expert.Integrations.SemanticMetadata.CursorScope do
     %{scope | document: document, id: id, entries: entries, data: Map.get(selected, :data, [])}
   end
 
-  defp follow_value_scopes(scope, nil), do: scope
-
-  defp follow_value_scopes(scope, argument) do
-    case Ast.keyword_path_at_cursor(argument) do
-      {:ok, path} -> Enum.reduce_while(path, scope, &follow_keyword/2)
-      :error -> scope
+  defp follow_value_scopes(scope) do
+    case Ast.keyword_path_at_cursor(scope.argument) do
+      {:ok, path} -> Enum.reduce_while(path, [scope], &follow_keyword/2)
+      :error -> [scope]
     end
   end
 
-  defp follow_keyword(key, scope) do
+  defp follow_keyword(key, [scope]) do
     case Enum.find(scope.entries, &(&1.kind == :keyword and Atom.to_string(&1.name) == key)) do
-      %{value_scope: id} -> {:cont, enter(scope, scope.document, %{scope: id})}
-      _entry -> {:halt, %__MODULE__{}}
+      %{value_scope: id} -> {:cont, [enter(scope, scope.document, %{scope: id})]}
+      _entry -> {:halt, []}
     end
   end
 
