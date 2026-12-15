@@ -84,7 +84,7 @@ defmodule Expert.Search.Indexer.Paths do
   end
 
   defp source_files(root, excluded) do
-    excluded = MapSet.new(excluded, &Forge.Path.normalize/1)
+    excluded = MapSet.new(excluded ++ git_ignored(root), &Forge.Path.normalize/1)
 
     root
     |> Forge.Path.normalize()
@@ -93,6 +93,22 @@ defmodule Expert.Search.Indexer.Paths do
     |> Forge.Path.native_paths()
     |> Enum.uniq()
   end
+
+  # A root inside an ignored directory is indexed whole, since its enclosing
+  # repository ignores every file in it.
+  defp git_ignored(root) do
+    with git when is_binary(git) <- System.find_executable("git"),
+         {_, 1} <- git(git, root, ~w(check-ignore --quiet .)),
+         {output, 0} <-
+           git(git, root, ~w(ls-files --others --ignored --exclude-standard --directory -z)) do
+      for path <- String.split(output, <<0>>, trim: true),
+          do: Path.join(root, String.trim_trailing(path, "/"))
+    else
+      _ -> []
+    end
+  end
+
+  defp git(git, root, args), do: System.cmd(git, args, cd: root, stderr_to_stdout: true)
 
   defp source_files_in(dir, excluded) do
     case File.ls(dir) do

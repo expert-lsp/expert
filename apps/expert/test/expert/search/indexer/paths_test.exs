@@ -96,6 +96,31 @@ defmodule Expert.Search.Indexer.PathsTest do
     end
 
     @tag :tmp_dir
+    test "skips files the project's git repository ignores", %{tmp_dir: root} do
+      git_init!(root, "tmp/\n*.generated.ex\n")
+      source = native_join([root, "lib", "source.ex"])
+      ignored_directory_file = native_join([root, "tmp", "scratch.ex"])
+      ignored_file = native_join([root, "lib", "schema.generated.ex"])
+      write_file!(source, "fixture")
+      write_file!(ignored_directory_file, "fixture")
+      write_file!(ignored_file, "fixture")
+      project = root |> Forge.Document.Path.to_uri() |> Project.bare()
+      paths = Paths.for_project(project, fn _ -> flunk("Bare discovery must be local") end)
+      assert paths.source_paths == [source]
+    end
+
+    @tag :tmp_dir
+    test "indexes a project inside a directory its repository ignores", %{tmp_dir: tmp_dir} do
+      git_init!(tmp_dir, "scratch/\n")
+      root = native_join([tmp_dir, "scratch"])
+      source = native_join([root, "lib", "source.ex"])
+      write_file!(source, "fixture")
+      project = root |> Forge.Document.Path.to_uri() |> Project.bare()
+      paths = Paths.for_project(project, fn _ -> flunk("Bare discovery must be local") end)
+      assert paths.source_paths == [source]
+    end
+
+    @tag :tmp_dir
     test "does not include project-local default build files", %{tmp_dir: tmp_dir} do
       with_env("MIX_BUILD_PATH", native_join([tmp_dir, ".expert", "build", "dev"]))
 
@@ -285,6 +310,12 @@ defmodule Expert.Search.Indexer.PathsTest do
     File.mkdir_p!(Path.dirname(path))
     File.write!(path, contents)
     path
+  end
+
+  defp git_init!(root, gitignore) do
+    File.mkdir_p!(root)
+    {_output, 0} = System.cmd("git", ["init", "--quiet"], cd: root)
+    write_file!(Path.join(root, ".gitignore"), gitignore)
   end
 
   defp native_join(path_segments) do
