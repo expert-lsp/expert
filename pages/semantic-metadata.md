@@ -1,5 +1,8 @@
 # Semantic metadata
 
+> [!WARNING]
+> This feature is experimental and may have breaking changes in any release.
+
 Functions and macros often accept arguments that follow rules the compiler
 doesn't check: the keys of an options list, the functions available inside a
 query, the values of a field type. Semantic metadata describes these rules as
