@@ -4,6 +4,7 @@ defmodule Expert.Project.EngineRuntime do
   alias Expert.Configuration
   alias Expert.EngineNode
   alias Expert.EngineSupervisor
+  alias Expert.Project.Extensions
   alias Expert.Project.Intelligence
   alias Expert.Project.Node
   alias Expert.Project.SearchListener
@@ -29,7 +30,8 @@ defmodule Expert.Project.EngineRuntime do
       {EngineSupervisor, project},
       {Node, project},
       {Intelligence, project},
-      {SearchListener, project}
+      {SearchListener, project},
+      {Extensions, project}
     ]
 
     Supervisor.init(children, strategy: :rest_for_one)

@@ -194,4 +194,28 @@ defmodule Expert.Project.DiagnosticsTest do
                       }}
     end
   end
+
+  describe "extension diagnostics" do
+    setup [:with_patched_transport]
+
+    test "it clears them when the engine starts again", %{project: project} do
+      document = open_file(project, "defmodule Foo")
+
+      Diagnostics.replace_extension_diagnostics(project, {"lint", :lint}, %{
+        document.uri => [diagnostic(document.uri)]
+      })
+
+      assert_receive {:transport,
+                      %TextDocumentPublishDiagnostics{
+                        params: %PublishDiagnosticsParams{diagnostics: [_diagnostic]}
+                      }}
+
+      Diagnostics.register(project)
+
+      assert_receive {:transport,
+                      %TextDocumentPublishDiagnostics{
+                        params: %PublishDiagnosticsParams{diagnostics: []}
+                      }}
+    end
+  end
 end

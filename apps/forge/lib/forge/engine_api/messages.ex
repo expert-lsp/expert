@@ -12,6 +12,8 @@ defmodule Forge.EngineApi.Messages do
     diagnostics: [],
     elapsed_ms: 0
 
+  defrecord :extension_projects, project: nil, mix_projects: []
+
   defrecord :filesystem_event, project: nil, uri: nil, event_type: nil
 
   defrecord :file_changed, uri: nil, from_version: nil, to_version: nil, open?: false
@@ -63,6 +65,12 @@ defmodule Forge.EngineApi.Messages do
             build_number: non_neg_integer(),
             status: compile_status,
             elapsed_ms: non_neg_integer
+          )
+
+  @type extension_projects ::
+          record(:extension_projects,
+            project: Forge.Project.t(),
+            mix_projects: [map()]
           )
 
   @type filesystem_event ::

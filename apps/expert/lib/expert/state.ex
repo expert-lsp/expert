@@ -8,6 +8,7 @@ defmodule Expert.State do
   alias Expert.EngineApi
   alias Expert.Project
   alias Expert.Project.EngineRuntime
+  alias Expert.Project.Extensions
   alias Expert.Project.Store
   alias Expert.Provider.Handlers
   alias Forge.Document
@@ -192,6 +193,7 @@ defmodule Expert.State do
             )
 
           EngineApi.broadcast(context.project, updated_message)
+          Extensions.notify(context.project, :did_change, updated_source)
 
           if Configuration.compile_on_type?() do
             EngineApi.compile_document(context.project, updated_source)
@@ -220,6 +222,8 @@ defmodule Expert.State do
     case Document.Store.open(uri, text, version, language_id) do
       :ok ->
         Logger.info("Opened #{uri}")
+        context = Lookup.resolve(uri, Store.projects())
+        Extensions.notify(context.project, :did_open, context.document)
 
         if !EngineRuntime.available?(project) do
           Expert.Project.Diagnostics.publish_parse_diagnostics(project, uri)
@@ -244,6 +248,7 @@ defmodule Expert.State do
           Expert.Project.Diagnostics.clear_file_diagnostics(context.project, uri)
         end
 
+        Extensions.notify(context.project, :did_close, context.document)
         {:ok, state}
 
       error ->
@@ -261,6 +266,8 @@ defmodule Expert.State do
 
     case Document.Store.save(uri) do
       :ok ->
+        Extensions.notify(context.project, :did_save, context.document)
+
         case context do
           %Context{project: %Project{kind: :mix} = project} ->
             if EngineRuntime.available?(project) do
