@@ -23,17 +23,25 @@ defmodule Expert.Integrations.SemanticMetadata.Completion do
     with false <- Env.in_context?(env, :comment),
          {:ok, [_ | _] = documents, cursor_path} <-
            SemanticMetadata.documents_at(env.project, env.analysis, env.position),
-         {:ok, scopes} <- CursorScope.at(env, cursor_path, documents) do
+         [_ | _] = scopes <- CursorScope.at(env, cursor_path, documents) do
       complete_scopes(scopes, cursor_path, env)
     else
       _ -> %Result{}
     end
   end
 
+  # A call handler that overrides completion also overrides the language scopes.
   defp complete_scopes(scopes, cursor_path, env) do
-    case Handlers.complete(scopes, cursor_path, env) do
-      %Result{mode: :delegate} = delegation -> delegation
-      provided -> merge(static_candidates(scopes, env), provided)
+    {language, innermost} =
+      Enum.split_with(scopes, &match?(%CursorScope{target: nil, sigil: nil}, &1))
+
+    case Handlers.complete(innermost, cursor_path, env) do
+      %Result{mode: :augment} = provided ->
+        provided = Handlers.combine([provided, Handlers.complete(language, cursor_path, env)])
+        merge(static_candidates(scopes, env), provided)
+
+      provided ->
+        merge(static_candidates(innermost, env), provided)
     end
   end
 
@@ -60,6 +68,7 @@ defmodule Expert.Integrations.SemanticMetadata.Completion do
 
   defp existing_keyword?(_entry, _existing), do: false
 
+  defp merge(_static, %Result{mode: :delegate} = delegation), do: delegation
   defp merge([], %Result{} = provided), do: provided
 
   defp merge(static, %Result{} = provided),

@@ -42,16 +42,18 @@ defmodule Expert.Integrations.SemanticMetadata.CursorScope do
     entries: []
   ]
 
-  # The innermost context applies, with the scopes of every document that has it.
-  # In Elixir that is a sigil or a call, and the language context covers the code
-  # outside of them.
+  # The innermost sigil or call context applies, with the scopes of every document
+  # that has it. In Elixir, the language scopes follow the ones of a call.
   def at(%Env{document: %{language_id: language_id}} = env, cursor_path, documents)
       when language_id in @elixir_language_ids do
-    with :error <- code_scopes(documents, cursor_path, env), do: language_scopes(documents, env)
+    with [] <- sigil_scopes(documents, cursor_path, env),
+         do: call_scopes(documents, cursor_path, env) ++ language_scopes(documents, env)
   end
 
   def at(%Env{} = env, cursor_path, documents) do
-    with :error <- language_scopes(documents, env), do: code_scopes(documents, cursor_path, env)
+    with [] <- language_scopes(documents, env),
+         [] <- sigil_scopes(documents, cursor_path, env),
+         do: call_scopes(documents, cursor_path, env)
   end
 
   # Several documents can have the same entry, so we keep the first one with docs.
@@ -86,15 +88,8 @@ defmodule Expert.Integrations.SemanticMetadata.CursorScope do
   defp language_scopes(documents, %Env{} = env) do
     language_id = env.document.language_id
 
-    case find_contexts(documents, &match?(%{language_id: ^language_id}, &1)) do
-      [] -> :error
-      contexts -> {:ok, enter_all(%__MODULE__{}, contexts)}
-    end
-  end
-
-  defp code_scopes(documents, cursor_path, env) do
-    with :error <- sigil_scopes(documents, cursor_path, env),
-         do: call_scopes(documents, cursor_path, env)
+    contexts = find_contexts(documents, &match?(%{language_id: ^language_id}, &1))
+    enter_all(%__MODULE__{}, contexts)
   end
 
   defp sigil_scopes(documents, cursor_path, %Env{} = env) do
@@ -102,9 +97,9 @@ defmodule Expert.Integrations.SemanticMetadata.CursorScope do
          {:ok, sigil} <- sigil_at(env.analysis, env.position, cursor_path),
          [_ | _] = contexts <- find_contexts(documents, &(&1[:sigil] == sigil.name)) do
       cursor_env = EngineApi.cursor_env(env.project, env.document, env.position)
-      {:ok, enter_all(%__MODULE__{sigil: sigil, cursor_env: cursor_env}, contexts)}
+      enter_all(%__MODULE__{sigil: sigil, cursor_env: cursor_env}, contexts)
     else
-      _ -> :error
+      _ -> []
     end
   end
 
@@ -137,17 +132,14 @@ defmodule Expert.Integrations.SemanticMetadata.CursorScope do
         cursor_env = EngineApi.cursor_env(env.project, env.document, env.position)
         arities = call_arities(env.analysis.ast)
 
-        scopes =
-          for {descriptor, matches} <- candidates,
-              descriptor = Map.put(descriptor, :arity, call_arity(descriptor, arities)),
-              reduce: [] do
-            scopes -> apply_call_contexts(scopes, descriptor, matches, cursor_env, env)
-          end
-
-        if scopes == [], do: :error, else: {:ok, scopes}
+        for {descriptor, matches} <- candidates,
+            descriptor = Map.put(descriptor, :arity, call_arity(descriptor, arities)),
+            reduce: [] do
+          scopes -> apply_call_contexts(scopes, descriptor, matches, cursor_env, env)
+        end
 
       _ ->
-        :error
+        []
     end
   end
 

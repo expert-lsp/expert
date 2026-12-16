@@ -501,6 +501,25 @@ defmodule Expert.Integrations.SemanticMetadata.CompletionTest do
     put_documents(project, [
       query_document(),
       %{
+        contexts: [%{sigil: "q", scope: :markup}],
+        scopes: %{markup: %{entries: [%{kind: :literal, value: :button}]}}
+      }
+    ])
+
+    assert labels(complete(project, "My.Query.from(User, |)")) == ["limit", "where"]
+    assert labels(complete(project, ~S[My.Query.from(User, where: ~q(a |))])) == [":button"]
+
+    assert labels(complete(project, ~S[x = ~q(👍🏽 #{My.Query.from(User, |)})])) ==
+             ["limit", "where"]
+
+    assert labels(complete(project, ~S[x = ~q(a #{b} |)])) == [":button"]
+    assert labels(complete(project, ~S[x = ~q(a #{~q(b |)})])) == [":button"]
+  end
+
+  test "applies a language context to the code in and around calls", %{project: project} do
+    put_documents(project, [
+      query_document(),
+      %{
         contexts: [
           %{language_id: "elixir", scope: :document},
           %{sigil: "q", scope: :markup}
@@ -513,14 +532,13 @@ defmodule Expert.Integrations.SemanticMetadata.CompletionTest do
     ])
 
     assert labels(complete(project, "x = |")) == [":page"]
-    assert labels(complete(project, "My.Query.from(User, |)")) == ["limit", "where"]
+    assert labels(complete(project, "My.Query.from(User, |)")) == [":page", "limit", "where"]
+
+    assert labels(complete(project, "My.Query.from(User, where: |)")) ==
+             [":page", "coalesce/2"]
+
     assert labels(complete(project, ~S[My.Query.from(User, where: ~q(a |))])) == [":button"]
-
-    assert labels(complete(project, ~S[x = ~q(👍🏽 #{My.Query.from(User, |)})])) ==
-             ["limit", "where"]
-
-    assert labels(complete(project, ~S[x = ~q(a #{b} |)])) == [":button"]
-    assert labels(complete(project, ~S[x = ~q(a #{~q(b |)})])) == [":button"]
+    assert labels(complete(project, ~S[x = ~q(a #{|})])) == [":page"]
   end
 
   defp labels(%Result{mode: :augment, candidates: candidates, incomplete?: true}) do
