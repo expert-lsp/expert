@@ -886,6 +886,39 @@ defmodule Expert.Search.IndexerTest do
     end
 
     @tag :tmp_dir
+    test "locates definitions of fetched dependencies in the project's deps", %{tmp_dir: tmp_dir} do
+      %{dep_file: dep_file, module: module, project: project} =
+        with_fetched_beam_dependency(tmp_dir)
+
+      start_registry(project)
+
+      entries = create_index(project)
+
+      assert %Entry{path: ^dep_file} =
+               Enum.find(entries, &(&1.subject == Forge.Formats.mfa(module, :public_fun, 0)))
+    end
+
+    @tag :tmp_dir
+    test "indexes a fetched dependency after the project gets its source", %{tmp_dir: tmp_dir} do
+      %{dep_file: dep_file, module: module, project: project} =
+        with_fetched_beam_dependency(tmp_dir)
+
+      start_registry(project)
+      source = File.read!(dep_file)
+      File.rm!(dep_file)
+
+      entries = create_index(project)
+      refute Enum.any?(entries, &(&1.subject == inspect(module)))
+
+      File.write!(dep_file, source)
+
+      assert {entries, _cleared_paths} = update_index(project)
+
+      assert %Entry{path: ^dep_file} =
+               Enum.find(entries, &(&1.subject == Forge.Formats.mfa(module, :public_fun, 0)))
+    end
+
+    @tag :tmp_dir
     test "refreshes dependency definitions after recompilation", %{tmp_dir: tmp_dir} do
       %{beam_path: beam_path, dep_file: dep_file, module: module, project: project} =
         with_beam_dependency(tmp_dir, rewrite_source?: false)
@@ -1484,6 +1517,20 @@ end")
     with_compiled_beam_dependency(tmp_dir, modules, dep_source, opts)
   end
 
+  defp with_fetched_beam_dependency(tmp_dir) do
+    context = with_beam_dependency(tmp_dir, rewrite_source?: false)
+
+    fetched_file =
+      Path.join([Project.deps_path(context.project), "beam_dep", "lib", "beam_dep_module.ex"])
+
+    File.mkdir_p!(Path.dirname(fetched_file))
+    File.cp!(context.dep_file, fetched_file)
+    Code.compiler_options(ignore_module_conflict: true)
+    compile_to_path!([fetched_file], Path.dirname(context.beam_path))
+
+    context
+  end
+
   defp default_dep_source(modules) do
     Enum.map_join(modules, "\n", fn module ->
       """
@@ -1630,7 +1677,7 @@ end")
       |> Project.new()
       |> Project.set_project_module(project_module)
 
-    {:ok, deps_root} = Engine.Mix.in_project(project, fn _ -> Mix.Project.deps_path() end)
+    deps_root = Path.join(app_root, "deps")
     {:ok, build_path} = Engine.Mix.in_project(project, fn _ -> Mix.Project.build_path() end)
     dep_root = Path.join(deps_root, "beam_dep")
     dep_file = Forge.Path.native(Path.join([dep_root, "lib", "beam_dep_module.ex"]))
@@ -1731,7 +1778,7 @@ end")
       |> Project.new()
       |> Project.set_project_module(project_module)
 
-    {:ok, deps_root} = Engine.Mix.in_project(project, fn _ -> Mix.Project.deps_path() end)
+    deps_root = Path.join(app_root, "deps")
     {:ok, build_path} = Engine.Mix.in_project(project, fn _ -> Mix.Project.build_path() end)
 
     direct_dep_root = Path.join(deps_root, Atom.to_string(direct_dep_app))
