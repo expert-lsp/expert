@@ -65,7 +65,7 @@ defmodule Expert.Integrations.SemanticMetadata do
     with {:ok, [_ | _] = documents, cursor_path} <- documents_at(project, analysis, position),
          {:ok, env} <- Env.new(project, analysis, position),
          false <- Env.in_context?(env, :comment) or Env.in_context?(env, :string),
-         {:ok, scopes} <- CursorScope.at(env, cursor_path, documents) do
+         [_ | _] = scopes <- CursorScope.at(env, cursor_path, documents) do
       {identifier, range} = identifier_at(env)
 
       {:ok,

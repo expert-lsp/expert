@@ -147,8 +147,8 @@ A context selects a scope at the positions it matches. There are four kinds of
 contexts: function argument, function block, language, and sigil contexts.
 
 Contexts can be nested, as in a sigil inside the argument of a call. The
-innermost context around a position selects its scope. Here, `active` is in the
-context of the argument, and `a = 1` in the context of the sigil:
+innermost call or sigil with a context selects the scope. Here, `active` is in
+the context of the argument, and `a = 1` in the context of the sigil:
 
 ```elixir
 My.Query.from(User, where: active)
@@ -187,7 +187,7 @@ different scopes. An entry that is in several documents, such as `:where` above,
 counts as one entry. Its documentation is the first `:doc` in document order,
 and the value scopes of all of them apply to its value.
 
-In a function context, the documents of the module that defines the function
+In the contexts of a call, the documents of the module that defines the function
 come first. The other documents are in the order of the names of their modules.
 
 ### Function argument context
@@ -262,7 +262,10 @@ This context selects `:template` in `my-template` documents:
 ```
 
 In documents of other languages, the scope applies everywhere. In Elixir
-documents, it applies outside of function and sigil contexts.
+documents, it applies to all the code, including the arguments and blocks of
+calls that have their own contexts. There, both scopes apply, and the entries and
+handlers of the call come first. It does not apply to the text of a sigil that
+has a context.
 
 ### Sigil context
 
@@ -698,7 +701,9 @@ completions are the entries of the scope, so a scope without entries has no
 completions.
 
 With [several handlers](#several-handlers), the mode is `:override` when any
-result has it, and the list is incomplete when any result is.
+result has it, and the list is incomplete when any result is. An `:override` from
+a handler of a call also leaves out the entries and items of
+[language contexts](#language-context).
 
 #### Delegating completion
 
@@ -837,9 +842,9 @@ determine. In the router of [Resolve](#resolve), `PageController` is a
 reference to `MyApp.Web.PageController`, so the references of
 `MyApp.Web.PageController` include it.
 
-References handlers are called only for the code inside the function contexts
-of their document. The request lists the calls in the project that match those
-contexts, and the handlers are not called when there are none. References
+References handlers are called only for the calls that match the contexts of
+their document. The request lists those calls in the project, and the handlers
+are not called when there are none. References
 outside those calls, including inside language and sigil contexts, are not
 part of the references facet.
 
