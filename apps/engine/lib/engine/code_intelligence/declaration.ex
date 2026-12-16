@@ -263,10 +263,10 @@ defmodule Engine.CodeIntelligence.Declaration do
   end
 
   defp to_location(%SenseLocation{file: file} = location, _document) when is_binary(file) do
-    uri = Document.Path.ensure_uri(file)
-
-    case Document.Store.open_temporary(uri) do
-      {:ok, document} -> [Location.new(to_range(location, document), document)]
+    with {:ok, file} <- Engine.Mix.fetch_project_file(file),
+         {:ok, document} <- Document.Store.open_temporary(Document.Path.ensure_uri(file)) do
+      [Location.new(to_range(location, document), document)]
+    else
       _error -> []
     end
   end

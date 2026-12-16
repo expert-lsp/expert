@@ -140,6 +140,46 @@ defmodule Expert.Search.Indexer.PathsTest do
     end
 
     @tag :tmp_dir
+    test "does not include project-local default deps files", %{tmp_dir: tmp_dir} do
+      source_file = native_join([tmp_dir, "lib", "source_file.ex"])
+      deps_file = native_join([tmp_dir, "deps", "dependency", "lib", "dependency.ex"])
+
+      write_mix_project!(
+        tmp_dir,
+        "DefaultDepsPathIndexerTest.MixProject",
+        ~s([app: :default_deps_path_indexer_test, version: "0.1.0"])
+      )
+
+      write_file!(source_file, "defmodule SourceFile do end")
+      write_file!(deps_file, "defmodule Dependency do end")
+
+      project = tmp_dir |> Forge.Document.Path.to_uri() |> Project.new()
+
+      assert source_file in source_paths(project)
+      refute deps_file in source_paths(project)
+    end
+
+    @tag :tmp_dir
+    test "does not include files under a configured deps path", %{tmp_dir: tmp_dir} do
+      source_file = native_join([tmp_dir, "lib", "source_file.ex"])
+      deps_file = native_join([tmp_dir, "custom_deps", "dependency", "lib", "dependency.ex"])
+
+      write_mix_project!(
+        tmp_dir,
+        "ConfiguredDepsPathIndexerTest.MixProject",
+        ~s([app: :configured_deps_path_indexer_test, version: "0.1.0", deps_path: "custom_deps"])
+      )
+
+      write_file!(source_file, "defmodule SourceFile do end")
+      write_file!(deps_file, "defmodule Dependency do end")
+
+      project = tmp_dir |> Forge.Document.Path.to_uri() |> Project.new()
+
+      assert source_file in source_paths(project)
+      refute deps_file in source_paths(project)
+    end
+
+    @tag :tmp_dir
     test "does not include files under MIX_BUILD_ROOT", %{tmp_dir: tmp_dir} do
       build_root = native_join([tmp_dir, "custom_build_root"])
       with_env("MIX_BUILD_ROOT", build_root)
