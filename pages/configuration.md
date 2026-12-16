@@ -31,3 +31,41 @@ Expert supports the following configuration options.
 | `erlangExecutablePath` | string | `null` | Path to the Erlang `erl` executable Expert should use when resolving the project Erlang runtime. Sending `null` clears the override. Expert uses the path as provided and does not validate it. |
 | `autoFetchDependencies` | boolean | `true` | Automatically run `mix deps.get` when project engine startup fails because dependencies are missing or stale. |
 | `compileOnType` | boolean | `true` | Compile eligible open documents after each change to provide file-level diagnostics. Disable this to avoid transient compiler diagnostics while typing.
+
+## Extensions
+
+[Extensions](extensions.md) that a project's dependencies define are enabled
+automatically. A project can disable them under the `:expert` key of
+`project/0` in its `mix.exs`:
+
+```elixir
+def project do
+  [
+    app: :my_app,
+    deps: deps(),
+    expert: [
+      extensions: [
+        expert_credo: false,
+        my_lint: [did_open: false]
+      ]
+    ]
+  ]
+end
+```
+
+Each key of `:extensions` is the application that defines an extension. `false`
+disables the extension, and a keyword list disables the document facets set to
+`false`, such as `:did_change` or `:did_save`. Saved changes to these settings
+apply after the next build.
+
+`did_change: [delay: milliseconds]` sets the time without changes to a document
+before the handlers of `:did_change` run, and overrides the extension's default:
+
+```elixir
+expert: [extensions: [my_lint: [did_change: [delay: 1_000]]]]
+```
+
+In an umbrella, each child's `mix.exs` can set `:extensions` too. A child's
+setting for an application replaces the root's for the documents of that
+child. An extension applies to a child only when the child depends on its
+application.

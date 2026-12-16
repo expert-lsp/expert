@@ -234,8 +234,10 @@ defmodule Engine.Mix do
   def extension_projects(%Project{kind: :mix} = project) do
     in_project(project, fn _project_module ->
       root_path = Project.root_path(project)
-      app = Mix.Project.config()[:app]
-      root = mix_project(app, root_path, List.wrap(app) ++ Mix.Project.deps_apps())
+      config = Mix.Project.config()
+      settings = extensions(config)
+      app = config[:app]
+      root = mix_project(app, root_path, List.wrap(app) ++ Mix.Project.deps_apps(), settings)
 
       # The index finds the extensions of the whole umbrella, but not which children
       # depend on them, and an extension only applies to the children that do.
@@ -243,7 +245,7 @@ defmodule Engine.Mix do
         for {app, path} <- Mix.Project.apps_paths() || %{} do
           path = Path.expand(path, root_path)
           dependencies = Map.keys(Mix.Project.deps_tree(parents: [app]))
-          mix_project(app, path, dependencies)
+          mix_project(app, path, dependencies, Map.merge(settings, child_extensions(app, path)))
         end
 
       [root | children]
@@ -252,12 +254,28 @@ defmodule Engine.Mix do
 
   def extension_projects(%Project{}), do: {:ok, []}
 
-  defp mix_project(app, path, dependencies) do
+  defp mix_project(app, path, dependencies, settings) do
     %{
       app: app && Atom.to_string(app),
       path: path,
-      dependencies: Enum.map(dependencies, &Atom.to_string/1)
+      dependencies: Enum.map(dependencies, &Atom.to_string/1),
+      settings: settings
     }
+  end
+
+  defp child_extensions(app, path) do
+    Engine.with_lock(Engine.Mix.StackMutation, fn ->
+      Mix.Project.in_project(app, path, fn _module -> extensions(Mix.Project.config()) end)
+    end)
+  end
+
+  # Releases rename the `:expert` atom, so we build the key from a string.
+  defp extensions(config) do
+    expert = Keyword.get(config, String.to_atom("expert"), [])
+
+    for {app, setting} <- Keyword.get(expert, :extensions, []),
+        into: %{},
+        do: {Atom.to_string(app), setting}
   end
 
   def deps_formatter_opts do

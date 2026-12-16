@@ -59,7 +59,8 @@ defmodule Expert.Project.Extension do
 
   def handle_cast({:did_change, %Document{uri: uri} = document}, %State{} = state) do
     registrations = registrations(state.config, :did_change, document)
-    delay = Handlers.delay(registrations, @change_delay_millis)
+    mix_project = mix_project(state.config, document)
+    delay = Handlers.delay(mix_project, :did_change, registrations, @change_delay_millis)
     timer = :erlang.start_timer(delay, self(), uri)
 
     # Changes can move the text of these diagnostics, so we clear them until a handler runs again.
@@ -232,7 +233,8 @@ defmodule Expert.Project.Extension do
 
   defp project_request(%State{project: project, config: config}) do
     projects =
-      for %{app: app, path: path, enabled?: true} <- config.mix_projects,
+      for %{app: app, path: path, setting: setting} <- config.mix_projects,
+          setting,
           do: %{app: app, path: path}
 
     %{root_path: Project.root_path(project), projects: projects}
@@ -252,7 +254,7 @@ defmodule Expert.Project.Extension do
 
     for %{"handler" => {_module, _function, 1}, "documents" => selectors} = registration <-
           Map.get(config.facets, Atom.to_string(facet), []),
-        mix_project.enabled?,
+        Handlers.enabled?(mix_project, facet),
         is_list(selectors) and %{"language_id" => language_id} in selectors,
         do: registration
   end
