@@ -27,4 +27,8 @@ defmodule Forge.Ast.Detection.FunctionCaptureTest do
   test "is not detected if the capture is in the body of a for" do
     refute_detected ~q[for x <- Enum.map(1..10, String.)]
   end
+
+  test "is not detected after an integer that starts the document" do
+    refute_detected ~q[1; String.upc]
+  end
 end

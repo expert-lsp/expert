@@ -5,6 +5,9 @@ defmodule Expert.CodeIntelligence.Completion do
   alias Expert.Configuration
   alias Expert.EngineApi
   alias Expert.Integrations
+  alias Expert.Integrations.SemanticMetadata
+  alias Expert.Integrations.SemanticMetadata.Completion.Result
+  alias Expert.Integrations.SemanticMetadata.Positions
   alias Expert.Project.Intelligence
   alias Forge.Ast.Analysis
   alias Forge.Ast.Env
@@ -34,25 +37,26 @@ defmodule Expert.CodeIntelligence.Completion do
         %Position{} = position,
         %CompletionContext{} = context
       ) do
+    complete(project, analysis, position, context, false)
+  end
+
+  defp complete(project, analysis, position, context, delegated?) do
     case Env.new(project, analysis, position) do
       {:ok, env} ->
-        hex_context =
-          if Hex.project_file?(project, analysis.document) do
-            case Hex.Context.detect(analysis, position) do
-              {:ok, ctx} -> ctx
-              :error -> nil
-            end
-          end
+        case SemanticMetadata.complete(env) do
+          %Result{mode: :delegate} when delegated? ->
+            complete_regular(context, env, %Result{})
 
-        hex_items = hex_items_for_context(hex_context, project, env)
-        {regular_items, contextual_incomplete?} = completions(project, env, context)
-        all = hex_items ++ regular_items
-        log_candidates(all)
+          %Result{mode: :delegate, delegate: delegated_source} ->
+            {delegated_analysis, delegated_position} =
+              Positions.delegated(analysis, delegated_source, position)
 
-        if not is_nil(hex_context) or contextual_incomplete? do
-          %CompletionList{items: all, is_incomplete: true}
-        else
-          maybe_to_completion_list(all)
+            project
+            |> complete(delegated_analysis, delegated_position, context, true)
+            |> to_original_document(delegated_analysis.document, analysis.document)
+
+          semantic_result ->
+            complete_regular(context, env, semantic_result)
         end
 
       {:error, _} = error ->
@@ -60,6 +64,47 @@ defmodule Expert.CodeIntelligence.Completion do
         maybe_to_completion_list()
     end
   end
+
+  defp complete_regular(context, %Env{project: project} = env, %Result{} = semantic_result) do
+    hex_context =
+      if Hex.project_file?(project, env.document) do
+        case Hex.Context.detect(env.analysis, env.position) do
+          {:ok, ctx} -> ctx
+          :error -> nil
+        end
+      end
+
+    hex_items = hex_items_for_context(hex_context, project, env)
+
+    {regular_items, contextual_incomplete?} =
+      semantic_completions(project, env, context, semantic_result)
+
+    all = hex_items ++ regular_items
+    log_candidates(all)
+
+    if not is_nil(hex_context) or contextual_incomplete? do
+      %CompletionList{items: all, is_incomplete: true}
+    else
+      maybe_to_completion_list(all)
+    end
+  end
+
+  defp to_original_document(%CompletionList{items: items} = list, delegated, document),
+    do: %CompletionList{list | items: to_original_document(items, delegated, document)}
+
+  defp to_original_document(items, delegated, document) when is_list(items),
+    do: Enum.map(items, &item_to_original_document(&1, delegated, document))
+
+  defp item_to_original_document(
+         %CompletionItem{text_edit: %Changes{edits: %Edit{range: range} = edit}} = item,
+         delegated,
+         document
+       ) do
+    edit = %Edit{edit | range: Positions.from_delegated(range, delegated, document)}
+    %CompletionItem{item | text_edit: Changes.new(document, edit)}
+  end
+
+  defp item_to_original_document(item, _delegated, _document), do: item
 
   defp hex_items_for_context(nil, _project, _env), do: []
 
@@ -80,6 +125,19 @@ defmodule Expert.CodeIntelligence.Completion do
       end)
 
     Logger.info([log_iolist, "]"])
+  end
+
+  defp semantic_completions(_project, env, _context, %Result{mode: :override} = result),
+    do: {translate_semantic_candidates(result.candidates, env), result.incomplete?}
+
+  defp semantic_completions(project, env, context, %Result{} = result) do
+    items = translate_semantic_candidates(result.candidates, env)
+    labels = MapSet.new(items, & &1.label)
+    {other_items, incomplete?} = completions(project, env, context)
+
+    {Enum.map(items, &Builder.set_sort_scope(&1, "000")) ++
+       Enum.reject(other_items, &MapSet.member?(labels, &1.label)),
+     incomplete? or result.incomplete?}
   end
 
   defp completions(%Project{} = project, %Env{} = env, %CompletionContext{} = context) do
@@ -119,6 +177,43 @@ defmodule Expert.CodeIntelligence.Completion do
   end
 
   defp wrap_list_item(item), do: item
+
+  defp translate_semantic_candidates(candidates, env) do
+    hint_start =
+      case Code.Fragment.cursor_context(env.prefix) do
+        # nothing typed: from(User, |
+        :expr -> env.position.character
+        # nothing typed after the name of a call: from(|
+        {:local_call, _name} -> env.position.character
+        # an alias with its qualifier: Ecto.En|
+        {:alias, alias} -> env.position.character - length(alias)
+        _context -> nil
+      end
+
+    candidates
+    |> Enum.flat_map(fn candidate ->
+      case Translatable.translate(candidate, Builder, env) do
+        :skip -> []
+        items -> items |> List.wrap() |> Enum.map(&replace_hint(&1, candidate, hint_start))
+      end
+    end)
+    |> Enum.uniq_by(&{&1.label, &1.kind})
+  end
+
+  defp replace_hint(item, _candidate, nil), do: item
+  defp replace_hint(item, %Candidate.Generic{range: {_, _, _}}, _hint_start), do: item
+
+  defp replace_hint(
+         %CompletionItem{text_edit: %Changes{edits: %Edit{range: range} = edit} = changes} = item,
+         _candidate,
+         hint_start
+       ) do
+    start = Position.new(changes.document, range.start.line, hint_start)
+    edit = %Edit{edit | range: %{range | start: start}}
+    %CompletionItem{item | text_edit: Changes.new(changes.document, edit)}
+  end
+
+  defp replace_hint(item, _candidate, _hint_start), do: item
 
   defp augment(items, ordinary_items, incomplete?) do
     items = Enum.map(items, &Builder.set_sort_scope(&1, "000"))

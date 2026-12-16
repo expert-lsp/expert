@@ -7,6 +7,7 @@ defmodule Expert.Provider.Handlers.CallHierarchyTest do
   alias Engine.CodeIntelligence.Entity
   alias Expert.Document.Context
   alias Expert.EngineApi
+  alias Expert.Integrations.SemanticMetadata
   alias Expert.Protocol.Convert
   alias Expert.Provider.Handlers.CallHierarchy
   alias Expert.Search.Indexer
@@ -290,6 +291,47 @@ defmodule Expert.Provider.Handlers.CallHierarchyTest do
       assert text_at(renderer, item.selection_range) == "normalize(text)"
       assert text_at(renderer, item.range) == "defp normalize(text), do: text"
       assert item.data == %{"project_root_uri" => project.root_uri}
+    end
+
+    test "prepares the function that integrations resolve at an indexed call", %{project: project} do
+      entity = {:call, CallHierarchyTest.Formats, :format, 1}
+      patch(SemanticMetadata, :resolve, {:entity, entity, nil})
+
+      root = Project.root_path(project)
+
+      formats = """
+      defmodule CallHierarchyTest.Formats do
+        def format(date), do: date
+      end
+      """
+
+      page = """
+      defmodule CallHierarchyTest.Page do
+        def render(date), do: for|mat(date)
+      end
+      """
+
+      {position, page_document} =
+        pop_cursor(page, document: Document.Path.to_uri(Path.join(root, "lib/page.ex")))
+
+      paths = %{
+        formats: write_source(root, "lib/formats.ex", formats),
+        page: write_source(root, "lib/page.ex", Document.to_string(page_document))
+      }
+
+      assert {:ok, formats_entries} = Source.index(paths.formats, formats)
+      assert {:ok, page_entries} = Source.index(paths.page, Document.to_string(page_document))
+      assert :ok = Store.replace(project, formats_entries ++ page_entries)
+
+      manifest = Manifest.new(for path <- [paths.formats, paths.page], do: manifest_entry(path))
+      assert :ok = ManifestStore.commit(project, manifest)
+
+      uri = page_document.uri
+      assert :ok = Document.Store.open(uri, File.read!(paths.page), 0)
+      {:ok, document} = Document.Store.fetch(uri)
+
+      assert [%Structures.CallHierarchyItem{} = item] = prepare({document, position}, project)
+      assert item.name == "CallHierarchyTest.Formats.format/1"
     end
   end
 

@@ -19,6 +19,7 @@ defmodule Expert.Integrations do
   @optional_callbacks index: 5, complete: 1, hover: 1
 
   @integrations [
+    {Expert.Integrations.SemanticMetadata.Indexer, [:index]},
     {Expert.Integrations.Spark.Indexer, [:index]},
     {Expert.Integrations.Spark.Completion, [:complete]},
     {Expert.Integrations.Spark.Hover, [:hover]}
@@ -39,6 +40,8 @@ defmodule Expert.Integrations do
   @indexer_module_names @beam_indexers |> Enum.map(&Atom.to_string/1) |> Enum.sort()
 
   def indexer_module_names, do: @indexer_module_names
+
+  def documents, do: [Expert.Integrations.EEx.document()]
 
   def index_beam(project, binary, exports, metadata, source_path) do
     Enum.flat_map(@beam_indexers, & &1.index(project, binary, exports, metadata, source_path))

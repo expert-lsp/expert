@@ -4,12 +4,14 @@ defmodule Engine.Completion do
 
   alias Engine.CodeMod.Format.Cache
   alias Engine.Module.Loader
+  alias Forge.Ast
   alias Forge.Ast.Analysis
   alias Forge.Ast.Detection.StructReference
   alias Forge.Ast.Env
   alias Forge.Completion.Candidate
   alias Forge.Document
   alias Forge.Document.Position
+  alias Forge.Project
 
   def elixir_sense_expand(%Env{} = env) do
     {doc_string, position} = strip_struct_operator(env)
@@ -21,19 +23,7 @@ defmodule Engine.Completion do
     if String.trim(hint) == "" do
       []
     else
-      fetch_result =
-        timed_log("formatter for file", fn ->
-          Cache.fetch_formatter(env.project, env.document.path)
-        end)
-
-      locals_without_parens =
-        case fetch_result do
-          {:ok, _formatter, opts} ->
-            Keyword.fetch!(opts, :locals_without_parens)
-
-          :error ->
-            []
-        end
+      locals_without_parens = locals_without_parens(env.project, env.document.path)
 
       for suggestion <-
             timed_log("ES suggestions", fn ->
@@ -60,6 +50,47 @@ defmodule Engine.Completion do
   end
 
   defp expand_default_arguments(suggestion), do: [suggestion]
+
+  def callables(%Project{} = project, path, callables) do
+    locals_without_parens = locals_without_parens(project, path)
+
+    for {name, arity, signature} <- callables do
+      parens? = not local_without_parens?(String.to_atom(name), arity, locals_without_parens)
+      {argument_names(signature, locals_without_parens), parens?}
+    end
+  end
+
+  def print_atoms(names), do: Enum.map(names, &(&1 |> String.to_atom() |> inspect()))
+
+  defp argument_names(signature, locals_without_parens) when is_binary(signature) do
+    case Ast.from(signature) do
+      {:ok, {_name, _, arguments}, _comments} when is_list(arguments) ->
+        Enum.map(
+          arguments,
+          &Sourceror.to_string(&1, locals_without_parens: locals_without_parens)
+        )
+
+      _error ->
+        nil
+    end
+  end
+
+  defp argument_names(nil, _locals_without_parens), do: nil
+
+  defp locals_without_parens(%Project{} = project, path) do
+    fetch_result =
+      timed_log("formatter for file", fn ->
+        Cache.fetch_formatter(project, path)
+      end)
+
+    case fetch_result do
+      {:ok, _formatter, opts} ->
+        Keyword.fetch!(opts, :locals_without_parens)
+
+      :error ->
+        []
+    end
+  end
 
   defp from_elixir_sense(suggestion, locals_without_parens) do
     suggestion

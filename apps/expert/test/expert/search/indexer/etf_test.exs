@@ -3,7 +3,7 @@ defmodule Expert.Search.Indexer.ETFTest do
 
   alias Expert.Search.Indexer.ETF
 
-  describe "decode/1" do
+  describe "decode/2" do
     test "decodes every kind of term the compiler writes, with atoms as strings" do
       term = %{
         atoms: [:def, nil, true, false, :"with space", :ünïcode],
@@ -20,6 +20,13 @@ defmodule Expert.Search.Indexer.ETFTest do
 
       assert {:ok, ^decoded} =
                ETF.decode(:erlang.term_to_binary(term, [:compressed]))
+    end
+
+    test "decodes atoms with the given function" do
+      term = %{name: ["name", nil, {:ok, 1}]}
+
+      assert {:ok, %{{:atom, "name"} => ["name", nil, {{:atom, "ok"}, 1}]}} =
+               ETF.decode(:erlang.term_to_binary(term), &{:atom, &1})
     end
 
     test "decodes an external fun as its name" do

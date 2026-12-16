@@ -13,6 +13,8 @@ defmodule Expert.CodeIntelligence.ReferencesTest do
   alias Expert.Search.Store
   alias Forge.Document
   alias Forge.Document.Location
+  alias Forge.Document.Position
+  alias Forge.Document.Range
 
   setup do
     project = project()
@@ -466,6 +468,46 @@ defmodule Expert.CodeIntelligence.ReferencesTest do
       {_, code} = pop_cursor(query)
 
       assert [] == references(project, query, code)
+    end
+  end
+
+  describe "references through semantic metadata" do
+    test "follow the entity that a resolve handler names at the cursor", %{project: project} do
+      code = ~q[
+        defmodule MyWeb.Pages do
+          def controller, do: MyWeb.PageController
+        end
+      ]
+
+      entity = {:module, MyWeb.PageController}
+      patch(Expert.Integrations.SemanticMetadata, :resolve, {:entity, entity, nil})
+
+      assert [location] = references(project, ~S[get "/", PageController|, :index], code)
+      assert decorate(code, location.range) =~ "do: «MyWeb.PageController»"
+      refute_received {:engine_resolve_entity, _position}
+    end
+
+    test "list a location that the index and a references handler both give once", %{
+      project: project
+    } do
+      code = ~q[
+        defmodule Referencing do
+          @attr ReferencedModule
+        end
+      ]
+
+      document = Document.new(module_uri(project), code, 1)
+      indexed = Range.new(Position.new(document, 2, 9), Position.new(document, 2, 25))
+      provided = Range.new(Position.new(document, 1, 11), Position.new(document, 1, 22))
+
+      patch(Expert.Integrations.SemanticMetadata, :references, fn ^project,
+                                                                  {:module, ReferencedModule} ->
+        [Location.new(indexed, document.uri), Location.new(provided, document.uri)]
+      end)
+
+      assert [first, second] = references(project, "ReferencedModule|", code)
+      assert decorate(code, first.range) =~ "@attr «ReferencedModule»"
+      assert decorate(code, second.range) =~ "defmodule «Referencing» do"
     end
   end
 

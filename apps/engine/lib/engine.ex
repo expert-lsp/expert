@@ -40,6 +40,10 @@ defmodule Engine do
 
   defdelegate complete(env), to: Engine.Completion, as: :elixir_sense_expand
 
+  defdelegate callables(project, path, callables), to: Engine.Completion
+
+  defdelegate print_atoms(names), to: Engine.Completion
+
   defdelegate complete_struct_fields(analysis, position),
     to: Engine.Completion,
     as: :struct_fields
@@ -69,6 +73,10 @@ defmodule Engine do
   defdelegate resolve_entity(analysis, position), to: CodeIntelligence.Entity, as: :resolve
 
   defdelegate runtime_versions, to: Forge.VM.Versions, as: :current
+
+  defdelegate call_handlers(handlers, request), to: Engine.ExtensionHandlers, as: :call_all
+
+  defdelegate entity_definition(entity, document), to: CodeIntelligence.Definition
 
   def list_apps do
     for {app, _, _} <- :application.loaded_applications(),
