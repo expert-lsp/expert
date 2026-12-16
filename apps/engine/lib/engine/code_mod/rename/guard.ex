@@ -16,6 +16,7 @@ defmodule Engine.CodeMod.Rename.Guard do
   alias Engine.Analyzer
   alias Engine.Module.Loader
   alias Forge.Ast.Analysis
+  alias Forge.Ast.FunctionHead
   alias Forge.Document.Position
   alias Forge.Result
   alias Forge.Search.Indexer.Entry
@@ -286,16 +287,12 @@ defmodule Engine.CodeMod.Rename.Guard do
     end
   end
 
-  defp head_functions({:when, _, [head | _]}), do: head_functions(head)
-
-  defp head_functions({name, _, args}) when is_atom(name) do
-    args = args || []
-    defaults = Enum.count(args, &match?({:\\, _, _}, &1))
-    arity = length(args)
-    for a <- (arity - defaults)..arity, do: {name, a}
+  defp head_functions(head) do
+    case FunctionHead.parse(head) do
+      {:ok, name, arities} -> for arity <- arities, do: {name, arity}
+      :error -> []
+    end
   end
-
-  defp head_functions(_dynamic_head), do: []
 
   defp position(meta) do
     {Keyword.fetch!(meta, :line), Keyword.fetch!(meta, :column)}

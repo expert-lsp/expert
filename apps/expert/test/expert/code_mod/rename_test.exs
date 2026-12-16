@@ -1884,7 +1884,7 @@ defmodule Expert.CodeMod.RenameTest do
                |> rename("do_work", context)
     end
 
-    test "prepare returns index_not_ready when the index starts loading after the prefix search",
+    test "rename returns index_not_ready when the index starts loading after the prefix search",
          %{project: project} = context do
       patch(Engine.ManagerApi, :search_store_prefix, fn ^project, prefix, constraints ->
         {:ok, query_entries(context.store, prefix, constraints, :prefix)}
@@ -1895,6 +1895,26 @@ defmodule Expert.CodeMod.RenameTest do
       end)
 
       assert {:error, :index_not_ready} =
+               ~q[
+        defmodule MyApp.Users do
+          def run, do: |helper()
+
+          defp helper, do: :ok
+        end
+      ]
+               |> rename("do_work", context)
+    end
+
+    test "prepare does not search for references", %{project: project} = context do
+      patch(Engine.ManagerApi, :search_store_prefix, fn ^project, prefix, constraints ->
+        {:ok, query_entries(context.store, prefix, constraints, :prefix)}
+      end)
+
+      patch(Engine.ManagerApi, :search_store_exact_many, fn ^project, _, _ ->
+        flunk("prepare must not search for references")
+      end)
+
+      assert {:ok, "helper", _range} =
                ~q[
         defmodule MyApp.Users do
           def run, do: |helper()
@@ -1949,7 +1969,7 @@ defmodule Expert.CodeMod.RenameTest do
                |> rename("do_work", context)
     end
 
-    test "prepare returns the failure when the exact search fails",
+    test "rename returns the failure when the exact search fails",
          %{project: project} = context do
       patch(Engine.ManagerApi, :search_store_exact_many, fn ^project, _, _ ->
         {:error, :exact_boom}
@@ -1963,7 +1983,7 @@ defmodule Expert.CodeMod.RenameTest do
           defp helper, do: :ok
         end
       ]
-               |> prepare(context)
+               |> rename("do_work", context)
     end
 
     test "prepare returns the failure when the store is unavailable",

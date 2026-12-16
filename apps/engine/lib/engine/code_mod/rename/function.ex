@@ -24,7 +24,6 @@ defmodule Engine.CodeMod.Rename.Function do
           mfa: {module(), atom(), arity()},
           arities: [arity()],
           definitions: [Entry.t()],
-          entries_by_path: %{Path.t() => [Entry.t()]},
           sites: [Guard.site()]
         }
 
@@ -39,8 +38,8 @@ defmodule Engine.CodeMod.Rename.Function do
     project = Engine.get_project()
 
     with {:ok, {:call, module, fun_name, arity}, range} <- resolve_call(analysis, position),
-         {:ok, scope} <- rename_scope(project, module, fun_name, arity),
-         {:ok, target} <- load_sites(scope),
+         {:ok, group} <- definition_group(project, module, fun_name, arity),
+         {:ok, target} <- load_sites(group),
          :ok <- Guard.check(target) do
       {:ok, {:function, target}, range}
     end
@@ -66,18 +65,19 @@ defmodule Engine.CodeMod.Rename.Function do
     if Atom.to_string(fun_name) == new_name do
       {:ok, []}
     else
-      with :ok <- Conflict.check(target, String.to_atom(new_name)) do
+      with :ok <- Conflict.check(target, String.to_atom(new_name)),
+           {:ok, entries_by_path} <- load_references(target) do
         analyses =
           Map.new(target.sites, fn %{analysis: analysis, entries: [entry | _]} ->
             {entry.path, analysis}
           end)
 
-        rename_files(target.entries_by_path, analyses, fun_name, new_name)
+        rename_files(entries_by_path, analyses, fun_name, new_name)
       end
     end
   end
 
-  defp rename_scope(project, module, fun_name, arity) do
+  defp definition_group(project, module, fun_name, arity) do
     target_subject = Formats.mfa(module, fun_name, arity)
     function_prefix = Formats.mfa(module, fun_name, "")
 
@@ -96,47 +96,41 @@ defmodule Engine.CodeMod.Rename.Function do
         group_definitions =
           Enum.filter(definitions, &MapSet.member?(target_definition_keys, definition_key(&1)))
 
-        build_scope(project, {module, fun_name, arity}, target_subject, group_definitions)
+        arities =
+          group_definitions
+          |> Enum.map(&subject_arity(&1.subject))
+          |> Enum.uniq()
+          |> Enum.sort()
+
+        {:ok,
+         %{
+           project: project,
+           mfa: {module, fun_name, arity},
+           arities: arities,
+           definitions: group_definitions
+         }}
       end
     end
   end
 
-  defp build_scope(project, {module, fun_name, arity}, target_subject, group_definitions) do
-    subjects =
-      group_definitions
-      |> Enum.map(& &1.subject)
-      |> then(&[target_subject | &1])
-      |> Enum.uniq()
+  defp load_references(%{project: project, definitions: definitions}) do
+    subjects = definitions |> Enum.map(& &1.subject) |> Enum.uniq()
 
     with {:ok, entries} <- Index.exact_many(project, subjects, type: {:function, :_}) do
-      entries_by_path =
-        entries
-        |> Enum.filter(&owned_entry?(project, &1))
-        |> Enum.group_by(& &1.path)
-
-      arities =
-        subjects
-        |> Enum.map(&subject_arity/1)
-        |> Enum.sort()
-
       {:ok,
-       %{
-         project: project,
-         mfa: {module, fun_name, arity},
-         arities: arities,
-         definitions: group_definitions,
-         entries_by_path: entries_by_path
-       }}
+       entries
+       |> Enum.filter(&owned_entry?(project, &1))
+       |> Enum.group_by(& &1.path)}
     end
   end
 
-  defp load_sites(%{definitions: definitions} = scope) do
+  defp load_sites(%{definitions: definitions} = group) do
     definitions
     |> Enum.group_by(& &1.path)
     |> Enum.sort_by(fn {path, _entries} -> path end)
     |> Result.map_ok(fn {path, entries} -> load_site(path, entries) end)
     |> case do
-      {:ok, sites} -> {:ok, Map.put(scope, :sites, sites)}
+      {:ok, sites} -> {:ok, Map.put(group, :sites, sites)}
       {:error, _} = error -> error
     end
   end
