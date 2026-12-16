@@ -23,6 +23,14 @@ defmodule Expert.Project.Diagnostics do
     }
   end
 
+  def replace_extension_diagnostics(%Project{} = project, source, diagnostics_by_uri) do
+    GenServer.cast(name(project), {:replace_extension_diagnostics, source, diagnostics_by_uri})
+  end
+
+  def clear_extension_diagnostics(%Project{} = project, app, uri, kept_handlers) do
+    GenServer.cast(name(project), {:clear_extension_diagnostics, app, uri, kept_handlers})
+  end
+
   # GenServer callbacks
 
   @impl GenServer
@@ -36,6 +44,24 @@ defmodule Expert.Project.Diagnostics do
 
     state = State.new(project)
     {:ok, state}
+  end
+
+  @impl GenServer
+  def handle_cast({:replace_extension_diagnostics, source, diagnostics_by_uri}, %State{} = state) do
+    {uris, state} = State.replace_extension_diagnostics(state, source, diagnostics_by_uri)
+    for uri <- uris, do: publish(uri, State.get(state, uri))
+    {:noreply, state}
+  end
+
+  def handle_cast({:clear_extension_diagnostics, app, uri, kept_handlers}, %State{} = state) do
+    case State.clear_extension_diagnostics(state, app, uri, kept_handlers) do
+      ^state ->
+        {:noreply, state}
+
+      state ->
+        publish(uri, State.get(state, uri))
+        {:noreply, state}
+    end
   end
 
   @impl GenServer
@@ -97,12 +123,16 @@ defmodule Expert.Project.Diagnostics do
 
   defp publish_diagnostics(%State{} = state) do
     Enum.each(State.diagnostics_by_uri(state), fn {uri, diagnostics} ->
-      with {:ok, diagnostics} <- Expert.Protocol.Convert.to_lsp(diagnostics) do
-        GenLSP.notify(Expert.get_lsp(), %TextDocumentPublishDiagnostics{
-          params: %Structures.PublishDiagnosticsParams{uri: uri, diagnostics: diagnostics}
-        })
-      end
+      publish(uri, diagnostics)
     end)
+  end
+
+  defp publish(uri, diagnostics) do
+    with {:ok, diagnostics} <- Expert.Protocol.Convert.to_lsp(diagnostics) do
+      GenLSP.notify(Expert.get_lsp(), %TextDocumentPublishDiagnostics{
+        params: %Structures.PublishDiagnosticsParams{uri: uri, diagnostics: diagnostics}
+      })
+    end
   end
 
   defp name(%Project{} = project) do

@@ -7,6 +7,7 @@ defmodule Expert.State do
   alias Expert.Document.Lookup
   alias Expert.EngineApi
   alias Expert.Project
+  alias Expert.Project.Extensions
   alias Expert.Project.Store
   alias Expert.Provider.Handlers
   alias Forge.Document
@@ -189,6 +190,7 @@ defmodule Expert.State do
             )
 
           EngineApi.broadcast(context.project, updated_message)
+          Extensions.notify(context.project, :did_change, updated_source)
 
           if Configuration.compile_on_type?() do
             EngineApi.compile_document(context.project, updated_source)
@@ -215,6 +217,8 @@ defmodule Expert.State do
     case Document.Store.open(uri, text, version, language_id) do
       :ok ->
         Logger.info("Opened #{uri}")
+        context = Lookup.resolve(uri, Store.projects())
+        Extensions.notify(context.project, :did_open, context.document)
 
         {:ok, state}
 
@@ -227,9 +231,11 @@ defmodule Expert.State do
 
   def apply(%__MODULE__{} = state, %GenLSP.Notifications.TextDocumentDidClose{params: params}) do
     uri = params.text_document.uri
+    context = Lookup.resolve(uri, Store.projects())
 
     case Document.Store.close(uri) do
       :ok ->
+        Extensions.notify(context.project, :did_close, context.document)
         {:ok, state}
 
       error ->
@@ -247,6 +253,8 @@ defmodule Expert.State do
 
     case Document.Store.save(uri) do
       :ok ->
+        Extensions.notify(context.project, :did_save, context.document)
+
         case context do
           %Context{project: %Project{kind: :mix} = project} ->
             if Store.ready?(project) do

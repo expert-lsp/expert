@@ -175,4 +175,47 @@ defmodule Engine.MixReloadTest do
                       params: %{uri: ^uri, diagnostics: []}
                     }}
   end
+
+  test "a build sends the dependencies of each umbrella child", %{root: root} do
+    write(root, "lint/mix.exs", project_source("Lint", "app: :lint, deps: []"))
+
+    linted_path =
+      write(
+        root,
+        "apps/linted/mix.exs",
+        project_source("Linted", """
+        app: :linted, build_path: "../../_build", deps: [{:lint, path: "../../lint"}]
+        """)
+      )
+
+    plain_path =
+      write(
+        root,
+        "apps/plain/mix.exs",
+        project_source("Plain", "app: :plain, build_path: \"../../_build\", deps: []")
+      )
+
+    context = start_project(root, project_source("Umbrella", "apps_path: \"apps\", deps: []"))
+    EngineApi.register_listener(context.project, self(), [extension_projects()])
+    assert [] = initial_build(context)
+
+    assert_receive extension_projects(mix_projects: [root_project | children])
+    assert %{app: nil, path: ^root} = root_project
+    assert Enum.sort(root_project.dependencies) == ["lint", "linted", "plain"]
+
+    assert [linted, plain] = Enum.sort_by(children, & &1.app)
+    assert linted.path == Path.dirname(linted_path)
+    assert Enum.sort(linted.dependencies) == ["lint", "linted"]
+    assert plain.path == Path.dirname(plain_path)
+    assert plain.dependencies == ["plain"]
+  end
+
+  defp project_source(name, options) do
+    """
+    defmodule SavedReload.#{name}.MixProject do
+      use Mix.Project
+      def project, do: [version: "0.1.0", #{options}]
+    end
+    """
+  end
 end

@@ -230,6 +230,36 @@ defmodule Engine.Mix do
     end)
   end
 
+  @doc "Returns the Mix projects that extensions can apply to."
+  def extension_projects(%Project{kind: :mix} = project) do
+    in_project(project, fn _project_module ->
+      root_path = Project.root_path(project)
+      app = Mix.Project.config()[:app]
+      root = mix_project(app, root_path, List.wrap(app) ++ Mix.Project.deps_apps())
+
+      # The index finds the extensions of the whole umbrella, but not which children
+      # depend on them, and an extension only applies to the children that do.
+      children =
+        for {app, path} <- Mix.Project.apps_paths() || %{} do
+          path = Path.expand(path, root_path)
+          dependencies = Map.keys(Mix.Project.deps_tree(parents: [app]))
+          mix_project(app, path, dependencies)
+        end
+
+      [root | children]
+    end)
+  end
+
+  def extension_projects(%Project{}), do: {:ok, []}
+
+  defp mix_project(app, path, dependencies) do
+    %{
+      app: app && Atom.to_string(app),
+      path: path,
+      dependencies: Enum.map(dependencies, &Atom.to_string/1)
+    }
+  end
+
   def deps_formatter_opts do
     {_, formatter_opts} = :persistent_term.get({__MODULE__, :deps_formatter}, {%{}, %{}})
     formatter_opts

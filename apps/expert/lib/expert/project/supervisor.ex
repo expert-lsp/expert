@@ -4,6 +4,7 @@ defmodule Expert.Project.Supervisor do
   alias Expert.EngineSupervisor
   alias Expert.Integrations.Cache
   alias Expert.Project.Diagnostics
+  alias Expert.Project.Extensions
   alias Expert.Project.Indexer
   alias Expert.Project.Intelligence
   alias Expert.Project.Node
@@ -32,7 +33,8 @@ defmodule Expert.Project.Supervisor do
       {Diagnostics, project},
       {Intelligence, project},
       {Reindex, project},
-      {SearchListener, project}
+      {SearchListener, project},
+      {Extensions, project}
     ]
 
     Supervisor.init(children, strategy: :rest_for_one)

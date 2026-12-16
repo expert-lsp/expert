@@ -204,6 +204,15 @@ defmodule Forge.Document.StoreTest do
       Process.sleep(120)
       assert Document.Store.open?(ctx.uri)
     end
+
+    test "is an open document once a call to open is made", ctx do
+      assert {:ok, _doc} = Document.Store.open_temporary(ctx.uri, 100)
+      assert Document.Store.open_documents() == []
+
+      assert :ok = Document.Store.open(ctx.uri, ctx.contents, 1)
+      assert [%Document{uri: uri}] = Document.Store.open_documents()
+      assert uri == ctx.uri
+    end
   end
 
   describe "derived values" do
