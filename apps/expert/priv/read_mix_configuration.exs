@@ -26,6 +26,22 @@ else
       dependency
   end
 
+  expanded_elixirc_paths = fn ->
+    Enum.map(Mix.Project.config()[:elixirc_paths], &Path.expand/1)
+  end
+
+  elixirc_paths = fn ->
+    case Mix.Project.apps_paths() do
+      nil ->
+        expanded_elixirc_paths.()
+
+      apps ->
+        Enum.flat_map(apps, fn {app, path} ->
+          Mix.Project.in_project(app, path, fn _module -> expanded_elixirc_paths.() end)
+        end)
+    end
+  end
+
   # Project code can fail before its dependencies exist. Return that failure to path discovery.
   try do
     configuration =
@@ -45,6 +61,7 @@ else
           build_path: Mix.Project.build_path(),
           deps_path: Mix.Project.deps_path(),
           apps_paths: Mix.Project.apps_paths(),
+          elixirc_paths: elixirc_paths.(),
           dependency_apps: dependency_apps,
           env: Mix.env(),
           target: Mix.target(),

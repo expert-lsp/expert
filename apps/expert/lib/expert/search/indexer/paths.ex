@@ -23,7 +23,7 @@ defmodule Expert.Search.Indexer.Paths do
   def from_disk(%Project{} = project), do: for_project(project, &MixProject.configuration/1)
 
   def for_project(%Project{kind: :bare} = project, _configuration) do
-    %__MODULE__{source_paths: source_files(Project.root_path(project), [])}
+    %__MODULE__{source_paths: source_files(Project.root_path(project), [], [])}
   end
 
   def for_project(%Project{} = project, configuration) do
@@ -59,7 +59,7 @@ defmodule Expert.Search.Indexer.Paths do
           build_root | dependency_roots ++ build_roots
         ]
 
-        sources = source_files(root, excluded)
+        sources = source_files(root, excluded, info.elixirc_paths)
         dependencies = application_beams(info.build_path, dependency_apps)
         project_beams = application_beams(info.build_path, project_apps)
         artifacts = Enum.uniq(dependencies ++ project_beams)
@@ -79,12 +79,13 @@ defmodule Expert.Search.Indexer.Paths do
           Path.join(root, "_build")
         ]
 
-        %__MODULE__{source_paths: source_files(root, excluded)}
+        %__MODULE__{source_paths: source_files(root, excluded, [Path.join(root, "lib")])}
     end
   end
 
-  defp source_files(root, excluded) do
-    excluded = MapSet.new(excluded ++ git_ignored(root), &Forge.Path.normalize/1)
+  defp source_files(root, excluded, elixirc_paths) do
+    ignored = root |> git_ignored() |> Enum.reject(&compiled?(&1, elixirc_paths))
+    excluded = MapSet.new(excluded ++ ignored, &Forge.Path.normalize/1)
 
     root
     |> Forge.Path.normalize()
@@ -111,6 +112,12 @@ defmodule Expert.Search.Indexer.Paths do
     else
       _ -> []
     end
+  end
+
+  # Mix compiles every file under elixirc_paths whether git ignores it or not,
+  # so those stay indexed, and an ignored folder that holds one is walked whole.
+  defp compiled?(path, elixirc_paths) do
+    Enum.any?(elixirc_paths, &(Forge.Path.contains?(path, &1) or Forge.Path.contains?(&1, path)))
   end
 
   defp source_files_in(dir, excluded) do

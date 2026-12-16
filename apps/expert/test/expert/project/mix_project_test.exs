@@ -36,5 +36,33 @@ defmodule Expert.Project.MixProjectTest do
     assert config.config[:app] == :example
     assert config.env == :dev
     assert config.build_path == Path.join(root, "custom_build/dev")
+    assert config.elixirc_paths == [Path.join(root, "lib")]
+  end
+
+  @tag :tmp_dir
+  test "reads the elixirc_paths of each umbrella app", %{tmp_dir: root} do
+    File.write!(Path.join(root, "mix.exs"), """
+    defmodule UmbrellaConfigurationTest.MixProject do
+      use Mix.Project
+      def project, do: [apps_path: "apps"]
+    end
+    """)
+
+    File.mkdir_p!(Path.join(root, "apps/child"))
+
+    File.write!(Path.join(root, "apps/child/mix.exs"), """
+    defmodule UmbrellaConfigurationTest.Child.MixProject do
+      use Mix.Project
+      def project, do: [app: :child, version: "0.1.0", elixirc_paths: ["lib", "gen"]]
+    end
+    """)
+
+    project = root |> Forge.Document.Path.to_uri() |> Project.new()
+    assert {:ok, config} = MixProject.configuration(project)
+
+    assert config.elixirc_paths == [
+             Path.join(root, "apps/child/lib"),
+             Path.join(root, "apps/child/gen")
+           ]
   end
 end

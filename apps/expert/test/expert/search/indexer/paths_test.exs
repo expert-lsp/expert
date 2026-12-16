@@ -58,6 +58,7 @@ defmodule Expert.Search.Indexer.PathsTest do
         build_path: build,
         deps_path: Path.join(root, "vendor"),
         apps_paths: nil,
+        elixirc_paths: [Path.join(root, "lib")],
         dependency_apps: {:error, :unavailable},
         env: :prod,
         target: :board,
@@ -119,6 +120,48 @@ defmodule Expert.Search.Indexer.PathsTest do
       write_file!(ignored_file, "fixture")
       project = root |> Forge.Document.Path.to_uri() |> Project.bare()
       assert source_paths(project) == [source]
+    end
+
+    @tag :tmp_dir
+    test "indexes ignored files that Mix compiles", %{tmp_dir: root} do
+      git_init!(root, "tmp/\n*.generated.ex\n")
+
+      write_mix_project!(
+        root,
+        "IgnoredCompiledIndexerTest.MixProject",
+        ~s([app: :ignored_compiled_indexer_test, version: "0.1.0"])
+      )
+
+      generated = native_join([root, "lib", "schema.generated.ex"])
+      scratch = native_join([root, "tmp", "scratch.ex"])
+      write_file!(generated, "fixture")
+      write_file!(scratch, "fixture")
+      project = root |> Forge.Document.Path.to_uri() |> Project.new()
+      paths = source_paths(project)
+      assert generated in paths
+      refute scratch in paths
+    end
+
+    @tag :tmp_dir
+    test "indexes ignored files that an umbrella app compiles", %{tmp_dir: root} do
+      git_init!(root, "gen/\ntmp/\n")
+      app_root = native_join([root, "apps", "child"])
+      write_mix_project!(root, "IgnoredCompiledUmbrellaTest.MixProject", ~s([apps_path: "apps"]))
+
+      write_mix_project!(
+        app_root,
+        "IgnoredCompiledUmbrellaTest.Child.MixProject",
+        ~s([app: :ignored_compiled_umbrella_child, version: "0.1.0", elixirc_paths: ["lib", "gen"]])
+      )
+
+      generated = native_join([app_root, "gen", "schema.ex"])
+      scratch = native_join([app_root, "tmp", "scratch.ex"])
+      write_file!(generated, "fixture")
+      write_file!(scratch, "fixture")
+      project = root |> Forge.Document.Path.to_uri() |> Project.new()
+      paths = source_paths(project)
+      assert generated in paths
+      refute scratch in paths
     end
 
     @tag :tmp_dir
@@ -291,6 +334,7 @@ defmodule Expert.Search.Indexer.PathsTest do
         build_path: native_join([root, "_build"]),
         deps_path: excluded_dir,
         apps_paths: nil,
+        elixirc_paths: [native_join([root, "lib"])],
         dependency_apps: {:ok, []}
       }
 
