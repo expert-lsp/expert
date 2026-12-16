@@ -4,14 +4,14 @@ defmodule Engine.CodeMod.Rename.NameLocator do
   document.
 
   The search index records where a call, capture, definition or other mention
-  starts, but not where the function name itself is. The locator parses the
-  document, collects every AST node that could hold the name and resolves an
+  starts, but not where the function name itself is. The locator walks the
+  analysis AST, collects every node that could hold the name and resolves an
   index entry's range to the edits a rename needs there.
 
   A location is either the range of a name token to replace, or the position at
   which an `as:` option has to be inserted into a `defdelegate`.
   """
-  alias Forge.Ast
+  alias Forge.Ast.Analysis
   alias Forge.Document
   alias Forge.Document.Position
   alias Forge.Document.Range
@@ -32,26 +32,23 @@ defmodule Engine.CodeMod.Rename.NameLocator do
           candidates: %{position() => [candidate()]}
         }
 
-  @spec new(Document.t(), atom()) :: {:ok, t()} | :error
-  def new(%Document{} = document, fun_name) when is_atom(fun_name) do
-    case Ast.from(document) do
-      {:ok, ast, _comments} ->
-        {_ast, candidates} =
-          Macro.prewalk(ast, [], fn node, acc -> {node, collect(node, fun_name) ++ acc} end)
+  @spec new(Analysis.t(), atom()) :: {:ok, t()} | :error
+  def new(%Analysis{valid?: true, ast: ast, document: document}, fun_name)
+      when is_atom(fun_name) do
+    {_ast, candidates} =
+      Macro.prewalk(ast, [], fn node, acc -> {node, collect(node, fun_name) ++ acc} end)
 
-        candidates = Enum.group_by(candidates, &elem(&1, 0), &elem(&1, 1))
+    candidates = Enum.group_by(candidates, &elem(&1, 0), &elem(&1, 1))
 
-        {:ok,
-         %__MODULE__{
-           document: document,
-           name: Atom.to_string(fun_name),
-           candidates: candidates
-         }}
-
-      _ ->
-        :error
-    end
+    {:ok,
+     %__MODULE__{
+       document: document,
+       name: Atom.to_string(fun_name),
+       candidates: candidates
+     }}
   end
+
+  def new(%Analysis{}, fun_name) when is_atom(fun_name), do: :error
 
   @spec locate(t(), Range.t()) :: {:ok, [location()]} | :error
   def locate(%__MODULE__{} = locator, %Range{start: %Position{line: line, character: character}}) do
