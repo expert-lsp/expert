@@ -2,6 +2,7 @@ defmodule Expert.Protocol.ConversionsTest do
   use ExUnit.Case
 
   alias Expert.Protocol.Conversions
+  alias Forge.CodeUnit
   alias Forge.Document
   alias Forge.Document.Position, as: ExPosition
   alias GenLSP.Structures.Position, as: LSPosition
@@ -36,7 +37,18 @@ defmodule Expert.Protocol.ConversionsTest do
 
     test "single line utf8" do
       assert {:ok, pos} = Conversions.to_elixir(lsp_position(0, 6), doc("🏳️‍🌈abcde"))
-      assert %ExPosition{line: 1, character: 15} = pos
+      assert %ExPosition{line: 1, character: 2} = pos
+    end
+
+    test "end of a line with multi-byte characters" do
+      for text <- [~S(x = "é" <> Enum.ra), "~w(中 中 中) |> Enum.ra", "~w(💚 💜 💙) |> Enum.ra"] do
+        position = lsp_position(0, CodeUnit.count(:utf16, text))
+        end_character = String.length(text) + 1
+
+        assert {:ok, pos} = Conversions.to_elixir(position, doc(text))
+        assert %ExPosition{line: 1, character: ^end_character} = pos
+        assert {:ok, ^position} = Conversions.to_lsp(pos)
+      end
     end
 
     test "multi line" do

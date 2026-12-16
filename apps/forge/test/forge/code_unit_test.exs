@@ -69,6 +69,21 @@ defmodule Forge.CodeUnitTest do
     end
   end
 
+  describe "utf16_offset_to_utf8_position/2" do
+    test "counts graphemes" do
+      line = "b🎸é🏳️‍🌈a"
+
+      assert utf16_offset_to_utf8_position(line, 0) == {:ok, 0}
+      assert utf16_offset_to_utf8_position(line, 1) == {:ok, 1}
+      assert utf16_offset_to_utf8_position(line, 2) == {:error, :misaligned}
+      assert utf16_offset_to_utf8_position(line, 3) == {:ok, 2}
+      assert utf16_offset_to_utf8_position(line, 4) == {:ok, 3}
+      assert utf16_offset_to_utf8_position(line, 10) == {:ok, 4}
+      assert utf16_offset_to_utf8_position(line, 11) == {:ok, 5}
+      assert utf16_offset_to_utf8_position(line, 12) == {:error, :out_of_bounds}
+    end
+  end
+
   defp count_utf8_code_units(utf8_string) do
     byte_size(utf8_string)
   end
