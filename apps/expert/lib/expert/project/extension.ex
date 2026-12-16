@@ -22,7 +22,17 @@ defmodule Expert.Project.Extension do
   @change_delay_millis 300
 
   defmodule State do
-    defstruct [:project, :app, :config, ready?: false, calls: %{}, change_timers: %{}]
+    defstruct [
+      :project,
+      :app,
+      :config,
+      :build,
+      :compile_timer,
+      ready?: false,
+      reported: 0,
+      calls: %{},
+      change_timers: %{}
+    ]
   end
 
   def start_link(%Project{} = project, app) do
@@ -37,15 +47,21 @@ defmodule Expert.Project.Extension do
   end
 
   @impl GenServer
-  def handle_cast({:configure, config}, %State{config: config} = state) do
+  def handle_cast({:configure, config, build}, %State{config: config} = state) do
+    state = %State{state | build: build}
+
     if state.ready? or state.calls != %{},
-      do: {:noreply, state},
+      do: {:noreply, start_compile_timer(state)},
       else: {:noreply, initialize(state)}
   end
 
-  def handle_cast({:configure, config}, %State{} = state) do
+  def handle_cast({:configure, config, build}, %State{project: project, app: app} = state) do
     shut_down(state)
-    {:noreply, initialize(%State{project: state.project, app: state.app, config: config})}
+    {:noreply, initialize(%State{project: project, app: app, config: config, build: build})}
+  end
+
+  def handle_cast(:compile_requested, %State{} = state) do
+    {:noreply, %State{state | build: nil, compile_timer: nil}}
   end
 
   def handle_cast({_facet, %Document{}}, %State{ready?: false} = state), do: {:noreply, state}
@@ -85,6 +101,10 @@ defmodule Expert.Project.Extension do
   end
 
   @impl GenServer
+  def handle_info({:timeout, timer, :did_compile}, %State{compile_timer: timer} = state) do
+    {:noreply, call_compile(state)}
+  end
+
   def handle_info({:timeout, timer, uri}, %State{} = state) do
     with %{^uri => ^timer} <- state.change_timers,
          {:ok, document} <- Document.Store.fetch(uri) do
@@ -117,6 +137,7 @@ defmodule Expert.Project.Extension do
 
   defp shut_down(%State{} = state) do
     for {uri, _timer} <- state.change_timers, do: clear_diagnostics(state, uri)
+    for handler <- compile_handlers(state), do: replace_compile_diagnostics(state, handler, %{})
 
     for {ref, {pid, _call, _handlers, _request}} <- state.calls do
       Process.demonitor(ref, [:flush])
@@ -168,6 +189,17 @@ defmodule Expert.Project.Extension do
     end
   end
 
+  # The handlers of an earlier build can finish last, and only the latest results matter.
+  defp report(%State{reported: reported} = state, {:did_compile, started}, handler, diagnostics)
+       when started >= reported do
+    if diagnostics do
+      diagnostics = Map.reject(diagnostics, fn {uri, _diagnostics} -> changed?(uri, started) end)
+      replace_compile_diagnostics(state, handler, diagnostics)
+    end
+
+    %State{state | reported: started}
+  end
+
   defp report(%State{} = state, {_facet, %Document{uri: uri} = document}, handler, diagnostics)
        when is_list(diagnostics) do
     if current?(state, document) do
@@ -195,6 +227,55 @@ defmodule Expert.Project.Extension do
     Document.Store.open_documents()
     |> Enum.filter(&(Lookup.resolve(&1, projects).project.root_uri == state.project.root_uri))
     |> Enum.reduce(%State{state | ready?: true}, &open(&2, &1))
+    |> start_compile_timer()
+  end
+
+  defp start_compile_timer(%State{ready?: ready?, build: build} = state)
+       when not ready? or build == nil,
+       do: state
+
+  defp start_compile_timer(%State{config: config} = state) do
+    mix_projects = Enum.filter(config.mix_projects, &Handlers.enabled?(&1, :did_compile))
+
+    if compile_handlers(state) != [] and mix_projects != [] do
+      timer = :erlang.start_timer(compile_delay(config, mix_projects), self(), :did_compile)
+      %State{state | compile_timer: timer}
+    else
+      state
+    end
+  end
+
+  # The projects of an umbrella build together, so we wait for the longest delay.
+  defp compile_delay(config, mix_projects) do
+    mix_projects
+    |> Enum.map(&Handlers.delay(&1, :did_compile, config.facets["did_compile"], 0))
+    |> Enum.max()
+  end
+
+  defp call_compile(%State{project: project, app: app} = state) do
+    storage_path = Project.workspace_path(project, ["extensions", app])
+    File.mkdir_p!(storage_path)
+
+    request =
+      Map.merge(state.build, %{
+        facet: :did_compile,
+        root_path: Project.root_path(project),
+        storage_path: storage_path
+      })
+
+    call(state, {:did_compile, System.os_time()}, compile_handlers(state), request)
+  end
+
+  defp compile_handlers(%State{config: config}) do
+    config.facets |> Map.get("did_compile", []) |> handlers()
+  end
+
+  defp replace_compile_diagnostics(%State{} = state, handler, diagnostics_by_uri) do
+    Diagnostics.replace_extension_diagnostics(
+      state.project,
+      {state.app, handler},
+      diagnostics_by_uri
+    )
   end
 
   # The event of a document that we opened after initializing can come later.
@@ -263,10 +344,29 @@ defmodule Expert.Project.Extension do
     for %{"handler" => {module, function, 1}} <- registrations, do: {module, function}
   end
 
+  defp diagnostics({:did_compile, _started}, %{diagnostics: diagnostics}, app) do
+    for {path, diagnostics} <- Enum.group_by(diagnostics, & &1.path),
+        {:ok, text} <- [File.read(path)],
+        into: %{} do
+      document = Document.new(Document.Path.to_uri(path), text, 0)
+      {document.uri, Enum.map(diagnostics, &Handlers.diagnostic(document, app, &1))}
+    end
+  end
+
   defp diagnostics({_facet, %Document{} = document}, %{diagnostics: diagnostics}, app),
     do: Enum.map(diagnostics, &Handlers.diagnostic(document, app, &1))
 
   defp diagnostics(_call, _result, _app), do: nil
+
+  # Files can change while the handlers run, and the results are for the text that was built.
+  defp changed?(uri, started) do
+    started = System.convert_time_unit(started, :native, :second)
+
+    not match?(
+      {:ok, %{mtime: mtime}} when mtime <= started,
+      uri |> Document.Path.from_uri() |> File.stat(time: :posix)
+    ) or match?({:ok, %Document{dirty?: true}}, Document.Store.fetch(uri))
+  end
 
   defp clear_diagnostics(%State{} = state, uri) do
     for {_facet, registrations} <- state.config.facets,

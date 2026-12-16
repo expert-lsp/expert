@@ -54,8 +54,8 @@ end
 ```
 
 Each key of `:extensions` is the application that defines an extension. `false`
-disables the extension, and a keyword list disables the document facets set to
-`false`, such as `:did_change` or `:did_save`. Saved changes to these settings
+disables the extension, and a keyword list disables the document facets and
+`:did_compile` when they are set to `false`. Saved changes to these settings
 apply after the next build.
 
 `did_change: [delay: milliseconds]` sets the time without changes to a document
@@ -63,6 +63,14 @@ before the handlers of `:did_change` run, and overrides the extension's default:
 
 ```elixir
 expert: [extensions: [my_lint: [did_change: [delay: 1_000]]]]
+```
+
+Handlers of `:did_compile`, such as Dialyzer's, run after the project builds.
+`did_compile: [delay: milliseconds]` sets the time without builds before they
+run, and overrides the extension's default:
+
+```elixir
+expert: [extensions: [expert_dialyzer: [did_compile: [delay: 30_000]]]]
 ```
 
 In an umbrella, each child's `mix.exs` can set `:extensions` too. A child's

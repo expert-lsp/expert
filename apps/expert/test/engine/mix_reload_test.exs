@@ -195,6 +195,16 @@ defmodule Engine.MixReloadTest do
     assert settings == %{"lint" => false, "credo" => [did_change: false]}
   end
 
+  test "a build sends the build path and the configuration of the project", %{root: root} do
+    context = start_project(root)
+    EngineApi.register_listener(context.project, self(), [extension_projects()])
+    assert [] = initial_build(context)
+
+    assert_receive extension_projects(build_path: build_path, config: config)
+    assert File.dir?(Path.join(build_path, "lib/saved_reload/ebin"))
+    assert config == [app: :saved_reload, version: "0.1.0", elixirc_paths: ["lib"], deps: []]
+  end
+
   test "a build sends the dependencies of each umbrella child", %{root: root} do
     write(root, "lint/mix.exs", project_source("Lint", "app: :lint, deps: []"))
 
