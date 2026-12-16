@@ -64,15 +64,17 @@ defmodule Engine.CodeMod.Rename.Guard do
   end
 
   defp check_site(target, %{analysis: analysis, entries: entries}) do
-    with {:ok, containers} <- Result.map_ok(entries, &entry_container(analysis, &1)) do
+    all_containers = collect_containers(analysis.ast)
+
+    with {:ok, containers} <- Result.map_ok(entries, &entry_container(all_containers, &1)) do
       containers
       |> Enum.uniq_by(& &1.start)
       |> Enum.find_value(:ok, &container_error(target, analysis, &1))
     end
   end
 
-  defp entry_container(analysis, %Entry{} = entry) do
-    case find_container(analysis.ast, entry.range.start) do
+  defp entry_container(all_containers, %Entry{} = entry) do
+    case find_container(all_containers, entry.range.start) do
       {:ok, container} -> {:ok, container}
       :error -> {:error, {:stale_reference, entry.path, entry.range}}
     end
@@ -195,7 +197,7 @@ defmodule Engine.CodeMod.Rename.Guard do
     end
   end
 
-  defp find_container(ast, %Position{line: line, character: character}) do
+  defp collect_containers(ast) do
     {_, containers} =
       Macro.prewalk(ast, [], fn
         {kind, meta, args} = node, acc when kind in [:defmodule, :defimpl] and is_list(args) ->
@@ -205,6 +207,10 @@ defmodule Engine.CodeMod.Rename.Guard do
           {node, acc}
       end)
 
+    containers
+  end
+
+  defp find_container(containers, %Position{line: line, character: character}) do
     containers
     |> Enum.filter(&contains?(&1, {line, character}))
     |> Enum.max_by(& &1.start, fn -> nil end)

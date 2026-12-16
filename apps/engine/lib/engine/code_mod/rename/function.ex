@@ -67,7 +67,12 @@ defmodule Engine.CodeMod.Rename.Function do
       {:ok, []}
     else
       with :ok <- Conflict.check(target, String.to_atom(new_name)) do
-        rename_files(target.entries_by_path, fun_name, new_name)
+        analyses =
+          Map.new(target.sites, fn %{analysis: analysis, entries: [entry | _]} ->
+            {entry.path, analysis}
+          end)
+
+        rename_files(target.entries_by_path, analyses, fun_name, new_name)
       end
     end
   end
@@ -137,11 +142,25 @@ defmodule Engine.CodeMod.Rename.Function do
   end
 
   defp load_site(path, [%Entry{range: range} | _] = entries) do
+    case load_analysis(path) do
+      {:ok, analysis} -> {:ok, %{analysis: analysis, entries: entries}}
+      :error -> {:error, {:stale_reference, path, range}}
+    end
+  end
+
+  defp load_analysis(analyses, path) do
+    case Map.fetch(analyses, path) do
+      {:ok, analysis} -> {:ok, analysis}
+      :error -> load_analysis(path)
+    end
+  end
+
+  defp load_analysis(path) do
     with {:ok, document} <- Document.Store.open_temporary(Document.Path.ensure_uri(path)),
          %Analysis{valid?: true} = analysis <- Ast.analyze(document) do
-      {:ok, %{analysis: analysis, entries: entries}}
+      {:ok, analysis}
     else
-      _ -> {:error, {:stale_reference, path, range}}
+      _ -> :error
     end
   end
 
@@ -152,20 +171,22 @@ defmodule Engine.CodeMod.Rename.Function do
     |> String.to_integer()
   end
 
-  defp rename_files(entries_by_path, fun_name, new_name) do
+  defp rename_files(entries_by_path, analyses, fun_name, new_name) do
     entries_by_path
     |> Enum.sort_by(fn {path, _entries} -> path end)
-    |> Result.map_ok(fn {path, entries} -> rename_file(path, entries, fun_name, new_name) end)
+    |> Result.map_ok(fn {path, entries} ->
+      rename_file(path, entries, analyses, fun_name, new_name)
+    end)
   end
 
-  defp rename_file(path, entries, fun_name, new_name) do
+  defp rename_file(path, entries, analyses, fun_name, new_name) do
     entries = Enum.sort_by(entries, &range_key(&1.range))
     [%Entry{range: first_range} | _] = entries
-    uri = Document.Path.ensure_uri(path)
 
-    with {:ok, document} <- Document.Store.open_temporary(uri),
+    with {:ok, analysis} <- load_analysis(analyses, path),
+         document = analysis.document,
          version = client_version(document),
-         {:ok, locator} <- NameLocator.new(document, fun_name),
+         {:ok, locator} <- NameLocator.new(analysis, fun_name),
          {:ok, locations} <- locate_all(locator, path, entries) do
       edits =
         locations
