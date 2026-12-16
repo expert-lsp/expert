@@ -42,6 +42,8 @@ defmodule Engine do
 
   defdelegate callables(project, path, callables), to: Engine.Completion
 
+  defdelegate print_atoms(names), to: Engine.Completion
+
   defdelegate complete_struct_fields(analysis, position),
     to: Engine.Completion,
     as: :struct_fields

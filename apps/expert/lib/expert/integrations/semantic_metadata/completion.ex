@@ -7,17 +7,19 @@ defmodule Expert.Integrations.SemanticMetadata.Completion do
   alias Expert.Integrations.SemanticMetadata.CursorScope
   alias Expert.Integrations.SemanticMetadata.Handlers
   alias Expert.Search.Indexer.ModuleRegistry
+  alias Expert.Search.Subject
   alias Forge.Ast.Env
   alias Forge.CodeIntelligence.Docs
   alias Forge.Completion.Candidate
-  alias Forge.Formats
 
   @calls %{
-    callback: {Candidate.Callback, :callback},
-    function: {Candidate.Function, :function},
-    macro: {Candidate.Macro, :macro},
-    typespec: {Candidate.Typespec, :type}
+    "callback" => {Candidate.Callback, :callback},
+    "function" => {Candidate.Function, :function},
+    "macro" => {Candidate.Macro, :macro},
+    "typespec" => {Candidate.Typespec, :type}
   }
+
+  @kinds Map.new(Candidate.Generic.kinds(), &{Atom.to_string(&1), &1})
 
   def complete(%Env{} = env) do
     with false <- Env.in_context?(env, :comment),
@@ -63,12 +65,11 @@ defmodule Expert.Integrations.SemanticMetadata.Completion do
     end
   end
 
-  defp existing_keyword?(%{kind: :keyword, name: name}, existing),
-    do: Atom.to_string(name) in existing
-
-  defp existing_keyword?(_entry, _existing), do: false
+  defp existing_keyword?(entry, existing),
+    do: entry.kind == "keyword" and entry.name in existing
 
   defp merge(_static, %Result{mode: :delegate} = delegation), do: delegation
+
   defp merge([], %Result{} = provided), do: provided
 
   defp merge(static, %Result{} = provided),
@@ -76,9 +77,20 @@ defmodule Expert.Integrations.SemanticMetadata.Completion do
 
   defp items(entries, %Env{} = env) do
     docs = module_docs(entries, env.project)
-    calls = calls(entries, docs, env)
+    printed = Map.merge(calls(entries, docs, env), atoms(entries, env.project))
 
-    for entry <- entries, do: candidate(entry, entry_documentation(entry, docs), calls)
+    for entry <- entries, do: candidate(entry, entry_documentation(entry, docs), printed)
+  end
+
+  defp atoms(entries, project) do
+    case for(%{value: {:atom, name}} = entry <- entries, do: {entry, name}) do
+      [] ->
+        %{}
+
+      atoms ->
+        {entries, names} = Enum.unzip(atoms)
+        entries |> Enum.zip(EngineApi.print_atoms(project, names)) |> Map.new()
+    end
   end
 
   defp calls(entries, docs, %Env{} = env) do
@@ -105,15 +117,19 @@ defmodule Expert.Integrations.SemanticMetadata.Completion do
 
   defp docs_entry(%{kind: kind, mfa: {module, name, arity}}, docs) do
     {_candidate_module, type} = Map.fetch!(@calls, kind)
-    Map.get(docs[module], {type, name, arity}, %Docs.Entry{signature: [], metadata: %{}})
+
+    Map.get(docs[module], {Atom.to_string(type), name, arity}, %Docs.Entry{
+      signature: [],
+      metadata: %{}
+    })
   end
 
   def documentation(entry, project), do: entry_documentation(entry, module_docs([entry], project))
 
-  def entry_name(%{mfa: {_module, name, _arity}}), do: Atom.to_string(name)
-  def entry_name(%{kind: :keyword, name: name}), do: Atom.to_string(name)
-  def entry_name(%{kind: :literal, value: value}) when is_atom(value), do: Atom.to_string(value)
-  def entry_name(%{kind: :literal, value: value}), do: inspect(value)
+  def entry_name(%{mfa: {_module, name, _arity}}), do: name
+  def entry_name(%{kind: "keyword", name: name}), do: name
+  def entry_name(%{kind: "literal", value: {:atom, name}}), do: name
+  def entry_name(%{kind: "literal", value: value}), do: inspect(value)
 
   def hint(%Env{} = env) do
     case Code.Fragment.cursor_context(env.prefix) do
@@ -128,18 +144,18 @@ defmodule Expert.Integrations.SemanticMetadata.Completion do
     end
   end
 
-  defp candidate(%{kind: kind, mfa: {module, name, arity}} = entry, documentation, calls)
+  defp candidate(%{kind: kind, mfa: {module, name, arity}} = entry, documentation, printed)
        when is_map_key(@calls, kind) do
     {candidate_module, type} = Map.fetch!(@calls, kind)
-    {metadata, {argument_names, parens?}} = Map.fetch!(calls, entry)
+    {metadata, {argument_names, parens?}} = Map.fetch!(printed, entry)
 
     candidate_module.new(%{
       args_list: argument_names || placeholders(arity),
       arity: arity,
       doc: documentation,
       metadata: metadata,
-      name: Atom.to_string(name),
-      origin: Formats.module(module),
+      name: name,
+      origin: Subject.module(module),
       parens?: parens?,
       summary: documentation,
       type: type,
@@ -147,21 +163,21 @@ defmodule Expert.Integrations.SemanticMetadata.Completion do
     })
   end
 
-  defp candidate(%{kind: kind, mfa: {module, name, arity}}, documentation, _calls) do
+  defp candidate(%{kind: kind, mfa: {module, name, arity}}, documentation, _printed) do
     %Candidate.Generic{
       label: "#{name}/#{arity}",
-      filter_text: Atom.to_string(name),
+      filter_text: name,
       snippet: call_snippet(name, arity),
-      detail: Formats.mfa(module, name, arity),
+      detail: Subject.mfa(Subject.module(module), name, arity),
       documentation: documentation,
-      kind: kind
+      kind: Map.get(@kinds, kind, :text)
     }
   end
 
-  defp candidate(%{kind: :keyword, name: name}, documentation, _calls) do
+  defp candidate(%{kind: "keyword", name: name}, documentation, _printed) do
     %Candidate.Generic{
-      label: Atom.to_string(name),
-      filter_text: Atom.to_string(name),
+      label: name,
+      filter_text: name,
       snippet: "#{name}: $0",
       detail: "Keyword",
       documentation: documentation,
@@ -169,11 +185,13 @@ defmodule Expert.Integrations.SemanticMetadata.Completion do
     }
   end
 
-  defp candidate(%{kind: :literal, value: value} = entry, documentation, _calls) do
+  defp candidate(%{kind: "literal", value: value} = entry, documentation, printed) do
+    literal = Map.get_lazy(printed, entry, fn -> inspect(value) end)
+
     %Candidate.Generic{
-      label: inspect(value),
+      label: literal,
       filter_text: entry_name(entry),
-      insert_text: inspect(value),
+      insert_text: literal,
       detail: "Value",
       documentation: documentation,
       kind: :enum_member
@@ -217,7 +235,10 @@ defmodule Expert.Integrations.SemanticMetadata.Completion do
     with path when is_binary(path) <- ModuleRegistry.beam_path(project, module),
          {:docs_v1, _anno, _language, _format, _module_doc, _metadata, entries} <-
            Code.fetch_docs(path) do
-      Map.new(entries, &{elem(&1, 0), Docs.Entry.from_docs_v1(module, &1)})
+      Map.new(entries, fn {{kind, name, arity}, _, _, _, _} = entry ->
+        {{Atom.to_string(kind), Atom.to_string(name), arity},
+         Docs.Entry.from_docs_v1(module, entry)}
+      end)
     else
       _ -> %{}
     end

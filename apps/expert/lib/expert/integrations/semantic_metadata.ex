@@ -123,7 +123,7 @@ defmodule Expert.Integrations.SemanticMetadata do
       for document <- documents,
           %{mfa: {module, function, arity}} <- document.contexts,
           into: %{},
-          do: {Subject.mfa(module, function, arity), {module, function, arity}}
+          do: {Subject.mfa(Subject.module(module), function, arity), {module, function, arity}}
 
     case Store.exact_many(project, Map.keys(subjects), subtype: :reference) do
       {:ok, entries} -> Enum.group_by(entries, &Map.fetch!(subjects, &1.subject))

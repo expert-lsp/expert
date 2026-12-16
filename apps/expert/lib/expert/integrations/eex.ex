@@ -12,7 +12,7 @@ defmodule Expert.Integrations.EEx do
       scopes: %{
         eex: %{
           entries: [],
-          data: [expert: %{facets: %{completion: [{__MODULE__, :complete, 1}]}}]
+          handlers: [{"completion", {__MODULE__, :complete}}]
         }
       }
     }
