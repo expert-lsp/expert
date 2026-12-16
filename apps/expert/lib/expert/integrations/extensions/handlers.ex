@@ -7,6 +7,18 @@ defmodule Expert.Integrations.Extensions.Handlers do
 
   @severities [:error, :warning, :information, :hint]
 
+  def enabled?(%{setting: facets}, facet) when is_list(facets), do: facets[facet] != false
+  def enabled?(%{setting: setting}, _facet), do: setting
+
+  def delay(mix_project, facet, registrations, default) do
+    with %{setting: [_ | _] = facets} <- mix_project,
+         [delay: delay] when is_integer(delay) and delay >= 0 <- facets[facet] do
+      delay
+    else
+      _ -> delay(registrations, default)
+    end
+  end
+
   def delay(registrations, default) do
     registrations
     |> Enum.map(fn

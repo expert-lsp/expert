@@ -299,6 +299,25 @@ defmodule Engine.MixReloadTest do
     assert implementation.uri == document.uri
   end
 
+  test "a build sends the extension settings of a saved root", %{root: root} do
+    context = start_project(root)
+    project = context.project
+    EngineApi.register_listener(project, self(), [extension_projects()])
+    assert [] = initial_build(context)
+    assert_receive extension_projects(mix_projects: [%{app: "saved_reload", settings: settings}])
+    assert settings == %{}
+
+    source =
+      project_source("Root", """
+      app: :saved_reload, deps: [],
+      expert: [extensions: [lint: false, credo: [did_change: false]]]
+      """)
+
+    assert [] = save(context, Project.mix_exs_path(project), source)
+    assert_receive extension_projects(mix_projects: [%{app: "saved_reload", settings: settings}])
+    assert settings == %{"lint" => false, "credo" => [did_change: false]}
+  end
+
   test "a build sends the dependencies of each umbrella child", %{root: root} do
     write(root, "lint/mix.exs", project_source("Lint", "app: :lint, deps: []"))
 
@@ -332,6 +351,29 @@ defmodule Engine.MixReloadTest do
     assert Enum.sort(linted.dependencies) == ["lint", "linted"]
     assert plain.path == Path.dirname(plain_path)
     assert plain.dependencies == ["plain"]
+  end
+
+  test "the extension settings of an umbrella child replace those of the root", %{root: root} do
+    write(
+      root,
+      "apps/linted/mix.exs",
+      project_source("Linted", """
+      app: :linted, build_path: "../../_build", deps: [],
+      expert: [extensions: [lint: [did_save: false]]]
+      """)
+    )
+
+    umbrella = """
+    apps_path: "apps", deps: [], expert: [extensions: [lint: false, credo: false]]
+    """
+
+    context = start_project(root, project_source("Umbrella", umbrella))
+    EngineApi.register_listener(context.project, self(), [extension_projects()])
+    assert [] = initial_build(context)
+
+    assert_receive extension_projects(mix_projects: [root_project, linted])
+    assert root_project.settings == %{"lint" => false, "credo" => false}
+    assert linted.settings == %{"lint" => [did_save: false], "credo" => false}
   end
 
   defp open_dependent(root) do

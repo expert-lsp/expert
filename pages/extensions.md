@@ -81,7 +81,7 @@ A document registration is a map with these fields:
 |---|---|---|
 | `:handler` | `{module, function, 1}` | REQUIRED. The handler. |
 | `:documents` | list of selectors | REQUIRED. The documents that the handler applies to. MUST NOT be empty. |
-| `:delay` | non-negative integer | The time without changes to the document, in milliseconds, before a `:did_change` handler is called. Defaults to `300`. It has no effect on other facets. |
+| `:delay` | non-negative integer | The time without changes to the document, in milliseconds, before a `:did_change` handler is called. Defaults to `300`. The project's settings can override it. It has no effect on other facets. |
 
 A selector is a map with these fields:
 
@@ -98,9 +98,11 @@ matches the document, and the application that defines it is enabled for the
 document.
 
 An application is enabled for a document when the Mix project that contains the
-document is that application, or depends on it directly or transitively. In an
-umbrella, the project that contains a document is the child whose directory
-contains it. Other documents belong to the umbrella root.
+document is that application, or depends on it directly or transitively, and
+the project's settings don't disable it. In an umbrella, the project that
+contains a document is the child whose directory contains it. Other documents
+belong to the umbrella root. See [Configuration](configuration.md#extensions)
+for the settings.
 
 ## Handlers
 
@@ -142,8 +144,8 @@ The request of `:initialize` and `:shutdown` has these fields:
 | `:projects` | list of maps | The Mix projects that the application is enabled for, each with its `:app` name and its `:path`. `:app` is `nil` for an umbrella root. |
 
 `:shutdown` receives the same projects as the `:initialize` call before it.
-When the projects that an application is enabled for change, the application is
-shut down and initialized again.
+When the projects that an application is enabled for change, or its settings
+change, the application is shut down and initialized again.
 
 The requests of document facets have these fields:
 

@@ -57,7 +57,7 @@ defmodule Expert.Project.Extensions do
   defp configs(%State{} = state) do
     for {app, facets} <- Indexer.facets_by_app(state.project),
         mix_projects = mix_projects(state, app),
-        Enum.any?(mix_projects, & &1.enabled?),
+        Enum.any?(mix_projects, & &1.setting),
         into: %{},
         do: {app, %{facets: facets, mix_projects: mix_projects}}
   end
@@ -72,8 +72,11 @@ defmodule Expert.Project.Extensions do
   end
 
   defp mix_projects(%State{} = state, extension) do
-    for %{app: app, path: path, dependencies: dependencies} <- state.mix_projects do
-      %{app: app, path: path, enabled?: extension in dependencies}
+    for %{app: app, path: path} = mix_project <- state.mix_projects do
+      setting =
+        extension in mix_project.dependencies and Map.get(mix_project.settings, extension, true)
+
+      %{app: app, path: path, setting: setting}
     end
   end
 end

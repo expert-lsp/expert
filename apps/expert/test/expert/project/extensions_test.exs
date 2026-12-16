@@ -54,6 +54,7 @@ defmodule Expert.Project.ExtensionsTest do
       build(project, [
         mix_project(project, app: nil),
         mix_project(project, app: "web", path: web_path),
+        mix_project(project, app: "quiet", settings: %{"lint" => false}),
         mix_project(project, app: "plain", dependencies: [])
       ])
 
@@ -196,6 +197,20 @@ defmodule Expert.Project.ExtensionsTest do
                       %TextDocumentPublishDiagnostics{params: %{uri: ^uri, diagnostics: []}}}
     end
 
+    test "clears the diagnostics of the extensions that it turns off", %{
+      project: project,
+      uri: uri
+    } do
+      build(project, [mix_project(project, settings: %{"lint" => false})])
+
+      assert_receive {:shutdown, _request}
+
+      assert_receive {:transport,
+                      %TextDocumentPublishDiagnostics{params: %{uri: ^uri, diagnostics: []}}}
+
+      refute_received {:initialize, _request}
+    end
+
     test "clears the diagnostics of the extensions that it no longer depends on", %{
       project: project,
       uri: uri
@@ -226,7 +241,8 @@ defmodule Expert.Project.ExtensionsTest do
         mix_project(project, app: nil),
         mix_project(project,
           app: "web",
-          path: Path.join(Project.root_path(project), "apps/web")
+          path: Path.join(Project.root_path(project), "apps/web"),
+          settings: %{"lint" => [did_save: false]}
         )
       ])
 
@@ -262,6 +278,15 @@ defmodule Expert.Project.ExtensionsTest do
       Extensions.notify(project, :did_change, document)
 
       refute_receive {:lint, _request}, 450
+      assert_receive {:lint, %{facet: :did_change}}
+    end
+
+    test "waits for the delay in the settings of the project", %{project: project} do
+      build(project, [mix_project(project, settings: %{"lint" => [did_change: [delay: 600]]})])
+      assert_receive {:lint, %{facet: :did_open}}
+      Extensions.notify(project, :did_change, open(project, "lib/edit.ex", ""))
+
+      refute_receive {:lint, %{facet: :did_change}}, 450
       assert_receive {:lint, %{facet: :did_change}}
     end
 
@@ -402,6 +427,18 @@ defmodule Expert.Project.ExtensionsTest do
       assert path == Path.join(Project.root_path(project), "apps/web")
     end
 
+    test "uses the settings of the umbrella child that contains the document", %{
+      project: project
+    } do
+      document = open(project, "apps/web/lib/web.ex", "")
+      Extensions.notify(project, :did_save, document)
+      Extensions.notify(project, :did_save, open(project, "lib/root.ex", ""))
+
+      assert_receive {:lint, %{facet: :did_open, app: "web"}}
+      assert_receive {:lint, %{facet: :did_save, app: app}}
+      assert app == nil
+    end
+
     test "skips the documents of other languages", %{project: project} do
       Extensions.notify(project, :did_save, open(project, "lib/page.heex", "", "phoenix-heex"))
       Extensions.notify(project, :did_save, open(project, "lib/page.ex", ""))
@@ -461,7 +498,8 @@ defmodule Expert.Project.ExtensionsTest do
     Enum.into(fields, %{
       app: "project",
       path: Project.root_path(project),
-      dependencies: ["lint"]
+      dependencies: ["lint"],
+      settings: %{}
     })
   end
 
