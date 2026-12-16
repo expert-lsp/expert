@@ -55,10 +55,12 @@ defmodule Engine.Completion do
     locals_without_parens = locals_without_parens(project, path)
 
     for {name, arity, signature} <- callables do
-      parens? = not local_without_parens?(name, arity, locals_without_parens)
+      parens? = not local_without_parens?(String.to_atom(name), arity, locals_without_parens)
       {argument_names(signature, locals_without_parens), parens?}
     end
   end
+
+  def print_atoms(names), do: Enum.map(names, &(&1 |> String.to_atom() |> inspect()))
 
   defp argument_names(signature, locals_without_parens) when is_binary(signature) do
     case Ast.from(signature) do

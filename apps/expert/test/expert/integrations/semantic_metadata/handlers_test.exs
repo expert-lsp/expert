@@ -58,11 +58,14 @@ defmodule Expert.Integrations.SemanticMetadata.HandlersTest do
                              {:in, _, [{:user, _, _}, {:__aliases__, _, [:Account]}]},
                              _options
                            ],
-                           target: {My.Query, :from, 2}
+                           target: {"Elixir.My.Query", "from", 2}
                          },
                          hint: "na",
                          module: "Example",
-                         semantic: %{scope: :expressions, target: {My.Query, :from, 2}},
+                         semantic: %{
+                           scope: {:atom, "expressions"},
+                           target: {"Elixir.My.Query", "from", 2}
+                         },
                          source: request_source
                        }}
 
@@ -332,10 +335,10 @@ defmodule Expert.Integrations.SemanticMetadata.HandlersTest do
       ])
 
       stub_handler_calls(fn
-        ^project, ^first, :complete, [%{semantic: %{scope: :expressions}}] ->
+        ^project, ^first, :complete, [%{semantic: %{scope: {:atom, "expressions"}}}] ->
           [%{label: "first", kind: :field}]
 
-        ^project, ^second, :complete, [%{semantic: %{scope: :macros}}] ->
+        ^project, ^second, :complete, [%{semantic: %{scope: {:atom, "macros"}}}] ->
           [%{label: "second", kind: :field}]
       end)
 
@@ -407,10 +410,12 @@ defmodule Expert.Integrations.SemanticMetadata.HandlersTest do
         }
       end
 
+      [first, second] = decode_documents([document.(other), document.(library)])
+
       Store.insert(
         project,
-        Indexer.entries(file_path(project, "lib/a.ex"), "Elixir.A/0", document.(other)) ++
-          Indexer.entries(file_path(project, "lib/b.ex"), "#{library}/0", document.(library))
+        Indexer.entries(file_path(project, "lib/a.ex"), "Elixir.A/0", first) ++
+          Indexer.entries(file_path(project, "lib/b.ex"), "#{library}/0", second)
       )
 
       stub_handler_calls(fn _project, module, :resolve, [_request] ->
@@ -537,7 +542,7 @@ defmodule Expert.Integrations.SemanticMetadata.HandlersTest do
       ])
 
       stub_handler_calls(fn
-        ^project, ^call, :hover, [%{call: %{target: {My.Query, :from, 2}}}] ->
+        ^project, ^call, :hover, [%{call: %{target: {"Elixir.My.Query", "from", 2}}}] ->
           "Call hover"
 
         ^project, ^language, :hover, [%{call: %{args: [], target: nil}}] ->
@@ -689,14 +694,16 @@ defmodule Expert.Integrations.SemanticMetadata.HandlersTest do
                SemanticMetadata.documents_at(project, env.analysis, env.position)
 
       assert Enum.sort(for {_key, document} <- documents, do: document) ==
-               Enum.sort([query, sigil])
+               Enum.sort(decode_documents([query, sigil]))
     end
 
     test "reads a module that is indexed from two directories once", %{project: project} do
+      [document] = decode_documents([query_document()])
+
       for path <- ["lib/a.ex", "lib/b.ex"] do
         Store.insert(
           project,
-          Indexer.entries(file_path(project, path), "Elixir.My.Query/0", query_document())
+          Indexer.entries(file_path(project, path), "Elixir.My.Query/0", document)
         )
       end
 
@@ -765,7 +772,7 @@ defmodule Expert.Integrations.SemanticMetadata.HandlersTest do
       assert Forge.Path.normalize(request_path) == Forge.Path.normalize(path)
 
       assert [%{position: %{line: 1}}, %{position: %{line: 2}}] = calls
-      assert Enum.all?(calls, &(&1.target == {My.Router, :get, 3}))
+      assert Enum.all?(calls, &(&1.target == {"Elixir.My.Router", "get", 3}))
     end
 
     test "calls no handler when no file calls the functions of its contexts", %{
@@ -883,7 +890,7 @@ defmodule Expert.Integrations.SemanticMetadata.HandlersTest do
                  "My.Query.from(user in Account, where: coalesce(user.name, |"
                )
 
-      assert_received {:request, %{semantic: %{scope: :expressions}} = request}
+      assert_received {:request, %{semantic: %{scope: {:atom, "expressions"}}} = request}
       refute Map.has_key?(request, :active_argument)
     end
 
@@ -1080,7 +1087,7 @@ defmodule Expert.Integrations.SemanticMetadata.HandlersTest do
 
   defp stub_handler_calls(stub) do
     patch(EngineApi, :call_handler, fn project, {module, function}, request ->
-      stub.(project, module, function, [request])
+      stub.(project, String.to_atom(module), String.to_atom(function), [request])
     end)
   end
 

@@ -253,14 +253,14 @@ defmodule Engine.CompletionTest do
     end
 
     test "names the arguments of a signature", %{project: project, path: path} do
-      callable = {:value, 2, ~S"value(name, opts \\ [])"}
+      callable = {"value", 2, ~S"value(name, opts \\ [])"}
 
       assert Completion.callables(project, path, [callable]) ==
                [{["name", ~S"opts \\ []"], true}]
     end
 
     test "names no arguments without a signature", %{project: project, path: path} do
-      callable = {:value, 2, nil}
+      callable = {"value", 2, nil}
 
       assert Completion.callables(project, path, [callable]) == [{nil, true}]
     end
@@ -269,10 +269,15 @@ defmodule Engine.CompletionTest do
       project: project,
       path: path
     } do
-      callable = {:field, 2, "field(name, type)"}
+      callable = {"field", 2, "field(name, type)"}
 
       assert Completion.callables(project, path, [callable]) == [{["name", "type"], false}]
     end
+  end
+
+  test "prints atoms by their names" do
+    assert Completion.print_atoms(["asc", "/", "a b", "Elixir.String"]) ==
+             [":asc", ":/", ~S(:"a b"), "String"]
   end
 
   defp struct_fields(source) do

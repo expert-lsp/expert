@@ -22,7 +22,7 @@ defmodule Expert.Integrations.SemanticMetadata.CompletionTest do
 
     assert %Result{
              mode: :augment,
-             candidates: [%Candidate.Generic{label: "value/0", kind: :future_kind}],
+             candidates: [%Candidate.Generic{label: "value/0", kind: :text}],
              incomplete?: true
            } =
              complete(project, "My.DSL.configure do\n  val|\nend")

@@ -23,7 +23,10 @@ defmodule Expert.EngineApiTest do
 
     test "stops a handler when its caller stops" do
       test_pid = self()
-      caller = spawn(fn -> EngineApi.call_handler(project(), {Fixture, :wait}, test_pid) end)
+
+      caller =
+        spawn(fn -> EngineApi.call_handler(project(), {"#{Fixture}", "wait"}, test_pid) end)
+
       assert_receive {:handler_started, handler}
       ref = Process.monitor(handler)
       Process.exit(caller, :kill)
