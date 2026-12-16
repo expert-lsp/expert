@@ -27,7 +27,21 @@ defmodule Expert.Integrations.SemanticMetadata.Handlers do
 
     scopes
     |> Enum.flat_map(&invoke_all(&1, :completion, cursor_path, env, fields, decoder))
-    |> combine_completions()
+    |> combine()
+  end
+
+  def combine(results) do
+    case Enum.find(results, &match?(%Result{mode: :delegate}, &1)) do
+      nil ->
+        %Result{
+          mode: if(Enum.any?(results, &(&1.mode == :override)), do: :override, else: :augment),
+          candidates: Enum.flat_map(results, & &1.candidates),
+          incomplete?: Enum.any?(results, & &1.incomplete?)
+        }
+
+      delegation ->
+        delegation
+    end
   end
 
   def hover(%{env: env} = cursor) do
@@ -189,20 +203,6 @@ defmodule Expert.Integrations.SemanticMetadata.Handlers do
       candidates: items(items, document, cursor),
       incomplete?: boolean(Map.get(response, :incomplete?, true))
     }
-  end
-
-  defp combine_completions(results) do
-    case Enum.find(results, &match?(%Result{mode: :delegate}, &1)) do
-      nil ->
-        %Result{
-          mode: if(Enum.any?(results, &(&1.mode == :override)), do: :override, else: :augment),
-          candidates: Enum.flat_map(results, & &1.candidates),
-          incomplete?: Enum.any?(results, & &1.incomplete?)
-        }
-
-      delegation ->
-        delegation
-    end
   end
 
   defp items(items, document, cursor) when is_list(items),

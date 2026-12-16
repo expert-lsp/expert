@@ -340,6 +340,46 @@ defmodule Expert.Integrations.SemanticMetadata.HandlersTest do
              } = complete(project, "My.Query.from(user in User, where: |)")
     end
 
+    test "replaces the language scopes where a handler of a call overrides completion", %{
+      project: project
+    } do
+      call = unique_module("Call")
+      language = unique_module("Language")
+
+      put_documents(project, [
+        put_in(
+          language_document("elixir", language),
+          [:scopes, :document, :entries],
+          [%{kind: :literal, value: :page}]
+        ),
+        query_document(expert: %{facets: %{completion: [{call, :complete, 1}]}})
+      ])
+
+      stub_handler_calls(fn
+        ^project, ^call, :complete, [%{hint: "na"}] ->
+          {:ok, %{mode: :override, items: [%{label: "name", kind: :field}]}}
+
+        ^project, ^call, :complete, [_request] ->
+          {:ok, [%{label: "name", kind: :field}]}
+
+        ^project, ^language, :complete, [_request] ->
+          {:ok, [%{label: "node", kind: :variable}]}
+      end)
+
+      assert %Result{mode: :override, candidates: [%Candidate.Generic{label: "name"}]} =
+               complete(project, "My.Query.from(user in User, where: na|)")
+
+      assert %Result{
+               mode: :augment,
+               candidates: [
+                 %Candidate.Function{name: "coalesce"},
+                 %Candidate.Generic{label: ":page"},
+                 %Candidate.Generic{label: "name"},
+                 %Candidate.Generic{label: "node"}
+               ]
+             } = complete(project, "My.Query.from(user in User, where: |)")
+    end
+
     test "resolves with the document of the module that defines the function first", %{
       project: project
     } do
@@ -474,6 +514,29 @@ defmodule Expert.Integrations.SemanticMetadata.HandlersTest do
 
       assert [{"First hover", range}, {"Returns the first non-null value.", range}] =
                hover(project, source)
+    end
+
+    test "lists the hovers of a call before the ones of its language", %{project: project} do
+      call = unique_module("Call")
+      language = unique_module("Language")
+
+      put_documents(project, [
+        language_document("elixir", hover: [{language, :hover, 1}]),
+        query_document(expert: %{facets: %{hover: [{call, :hover, 1}]}})
+      ])
+
+      stub_handler_calls(fn
+        ^project, ^call, :hover, [%{call: %{target: {My.Query, :from, 2}}}] ->
+          {:ok, "Call hover"}
+
+        ^project, ^language, :hover, [%{call: %{args: [], target: nil}}] ->
+          {:ok, "Language hover"}
+      end)
+
+      assert [{"Call hover", range}, {"Language hover", range}] =
+               hover(project, "My.Query.from(user in User, where: na|me)")
+
+      assert [{"Language hover", _range}] = hover(project, "na|me = 1")
     end
   end
 
@@ -991,17 +1054,15 @@ defmodule Expert.Integrations.SemanticMetadata.HandlersTest do
     end)
   end
 
-  defp language_document(language_id, handler) do
+  defp language_document(language_id, facets) when is_list(facets) do
     %{
       contexts: [%{language_id: language_id, scope: :document}],
-      scopes: %{
-        document: %{
-          entries: [],
-          data: [expert: %{facets: %{completion: [{handler, :complete, 1}]}}]
-        }
-      }
+      scopes: %{document: %{entries: [], data: [expert: %{facets: Map.new(facets)}]}}
     }
   end
+
+  defp language_document(language_id, handler),
+    do: language_document(language_id, completion: [{handler, :complete, 1}])
 
   defp sigil_document(facets) when is_list(facets) do
     %{
