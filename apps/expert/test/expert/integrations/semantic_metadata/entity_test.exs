@@ -30,7 +30,7 @@ defmodule Expert.Integrations.SemanticMetadata.EntityTest do
   end
 
   test "resolves the entity that a resolve handler names", %{project: project} do
-    patch(EngineApi, :call_handlers, fn _project, [{My.Resolver, :resolve}], _request ->
+    patch(EngineApi, :call_handlers, fn _project, [{"Elixir.My.Resolver", "resolve"}], _request ->
       [{:ok, %{entity: %{kind: :function, module: My.Format, name: :format, arity: 1}}}]
     end)
 
@@ -43,7 +43,7 @@ defmodule Expert.Integrations.SemanticMetadata.EntityTest do
   test "resolves the Elixir source that a handler delegates to", %{project: project} do
     delegated = String.duplicate(" ", 35) <> "String.upcase(user)"
 
-    patch(EngineApi, :call_handlers, fn _project, [{My.Resolver, :resolve}], _request ->
+    patch(EngineApi, :call_handlers, fn _project, [{"Elixir.My.Resolver", "resolve"}], _request ->
       [{:ok, %{delegate: %{source: delegated}}}]
     end)
 
@@ -54,7 +54,7 @@ defmodule Expert.Integrations.SemanticMetadata.EntityTest do
   end
 
   test "leaves the identifier to Elixir when no handler answers", %{project: project} do
-    patch(EngineApi, :call_handlers, fn _project, [{My.Resolver, :resolve}], _request ->
+    patch(EngineApi, :call_handlers, fn _project, [{"Elixir.My.Resolver", "resolve"}], _request ->
       [{:ok, nil}]
     end)
 

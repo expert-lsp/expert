@@ -103,6 +103,10 @@ defmodule Expert.EngineApi do
     call(project, Engine, :callables, [project, path, callables])
   end
 
+  def print_atoms(%Project{} = project, names) do
+    call(project, Engine, :print_atoms, [names])
+  end
+
   def complete_struct_fields(%Project{} = project, %Analysis{} = analysis, %Position{} = position) do
     call(project, Engine, :complete_struct_fields, [
       analysis,

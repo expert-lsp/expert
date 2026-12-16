@@ -10,6 +10,7 @@ defmodule Expert.Integrations.SemanticMetadata.Handlers do
   alias Expert.Search.Indexer.Analysis.Aliases
   alias Expert.Search.Indexer.Analyzer
   alias Expert.Search.Indexer.ModuleRegistry
+  alias Expert.Search.Subject
   alias Forge.Ast.Analysis.Alias
   alias Forge.Ast.Env
   alias Forge.Completion.Candidate
@@ -67,7 +68,7 @@ defmodule Expert.Integrations.SemanticMetadata.Handlers do
         do: signature
   end
 
-  def document_handlers(document, facet), do: handlers(Map.get(document, :data, []), facet)
+  def document_handlers(document, facet), do: handlers(Map.get(document, :handlers, []), facet)
 
   def references(handlers, %Project{} = project, entity, files) do
     results = EngineApi.call_handlers(project, handlers, %{entity: entity, files: files})
@@ -84,7 +85,7 @@ defmodule Expert.Integrations.SemanticMetadata.Handlers do
   end
 
   defp invoke_all(%CursorScope{} = scope, facet, cursor_path, env, fields, decoder) do
-    case handlers(scope.data, facet) do
+    case handlers(scope.handlers, facet) do
       [] ->
         []
 
@@ -95,14 +96,9 @@ defmodule Expert.Integrations.SemanticMetadata.Handlers do
     end
   end
 
-  # Release namespacing rewrites `:expert` here and in Expert's own documents to
-  # `:xp_expert`, so we match the key of library documents by name.
-  defp handlers(data, facet) do
-    for {key, %{facets: %{^facet => handlers}}} when is_atom(key) <- data,
-        key == :expert or Atom.to_string(key) == "expert",
-        is_list(handlers),
-        {module, function, 1} when is_atom(module) and is_atom(function) <- handlers,
-        do: {module, function}
+  defp handlers(handlers, facet) do
+    facet = Atom.to_string(facet)
+    for {^facet, handler} <- handlers, do: handler
   end
 
   defp request(%CursorScope{} = scope, cursor_path, %Env{} = env) do
@@ -179,7 +175,7 @@ defmodule Expert.Integrations.SemanticMetadata.Handlers do
   rescue
     exception ->
       Logger.warning(
-        "Handler #{facet} returned an invalid result handler=#{inspect(module)} " <>
+        "Handler #{facet} returned an invalid result handler=#{Subject.module(module)} " <>
           "result=#{inspect(response)}\n" <> Exception.format(:error, exception, __STACKTRACE__)
       )
 
@@ -187,7 +183,7 @@ defmodule Expert.Integrations.SemanticMetadata.Handlers do
   end
 
   defp decode(facet, module, {:error, message}, _decoder) do
-    Logger.warning("Handler #{facet} failed handler=#{inspect(module)}\n#{message}")
+    Logger.warning("Handler #{facet} failed handler=#{Subject.module(module)}\n#{message}")
     :error
   end
 

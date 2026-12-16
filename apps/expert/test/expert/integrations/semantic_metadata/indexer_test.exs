@@ -21,8 +21,9 @@ defmodule Expert.Integrations.SemanticMetadata.IndexerTest do
              %Entry{subject: second_subject} = second_entry
            ] = Enum.filter(entries, &is_map(&1.metadata.payload))
 
-    assert first_entry.metadata.payload == first
-    assert second_entry.metadata.payload == second
+    assert [first_entry.metadata.payload, second_entry.metadata.payload] ==
+             SemanticMetadataCase.decode_documents([first, second])
+
     assert first_subject != second_subject
   end
 
@@ -45,6 +46,8 @@ defmodule Expert.Integrations.SemanticMetadata.IndexerTest do
       scopes: %{sources: %{entries: []}}
     }
 
+    [document] = SemanticMetadataCase.decode_documents([document])
+
     [document_entry | lookups] =
       Indexer.entries(file_path(project(), "lib.ex"), "My.Query/0", document)
 
@@ -56,6 +59,61 @@ defmodule Expert.Integrations.SemanticMetadata.IndexerTest do
              Indexer.lookup_subject({:language, "eex"}),
              Indexer.lookup_subject({:sigil, "H"})
            ]
+  end
+
+  test "keeps atoms apart from strings in values and scope names" do
+    document = %{
+      contexts: [%{language_id: "eex", scope: "names"}],
+      scopes: %{
+        "names" => %{entries: [%{kind: :literal, value: "asc"}]},
+        names: %{entries: [%{kind: :literal, value: :asc}]}
+      }
+    }
+
+    assert [%{contexts: [%{scope: "names"}], scopes: scopes}] =
+             SemanticMetadataCase.decode_documents([document])
+
+    assert scopes == %{
+             "names" => %{entries: [%{kind: "literal", value: "asc"}]},
+             {:atom, "names"} => %{entries: [%{kind: "literal", value: {:atom, "asc"}}]}
+           }
+  end
+
+  @tag :tmp_dir
+  test "reads a document without creating its atoms", %{tmp_dir: tmp_dir} do
+    suffix = System.unique_integer([:positive])
+    module = "Expert.Integrations.SemanticMetadata.IndexerTest.AtomFree#{suffix}"
+    function = "never_seen_before_#{suffix}"
+    source_path = Path.join(tmp_dir, "atom_free.ex")
+
+    File.write!(source_path, """
+    defmodule #{module} do
+      Module.register_attribute(__MODULE__, :elixir_semantic_metadata,
+        accumulate: true,
+        persist: true
+      )
+
+      @elixir_semantic_metadata {:elixir_semantic_metadata_v1,
+                                 %{
+                                   contexts: [
+                                     %{mfa: {__MODULE__, :#{function}, 1}, argument: 0, scope: :options}
+                                   ],
+                                   scopes: %{options: %{entries: []}}
+                                 }}
+    end
+    """)
+
+    elixirc = System.find_executable("elixirc") || raise "could not find elixirc"
+    {_output, 0} = System.cmd(elixirc, ["-o", tmp_dir, source_path], stderr_to_stdout: true)
+    beam = File.read!(Path.join(tmp_dir, "Elixir.#{module}.beam"))
+    {:ok, _module, exports, {:ok, metadata}} = BeamFile.read(beam)
+
+    assert [%Entry{metadata: %{payload: %{contexts: [context]}}}, _lookup] =
+             Indexer.index(project(), beam, exports, metadata, source_path)
+
+    assert context.mfa == {"Elixir.#{module}", function, 1}
+    assert_raise ArgumentError, fn -> String.to_existing_atom("Elixir." <> module) end
+    assert_raise ArgumentError, fn -> String.to_existing_atom(function) end
   end
 
   defp document(scope) do

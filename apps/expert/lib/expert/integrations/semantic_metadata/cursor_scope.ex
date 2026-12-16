@@ -12,7 +12,7 @@ defmodule Expert.Integrations.SemanticMetadata.CursorScope do
   alias Forge.Document.Position
 
   @elixir_language_ids ["elixir", "elixir-script"]
-  @blocks Map.new(~w(do else after rescue catch)a, &{Atom.to_string(&1), &1})
+  @blocks ~w(do else after rescue catch)
   @heredoc_delimiters ["\"\"\"", "'''"]
   @closing_delimiters %{"(" => ")", "[" => "]", "{" => "}", "<" => ">"}
 
@@ -21,12 +21,12 @@ defmodule Expert.Integrations.SemanticMetadata.CursorScope do
           arguments: [Macro.t()],
           call: Macro.t() | nil,
           cursor_env: map() | nil,
-          data: keyword(),
           document: map() | nil,
           entries: [map()],
+          handlers: [{String.t(), {String.t() | module(), String.t() | atom()}}],
           id: term(),
           sigil: map() | nil,
-          target: mfa() | nil
+          target: {String.t(), String.t(), arity()} | nil
         }
 
   defstruct [
@@ -38,8 +38,8 @@ defmodule Expert.Integrations.SemanticMetadata.CursorScope do
     :sigil,
     :target,
     arguments: [],
-    data: [],
-    entries: []
+    entries: [],
+    handlers: []
   ]
 
   # The innermost sigil or call context applies, with the scopes of every document
@@ -117,7 +117,7 @@ defmodule Expert.Integrations.SemanticMetadata.CursorScope do
 
     candidates =
       for %{call: {form, _, _}} = descriptor <- call_descriptors(cursor_path),
-          name = call_name(form),
+          name = Atom.to_string(call_name(form)),
           matches =
             for(
               {_key, document, %{mfa: {_module, ^name, _arity}} = context} <- contexts,
@@ -185,7 +185,8 @@ defmodule Expert.Integrations.SemanticMetadata.CursorScope do
 
   defp enter(%__MODULE__{} = scope, document, %{scope: id}) do
     %{entries: entries} = selected = Map.fetch!(document.scopes, id)
-    %{scope | document: document, id: id, entries: entries, data: Map.get(selected, :data, [])}
+    handlers = Map.get(selected, :handlers, [])
+    %{scope | document: document, id: id, entries: entries, handlers: handlers}
   end
 
   defp follow_value_scopes(scope) do
@@ -196,7 +197,7 @@ defmodule Expert.Integrations.SemanticMetadata.CursorScope do
   end
 
   defp follow_keyword(key, [scope]) do
-    case Enum.find(scope.entries, &(&1.kind == :keyword and Atom.to_string(&1.name) == key)) do
+    case Enum.find(scope.entries, &(&1.kind == "keyword" and &1.name == key)) do
       %{value_scope: id} -> {:cont, [enter(scope, scope.document, %{scope: id})]}
       _entry -> {:halt, []}
     end
@@ -236,8 +237,8 @@ defmodule Expert.Integrations.SemanticMetadata.CursorScope do
   defp cursor_position(arguments) do
     with {:ok, index, argument} <- Ast.cursor_argument(arguments) do
       case Ast.keyword_path_at_cursor(argument) do
-        {:ok, [block | _]} when is_map_key(@blocks, block) ->
-          {:ok, {:block, Map.fetch!(@blocks, block)}, index, argument}
+        {:ok, [block | _]} when block in @blocks ->
+          {:ok, {:block, block}, index, argument}
 
         _path ->
           {:ok, {:argument, index}, index, argument}
@@ -283,32 +284,37 @@ defmodule Expert.Integrations.SemanticMetadata.CursorScope do
   end
 
   defp target_identity?(
-         {{:., _, [module_ast, name]}, _, _arguments},
-         {module, name, _arity},
+         {{:., _, [module_ast, _name]}, _, _arguments},
+         {module, _, _arity},
          cursor_env,
          env
-       ),
-       do: expand_module(module_ast, cursor_env, env) == {:ok, module}
+       ) do
+    case expand_module(module_ast, cursor_env, env) do
+      {:ok, expanded} -> Atom.to_string(expanded) == module
+      :error -> false
+    end
+  end
 
-  defp target_identity?({name, _, arguments}, {_, name, _} = mfa, cursor_env, env)
-       when is_list(arguments),
-       do: local_target?(mfa, cursor_env, env)
-
-  defp target_identity?(_call, _mfa, _cursor_env, _env), do: false
+  defp target_identity?({name, _, _arguments}, mfa, cursor_env, env),
+    do: local_target?(name, mfa, cursor_env, env)
 
   # Macros read the calls in their arguments, so `coalesce/2` in
   # `from(User, where: coalesce(name, |))` needs no import.
-  defp call_entry?({name, _, arguments}, {_module, name, _arity} = mfa, entries)
-       when is_list(arguments),
-       do: Enum.any?(entries, &match?(%{mfa: ^mfa}, &1))
+  defp call_entry?({name, _, _arguments}, mfa, entries) when is_atom(name),
+    do: Enum.any?(entries, &match?(%{mfa: ^mfa}, &1))
 
   defp call_entry?(_call, _mfa, _entries), do: false
 
-  defp local_target?({module, name, arity} = mfa, cursor_env, %Env{} = env) do
+  defp local_target?(call_name, {module, name, arity}, cursor_env, %Env{} = env) do
     module_exports = &ModuleRegistry.module_exports(env.project, &1)
 
-    {module, Atom.to_string(name), arity} in cursor_imports(cursor_env) or
-      Analyzer.resolve_local_call(env.analysis, env.position, name, arity, module_exports) == mfa
+    {resolved, _name, _arity} =
+      Analyzer.resolve_local_call(env.analysis, env.position, call_name, arity, module_exports)
+
+    Atom.to_string(resolved) == module or
+      Enum.any?(cursor_imports(cursor_env), fn {imported, imported_name, imported_arity} ->
+        {Atom.to_string(imported), imported_name, imported_arity} == {module, name, arity}
+      end)
   end
 
   defp cursor_imports(%{imports: imports}), do: imports

@@ -215,10 +215,10 @@ defmodule Expert.Search.Indexer.ModuleRegistry do
     end
   end
 
-  @spec beam_path(Project.t() | nil, module()) :: Path.t() | nil
+  @spec beam_path(Project.t() | nil, module() | String.t()) :: Path.t() | nil
   def beam_path(nil, _module), do: nil
 
-  def beam_path(%Project{} = project, module) when is_atom(module) do
+  def beam_path(%Project{} = project, module) do
     case :ets.lookup(name(project), key(module)) do
       [{_key, %{beam_path: beam_path}}] -> beam_path
       [] -> nil
@@ -230,7 +230,7 @@ defmodule Expert.Search.Indexer.ModuleRegistry do
   def exunit_module?(%Project{} = project, module),
     do: engine_lookup(project, :exunit_module?, module, false)
 
-  defp key(module), do: {:module, Atom.to_string(module)}
+  defp key(module), do: {:module, to_string(module)}
 
   defp module_beam_paths(table) do
     :ets.select(table, [{{{:module, :"$1"}, %{beam_path: :"$2"}}, [], [{{:"$1", :"$2"}}]}])

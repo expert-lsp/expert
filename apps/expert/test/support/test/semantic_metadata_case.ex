@@ -46,6 +46,7 @@ defmodule Expert.Test.SemanticMetadataCase do
         patch(EngineApi, :call, fn
           ^project, Analysis, :cursor_env, arguments -> apply(Analysis, :cursor_env, arguments)
           ^project, Engine, :callables, arguments -> apply(Engine, :callables, arguments)
+          ^project, Engine, :print_atoms, arguments -> apply(Engine, :print_atoms, arguments)
         end)
 
         {:ok, project: project}
@@ -57,12 +58,21 @@ defmodule Expert.Test.SemanticMetadataCase do
     module = unique_module("Metadata")
 
     entries =
-      for {document, index} <- Enum.with_index(documents),
+      for {document, index} <- documents |> decode_documents() |> Enum.with_index(),
           entry <-
             Indexer.entries(Fixtures.file_path(project, "lib.ex"), "#{module}/#{index}", document),
           do: entry
 
     Store.insert(project, entries)
+  end
+
+  def decode_documents(documents) do
+    [
+      elixir_semantic_metadata:
+        for(document <- documents, do: {:elixir_semantic_metadata_v1, document})
+    ]
+    |> :erlang.term_to_binary()
+    |> Indexer.decode()
   end
 
   def query_document(data \\ []) do
