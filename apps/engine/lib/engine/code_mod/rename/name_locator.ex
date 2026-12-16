@@ -12,6 +12,7 @@ defmodule Engine.CodeMod.Rename.NameLocator do
   which an `as:` option has to be inserted into a `defdelegate`.
   """
   alias Forge.Ast.Analysis
+  alias Forge.Ast.Delegate
   alias Forge.Document
   alias Forge.Document.Position
   alias Forge.Document.Range
@@ -165,17 +166,17 @@ defmodule Engine.CodeMod.Rename.NameLocator do
 
   defp keyword_key(_node, _fun_name), do: []
 
-  defp defdelegate_call({:defdelegate, meta, [call, [_ | _] = options]}, fun_name) do
-    with {head_name, _args} <- Macro.decompose_call(call),
-         {:ok, pairs} <- delegate_pairs(options),
+  defp defdelegate_call({:defdelegate, meta, _args} = node, fun_name) do
+    with {:ok, %Delegate{call: call, name: name, options: options} = delegate} <-
+           Delegate.parse(node),
          {_, _} = delegate_start <- position(meta),
          {_, _} = head_start <- position(elem(call, 1)) do
-      case Keyword.fetch(pairs, :as) do
+      case Delegate.fetch_option(delegate, :as) do
         {:ok, {:__block__, as_meta, [^fun_name]}} ->
           atom_candidate(delegate_start, position(as_meta))
 
-        :error when head_name == fun_name ->
-          insert_position = end_position(pairs)
+        :error when name == fun_name ->
+          insert_position = end_position(options)
 
           [
             {delegate_start, {:insert_as, :new, insert_position}},
@@ -192,20 +193,8 @@ defmodule Engine.CodeMod.Rename.NameLocator do
 
   defp defdelegate_call(_node, _fun_name), do: []
 
-  defp delegate_pairs(options) do
-    pairs =
-      for option <- options do
-        case option do
-          {{:__block__, _, [key]}, value} when is_atom(key) -> {key, value}
-          _ -> :error
-        end
-      end
-
-    if :error in pairs, do: :error, else: {:ok, pairs}
-  end
-
-  defp end_position(pairs) do
-    {_key, last_value} = List.last(pairs)
+  defp end_position(options) do
+    {_key, last_value} = List.last(options)
     %{end: [line: line, column: column]} = Sourceror.get_range(last_value)
     {line, column}
   end
