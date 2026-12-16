@@ -24,7 +24,8 @@ defmodule Forge.Document.Position do
     context_line: nil,
     document_line_count: 0,
     starting_index: 1,
-    # Used to convert positions when the original context_line is not available
+    # The exact offset in the line. Used to convert positions when the original context_line
+    # is not available, and to apply edits that start or end inside of a grapheme
     utf16_character: nil
   ]
 

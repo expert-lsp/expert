@@ -606,6 +606,23 @@ defmodule Forge.DocumentTest do
       assert line == ""
     end
 
+    test "deleting a combining character" do
+      orig = "foooo\nbe\u0301r\nbaz"
+
+      assert {:ok, doc} = run_changes(orig, [edit("", new_range(1, 2, 1, 3))])
+      assert "foooo\nber\nbaz" == text(doc)
+    end
+
+    test "applying an edit after a multi-byte character" do
+      doc = new(file_uri(), ~S(x = "é" <> Enum.map), 1)
+
+      range =
+        Document.Range.new(Document.Position.new(doc, 1, 17), Document.Position.new(doc, 1, 20))
+
+      assert {:ok, doc} = apply_content_changes(doc, 2, [Document.Edit.new("filter", range)])
+      assert ~S(x = "é" <> Enum.filter) == text(doc)
+    end
+
     test "inserting a line with unicode" do
       orig = """
       defmodule MyModule do
