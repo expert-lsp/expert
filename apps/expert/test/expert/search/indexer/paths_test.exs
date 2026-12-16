@@ -110,6 +110,18 @@ defmodule Expert.Search.Indexer.PathsTest do
     end
 
     @tag :tmp_dir
+    test "skips ignored files when git prints to stderr", %{tmp_dir: root} do
+      git_init!(root, "tmp/\n")
+      with_env("GIT_TRACE", "1")
+      source = native_join([root, "lib", "source.ex"])
+      ignored_file = native_join([root, "tmp", "scratch.ex"])
+      write_file!(source, "fixture")
+      write_file!(ignored_file, "fixture")
+      project = root |> Forge.Document.Path.to_uri() |> Project.bare()
+      assert source_paths(project) == [source]
+    end
+
+    @tag :tmp_dir
     test "indexes a project inside a directory its repository ignores", %{tmp_dir: tmp_dir} do
       git_init!(tmp_dir, "scratch/\n")
       root = native_join([tmp_dir, "scratch"])

@@ -98,17 +98,20 @@ defmodule Expert.Search.Indexer.Paths do
   # repository ignores every file in it.
   defp git_ignored(root) do
     with git when is_binary(git) <- System.find_executable("git"),
-         {_, 1} <- git(git, root, ~w(check-ignore --quiet .)),
+         {_, 1} <-
+           System.cmd(git, ~w(check-ignore --quiet .), cd: root, stderr_to_stdout: true),
          {output, 0} <-
-           git(git, root, ~w(ls-files --others --ignored --exclude-standard --directory -z)) do
+           System.cmd(
+             git,
+             ~w(ls-files --others --ignored --exclude-standard --directory -z),
+             cd: root
+           ) do
       for path <- String.split(output, <<0>>, trim: true),
           do: Path.join(root, String.trim_trailing(path, "/"))
     else
       _ -> []
     end
   end
-
-  defp git(git, root, args), do: System.cmd(git, args, cd: root, stderr_to_stdout: true)
 
   defp source_files_in(dir, excluded) do
     case File.ls(dir) do
