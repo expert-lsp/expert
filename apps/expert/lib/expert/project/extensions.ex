@@ -14,7 +14,7 @@ defmodule Expert.Project.Extensions do
   alias Forge.Project
 
   defmodule State do
-    defstruct [:project, mix_projects: [], extensions: %{}]
+    defstruct [:project, :build, compiled?: false, mix_projects: [], extensions: %{}]
   end
 
   def start_link(%Project{} = project) do
@@ -31,7 +31,13 @@ defmodule Expert.Project.Extensions do
 
   @impl GenServer
   def init(%Project{} = project) do
-    EngineApi.register_listener(project, self(), [extension_projects(), project_index_ready()])
+    EngineApi.register_listener(project, self(), [
+      project_compile_requested(),
+      extension_projects(),
+      project_compiled(),
+      project_index_ready()
+    ])
+
     {:ok, %State{project: project}}
   end
 
@@ -42,17 +48,47 @@ defmodule Expert.Project.Extensions do
   end
 
   @impl GenServer
-  def handle_info(extension_projects(mix_projects: mix_projects), %State{} = state) do
-    {:noreply, %State{state | mix_projects: mix_projects}}
+  def handle_info(project_compile_requested(), %State{} = state) do
+    for {_app, pid} <- state.extensions, do: Extension.notify(pid, :compile_requested)
+    {:noreply, %State{state | compiled?: false}}
+  end
+
+  def handle_info(
+        extension_projects(build_path: build_path, config: config, mix_projects: mix_projects),
+        %State{} = state
+      ) do
+    build = build(build_path, config, mix_projects)
+    {:noreply, %State{state | mix_projects: mix_projects, build: build}}
+  end
+
+  def handle_info(project_compiled(status: status), %State{} = state) do
+    {:noreply, %State{state | compiled?: status == :success}}
   end
 
   def handle_info(project_index_ready(), %State{} = state) do
     configs = configs(state)
     extensions = start_extensions(state, configs)
-    for {app, pid} <- extensions, do: Extension.notify(pid, {:configure, configs[app]})
+
+    build = if state.compiled?, do: state.build
+    for {app, pid} <- extensions, do: Extension.notify(pid, {:configure, configs[app], build})
 
     {:noreply, %State{state | extensions: extensions}}
   end
+
+  defp build(build_path, config, mix_projects) do
+    apps =
+      for %{app: app, path: path} when is_binary(app) <- mix_projects,
+          do: %{app: app, path: path, ebin: ebin(build_path, app)}
+
+    dependencies =
+      for app <- mix_projects |> Enum.flat_map(& &1.dependencies) |> Enum.uniq(),
+          not Enum.any?(apps, &(&1.app == app)),
+          do: %{app: app, ebin: ebin(build_path, app)}
+
+    %{build_path: build_path, config: config, apps: apps, dependencies: dependencies}
+  end
+
+  defp ebin(build_path, app), do: Path.join([build_path, "lib", app, "ebin"])
 
   defp configs(%State{} = state) do
     for {app, facets} <- Indexer.facets_by_app(state.project),

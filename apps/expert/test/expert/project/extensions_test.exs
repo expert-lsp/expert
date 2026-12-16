@@ -461,6 +461,200 @@ defmodule Expert.Project.ExtensionsTest do
     end
   end
 
+  describe "post-compile handlers" do
+    setup %{project: project} do
+      on_exit(fn -> File.rm_rf!(Project.workspace_path(project, "extensions")) end)
+    end
+
+    test "run after a successful build", %{project: project} do
+      root_path = Project.root_path(project)
+      storage_path = Project.workspace_path(project, ["extensions", "lint"])
+      put_compile_handler()
+      compile(project, [mix_project(project, dependencies: ["project", "lint"])])
+
+      assert_receive {:compile, request}
+
+      assert request == %{
+               facet: :did_compile,
+               root_path: root_path,
+               storage_path: storage_path,
+               build_path: "build",
+               config: [app: :project],
+               apps: [
+                 %{app: "project", path: root_path, ebin: Path.join("build", "lib/project/ebin")}
+               ],
+               dependencies: [%{app: "lint", ebin: Path.join("build", "lib/lint/ebin")}]
+             }
+
+      assert File.dir?(storage_path)
+      uri = file_uri(project, "lib/project.ex")
+
+      assert_receive {:transport,
+                      %TextDocumentPublishDiagnostics{
+                        params: %{uri: ^uri, diagnostics: [%{message: "found a warning"}]}
+                      }}
+    end
+
+    test "wait for a build that succeeds", %{project: project} do
+      put_compile_handler()
+      compile(project, [mix_project(project)], :error)
+      assert_receive {:initialize, _request}
+      refute_receive {:compile, _request}
+
+      compile(project, [mix_project(project)])
+      assert_receive {:compile, _request}
+    end
+
+    test "run once after builds stop for the delay of the extension", %{project: project} do
+      put_compile_handler(%{"delay" => 300})
+      for _build <- 1..3, do: compile(project, [mix_project(project)])
+
+      refute_receive {:compile, _request}, 200
+      assert_receive {:compile, _request}
+      refute_receive {:compile, _request}, 400
+    end
+
+    test "wait for the longest delay of the umbrella children", %{project: project} do
+      put_compile_handler()
+
+      compile(project, [
+        mix_project(project, app: "fast", settings: %{"lint" => [did_compile: [delay: 10]]}),
+        mix_project(project, app: "slow", settings: %{"lint" => [did_compile: [delay: 300]]})
+      ])
+
+      refute_receive {:compile, _request}, 200
+      assert_receive {:compile, _request}
+    end
+
+    test "wait again when a build starts during the delay", %{project: project} do
+      put_compile_handler(%{"delay" => 100})
+      compile(project, [mix_project(project)])
+      assert_receive {:initialize, _request}
+      EngineApi.broadcast(project, project_compile_requested())
+
+      refute_receive {:compile, _request}, 300
+    end
+
+    test "skip the diagnostics of an earlier build that finishes last", %{project: project} do
+      put_compile_handler()
+      block_handler("compile")
+      compile(project, [mix_project(project)])
+      assert_receive {:compile, _request, first}
+      compile(project, [mix_project(project)])
+      assert_receive {:compile, request, second}
+
+      send(second, {:continue, lint(:compile, request)})
+      assert_receive {:transport, %TextDocumentPublishDiagnostics{params: %{diagnostics: [_]}}}
+      send(first, {:continue, %{diagnostics: []}})
+
+      refute_receive {:transport, %TextDocumentPublishDiagnostics{params: %{diagnostics: []}}}
+    end
+
+    test "stop before the extension restarts", %{project: project} do
+      put_compile_handler()
+      block_handler("compile")
+      compile(project, [mix_project(project)])
+      assert_receive {:initialize, _request, _handler}
+      assert_receive {:compile, _request, handler}
+      ref = Process.monitor(handler)
+      compile(project, [mix_project(project), mix_project(project, app: "web")])
+
+      assert_receive {:DOWN, ^ref, :process, _pid, :killed}
+      assert_receive {:shutdown, _request, _handler}
+      assert_receive {:initialize, _request, _handler}
+    end
+
+    test "run while documents change", %{project: project} do
+      put_compile_handler(%{}, %{"did_change" => [registration("lint")]})
+      block_handler("compile")
+      compile(project, [mix_project(project)])
+      assert_receive {:compile, _request, _handler}
+      Extensions.notify(project, :did_change, open(project, "lib/edit.ex", ""))
+
+      assert_receive {:lint, %{facet: :did_change}, _handler}, 1000
+    end
+
+    test "run while a document handler runs", %{project: project} do
+      put_compile_handler(%{}, %{"did_open" => [registration("lint")]})
+      block_handler("lint")
+      compile(project, [mix_project(project)])
+      assert_receive {:compile, _request, _handler}
+      open(project, "lib/slow.ex", "")
+      assert_receive {:lint, _request, _handler}
+
+      compile(project, [mix_project(project)])
+      assert_receive {:compile, _request, _handler}
+    end
+
+    test "skip the files that change while they run", %{project: project} do
+      path = Path.join(Project.root_path(project), "lib/project.ex")
+      on_exit(fn -> File.touch!(path) end)
+      put_compile_handler()
+      block_handler("compile")
+      compile(project, [mix_project(project)])
+      assert_receive {:compile, request, handler}
+      File.touch!(path, System.os_time(:second) + 10)
+
+      send(handler, {:continue, lint(:compile, request)})
+
+      refute_receive {:transport, %TextDocumentPublishDiagnostics{params: %{diagnostics: [_]}}}
+    end
+
+    test "skip the documents with unsaved changes", %{project: project} do
+      put_compile_handler()
+      project |> open("lib/project.ex", "") |> edit(1, "\n")
+      compile(project, [mix_project(project)])
+
+      assert_receive {:compile, _request}
+      refute_receive {:transport, %TextDocumentPublishDiagnostics{params: %{diagnostics: [_]}}}
+    end
+
+    test "clear their diagnostics in a changed document", %{project: project} do
+      put_compile_handler()
+      compile(project, [mix_project(project)])
+      assert_receive {:transport, %TextDocumentPublishDiagnostics{params: %{diagnostics: [_]}}}
+
+      document = project |> open("lib/project.ex", "") |> edit(1, "\n")
+      Extensions.notify(project, :did_change, document)
+
+      assert_receive {:transport, %TextDocumentPublishDiagnostics{params: params}}
+      assert {params.uri, params.diagnostics} == {document.uri, []}
+    end
+
+    test "clear their diagnostics when the project disables them", %{project: project} do
+      put_compile_handler()
+      compile(project, [mix_project(project)])
+      assert_receive {:transport, %TextDocumentPublishDiagnostics{params: %{diagnostics: [_]}}}
+      assert_receive {:compile, _request}
+
+      compile(project, [mix_project(project, settings: %{"lint" => [did_compile: false]})])
+      assert_receive {:transport, %TextDocumentPublishDiagnostics{params: %{diagnostics: []}}}
+      refute_receive {:compile, _request}
+    end
+  end
+
+  defp put_compile_handler(fields \\ %{}, facets \\ %{}) do
+    put_facets(
+      Map.merge(facets, %{
+        "initialize" => [{"Elixir.Lint", "initialize", 1}],
+        "shutdown" => [{"Elixir.Lint", "shutdown", 1}],
+        "did_compile" => [Map.put(fields, "handler", {"Elixir.Lint", "compile", 1})]
+      })
+    )
+  end
+
+  defp compile(project, mix_projects, status \\ :success) do
+    EngineApi.broadcast(project, project_compile_requested())
+
+    EngineApi.broadcast(
+      project,
+      extension_projects(build_path: "build", config: [app: :project], mix_projects: mix_projects)
+    )
+
+    EngineApi.broadcast(project, project_compiled(status: status))
+    EngineApi.broadcast(project, project_index_ready())
+  end
+
   defp block_handler(blocked) do
     test_pid = self()
 
@@ -490,7 +684,11 @@ defmodule Expert.Project.ExtensionsTest do
   end
 
   defp build(project, mix_projects) do
-    EngineApi.broadcast(project, extension_projects(mix_projects: mix_projects))
+    EngineApi.broadcast(
+      project,
+      extension_projects(build_path: "build", mix_projects: mix_projects)
+    )
+
     EngineApi.broadcast(project, project_index_ready())
   end
 
@@ -527,5 +725,12 @@ defmodule Expert.Project.ExtensionsTest do
   end
 
   defp lint(:lint, _request), do: %{diagnostics: []}
+
+  defp lint(:compile, %{root_path: root_path}) do
+    range = %{start: %{line: 1, character: 1}, end: %{line: 1, character: 5}}
+    path = Path.join(root_path, "lib/project.ex")
+    %{diagnostics: [%{path: path, range: range, message: "found a warning"}]}
+  end
+
   defp lint(_function, _request), do: nil
 end

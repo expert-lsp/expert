@@ -12,7 +12,11 @@ defmodule Forge.EngineApi.Messages do
     diagnostics: [],
     elapsed_ms: 0
 
-  defrecord :extension_projects, project: nil, mix_projects: []
+  defrecord :extension_projects,
+    project: nil,
+    build_path: nil,
+    config: [],
+    mix_projects: []
 
   defrecord :filesystem_event, project: nil, uri: nil, event_type: nil
 
@@ -70,6 +74,8 @@ defmodule Forge.EngineApi.Messages do
   @type extension_projects ::
           record(:extension_projects,
             project: Forge.Project.t(),
+            build_path: String.t(),
+            config: keyword(),
             mix_projects: [map()]
           )
 

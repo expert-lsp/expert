@@ -59,4 +59,16 @@ defmodule Expert.Project.ExtensionTest do
     assert diagnostic.message == "opened in extension"
     assert diagnostic.source == "extension"
   end
+
+  test "publishes the diagnostics of the post-compile handlers", %{project: project} do
+    uri = file_uri(project, "lib/extension.ex")
+
+    assert_receive {:transport,
+                    %TextDocumentPublishDiagnostics{
+                      params: %{uri: ^uri, diagnostics: [diagnostic]}
+                    }},
+                   5000
+
+    assert diagnostic.message == "compiled extension"
+  end
 end

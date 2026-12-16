@@ -254,7 +254,7 @@ defmodule Engine.Mix do
 
   @doc "Returns the Mix projects that extensions can apply to."
   def extension_projects(%Project{kind: :mix} = project) do
-    in_project(project, fn _project_module ->
+    in_project(project, fn project_module ->
       root_path = Project.root_path(project)
       config = Mix.Project.config()
       settings = extensions(config)
@@ -270,11 +270,17 @@ defmodule Engine.Mix do
           mix_project(app, path, dependencies, Map.merge(settings, child_extensions(app, path)))
         end
 
-      [root | children]
+      %{
+        build_path: Mix.Project.build_path(),
+        config: project_module.project(),
+        mix_projects: [root | children]
+      }
     end)
   end
 
-  def extension_projects(%Project{}), do: {:ok, []}
+  def extension_projects(%Project{}) do
+    {:ok, %{build_path: nil, config: [], mix_projects: []}}
+  end
 
   defp mix_project(app, path, dependencies, settings) do
     %{

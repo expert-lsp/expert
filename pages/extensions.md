@@ -74,6 +74,7 @@ registered for a facet are its handlers.
 | `:did_change` | document registration | When a document changes |
 | `:did_save` | document registration | When a document is saved |
 | `:did_close` | document registration | When a document closes |
+| `:did_compile` | post-compile registration | After the project builds successfully |
 
 A document registration is a map with these fields:
 
@@ -82,6 +83,13 @@ A document registration is a map with these fields:
 | `:handler` | `{module, function, 1}` | REQUIRED. The handler. |
 | `:documents` | list of selectors | REQUIRED. The documents that the handler applies to. MUST NOT be empty. |
 | `:delay` | non-negative integer | The time without changes to the document, in milliseconds, before a `:did_change` handler is called. Defaults to `300`. The project's settings can override it. It has no effect on other facets. |
+
+A post-compile registration is a map with these fields:
+
+| Field | Type | Description |
+|---|---|---|
+| `:handler` | `{module, function, 1}` | REQUIRED. The handler. |
+| `:delay` | non-negative integer | The time without builds, in milliseconds, before the handler is called. Defaults to `0`. The project's settings can override it. |
 
 A selector is a map with these fields:
 
@@ -127,6 +135,10 @@ current code of its module.
   it. An application that needs processes between calls SHOULD start them as an
   OTP application, with `Application.ensure_all_started/1` in `:initialize`, and
   stop it with `Application.stop/1` in `:shutdown`.
+- `:did_compile` handlers are called after the longest delay of the
+  application's handlers, and a build that starts during the delay restarts it.
+  When a later build finishes while they run, they are called again for it, and
+  results that arrive after the results of a later build are ignored.
 - Consecutive changes of a document MAY arrive as one `:did_change` with the
   latest text. The longest delay of the application's `:did_change` handlers for
   a document applies to all of them.
@@ -146,6 +158,18 @@ The request of `:initialize` and `:shutdown` has these fields:
 `:shutdown` receives the same projects as the `:initialize` call before it.
 When the projects that an application is enabled for change, or its settings
 change, the application is shut down and initialized again.
+
+The request of `:did_compile` has these fields:
+
+| Field | Type | Description |
+|---|---|---|
+| `:facet` | atom | `:did_compile`. |
+| `:root_path` | string | The root directory of the project. |
+| `:storage_path` | string | A directory for the application's files, such as caches. It exists, and its contents are kept between builds. |
+| `:build_path` | string | The build directory of the project. |
+| `:config` | keyword list | The configuration that `project/0` returns in the project's `mix.exs`. |
+| `:apps` | list of maps | The applications of the project, each with its `:app` name, its source `:path`, and the `:ebin` directory of its compiled modules. Umbrellas have one for each child. |
+| `:dependencies` | list of maps | The dependencies of the project, each with its `:app` name and its `:ebin` directory. |
 
 The requests of document facets have these fields:
 
@@ -181,10 +205,17 @@ facets has one set of diagnostics. The diagnostics of a document are removed
 when it closes. When a document changes, the diagnostics of the handlers
 that are not called for `:did_change` are removed from it.
 
+The result of a `:did_compile` handler is `nil` or a map with the same
+`:diagnostics` field. Its diagnostics can be in any file of the project, and
+they replace all of the diagnostics that the handler returned before. The ones
+in files that changed after the handler was called, or that have unsaved
+changes, are ignored.
+
 A diagnostic is a map with these fields:
 
 | Field | Type | Description |
 |---|---|---|
+| `:path` | string | REQUIRED in the results of `:did_compile` handlers. The path of the file. |
 | `:range` | range | REQUIRED. The text that the diagnostic covers, as described in [Positions and ranges](semantic-metadata.md#positions-and-ranges). |
 | `:message` | string | REQUIRED. The message. |
 | `:severity` | `:error`, `:warning`, `:information`, or `:hint` | The severity. Defaults to `:warning`. |
