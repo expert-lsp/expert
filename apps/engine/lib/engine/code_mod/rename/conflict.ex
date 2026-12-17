@@ -52,13 +52,10 @@ defmodule Engine.CodeMod.Rename.Conflict do
   defp defined?(project, module, new_name, arity) do
     subject = Formats.mfa(module, new_name, arity)
 
-    Enum.reduce_while([{:function, :_}, {:macro, :_}], {:ok, false}, fn type, acc ->
-      case Index.exact(project, subject, type: type, subtype: :definition) do
-        {:ok, []} -> {:cont, acc}
-        {:ok, [_ | _]} -> {:halt, {:ok, true}}
-        {:error, _} = error -> {:halt, error}
-      end
-    end)
+    with {:ok, entries} <- Index.exact(project, subject, subtype: :definition) do
+      {:ok,
+       Enum.any?(entries, &match?(%Entry{type: {kind, _}} when kind in [:function, :macro], &1))}
+    end
   end
 
   defp imported_from(project, sites, new_name, arity) do
