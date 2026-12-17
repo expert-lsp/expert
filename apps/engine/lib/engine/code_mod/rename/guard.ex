@@ -148,6 +148,8 @@ defmodule Engine.CodeMod.Rename.Guard do
     if Loader.ensure_loaded?(module) do
       attributes = module.module_info(:attributes)
 
+      # Erlang allows both spelling variants:
+      # https://www.erlang.org/doc/system/modules.html#behaviour-module-attribute
       [:behaviour, :behavior]
       |> Enum.flat_map(&Keyword.get_values(attributes, &1))
       |> List.flatten()
