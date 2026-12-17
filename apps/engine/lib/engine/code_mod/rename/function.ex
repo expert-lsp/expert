@@ -81,9 +81,11 @@ defmodule Engine.CodeMod.Rename.Function do
     target_subject = Formats.mfa(module, fun_name, arity)
     function_prefix = Formats.mfa(module, fun_name, "")
 
-    with {:ok, entries} <-
-           Index.prefix(project, function_prefix, type: {:function, :_}, subtype: :definition) do
-      definitions = Enum.filter(entries, &String.starts_with?(&1.subject, function_prefix))
+    with {:ok, entries} <- Index.prefix(project, function_prefix, subtype: :definition) do
+      definitions =
+        Enum.filter(entries, fn entry ->
+          Index.function_entry?(entry) and String.starts_with?(entry.subject, function_prefix)
+        end)
 
       target_definition_keys =
         definitions
@@ -116,10 +118,10 @@ defmodule Engine.CodeMod.Rename.Function do
   defp load_references(%{project: project, definitions: definitions}) do
     subjects = definitions |> Enum.map(& &1.subject) |> Enum.uniq()
 
-    with {:ok, entries} <- Index.exact_many(project, subjects, type: {:function, :_}) do
+    with {:ok, entries} <- Index.exact_many(project, subjects, []) do
       {:ok,
        entries
-       |> Enum.filter(&owned_entry?(project, &1))
+       |> Enum.filter(&(Index.function_entry?(&1) and owned_entry?(project, &1)))
        |> Enum.group_by(& &1.path)}
     end
   end

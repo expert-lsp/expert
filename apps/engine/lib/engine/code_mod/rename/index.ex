@@ -30,6 +30,9 @@ defmodule Engine.CodeMod.Rename.Index do
     |> to_result()
   end
 
+  @spec function_entry?(Entry.t()) :: boolean()
+  def function_entry?(entry), do: match?(%Entry{type: {:function, _}}, entry)
+
   defp to_result({:ok, entries}) when is_list(entries), do: {:ok, entries}
   defp to_result({:error, :loading}), do: {:error, :index_not_ready}
   defp to_result({:error, reason}), do: {:error, {:search_failed, reason}}
