@@ -14,7 +14,8 @@ defmodule Engine.Build.State do
             build_number: 0,
             uri_to_document: %{},
             project_compile: :none,
-            initial_compile?: true,
+            fetch_deps?: true,
+            lockfile: nil,
             last_deps_fetch_result: nil
 
   def new(%Project{} = project) do
@@ -52,6 +53,16 @@ defmodule Engine.Build.State do
       %__MODULE__{state | project_compile: :force}
     else
       %__MODULE__{state | project_compile: :normal}
+    end
+  end
+
+  def on_filesystem_event(%__MODULE__{lockfile: lockfile} = state, uri) do
+    path = Document.Path.ensure_path(uri)
+
+    if is_binary(lockfile) and Forge.Path.normalize(path) == Forge.Path.normalize(lockfile) do
+      on_project_compile(%__MODULE__{state | fetch_deps?: true}, false)
+    else
+      state
     end
   end
 
@@ -125,7 +136,7 @@ defmodule Engine.Build.State do
         Engine.broadcast(compile_requested_message)
 
         {elapsed_us, result} =
-          :timer.tc(fn -> Build.Project.compile(project, state.initial_compile?, force?) end)
+          :timer.tc(fn -> Build.Project.compile(project, state.fetch_deps?, force?) end)
 
         elapsed_ms = to_ms(elapsed_us)
         project = Engine.get_project() || project
@@ -177,7 +188,12 @@ defmodule Engine.Build.State do
         project
       end)
 
-    %__MODULE__{state | project: project, initial_compile?: false}
+    %__MODULE__{
+      state
+      | project: project,
+        fetch_deps?: false,
+        lockfile: Build.Project.lockfile(project)
+    }
   end
 
   def compile_file(%__MODULE__{} = state, %Document{} = document) do

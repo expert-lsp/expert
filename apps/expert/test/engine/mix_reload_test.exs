@@ -175,4 +175,187 @@ defmodule Engine.MixReloadTest do
                       params: %{uri: ^uri, diagnostics: []}
                     }}
   end
+
+  test "dependencies are fetched into the workspace at the locked revision", %{
+    root: root,
+    tmp_dir: tmp_dir
+  } do
+    {dependency, locked, _newer} = git_dependency(tmp_dir)
+    lock = ~s(%{"dependency": {:git, #{inspect(dependency)}, "#{locked}", []}}\n)
+    lockfile = write(root, "mix.lock", lock)
+    context = start_project(root, mix_source_with_dependency(git: dependency))
+    project = context.project
+
+    assert [] = initial_build(context)
+
+    assert EngineApi.call(project, Dependency, :value) == :locked
+    assert File.dir?(Project.deps_path(project))
+    assert File.read!(lockfile) == lock
+    refute File.exists?(Path.join(root, "deps"))
+  end
+
+  test "a lock that mix.exs no longer accepts is resolved in the workspace", %{
+    root: root,
+    tmp_dir: tmp_dir
+  } do
+    {dependency, locked, newer} = git_dependency(tmp_dir)
+    lock = ~s(%{"dependency": {:git, #{inspect(dependency)}, "#{locked}", []}}\n)
+    lockfile = write(root, "mix.lock", lock)
+    context = start_project(root, mix_source_with_dependency(git: dependency, ref: newer))
+    project = context.project
+
+    assert [] = initial_build(context)
+
+    assert EngineApi.call(project, Dependency, :value) == :newer
+    assert File.read!(lockfile) == lock
+    refute File.exists?(Path.join(root, "deps"))
+  end
+
+  test "a change to the project's lockfile fetches the newly locked revision", %{
+    root: root,
+    tmp_dir: tmp_dir
+  } do
+    {dependency, locked, newer} = git_dependency(tmp_dir)
+    lock = ~s(%{"dependency": {:git, #{inspect(dependency)}, "#{locked}", []}}\n)
+    lockfile = write(root, "mix.lock", lock)
+    context = start_project(root, mix_source_with_dependency(git: dependency))
+    project = context.project
+    assert [] = initial_build(context)
+
+    File.write!(lockfile, String.replace(lock, locked, newer))
+
+    EngineApi.broadcast(
+      project,
+      filesystem_event(
+        project: project,
+        uri: Document.Path.to_uri(lockfile),
+        event_type: :changed
+      )
+    )
+
+    assert [] = await_build(context, :success)
+    assert File.read!(Project.workspace_path(project, "mix.lock")) =~ newer
+  end
+
+  test "a revision the project hasn't locked stays the same on the next fetch", %{
+    root: root,
+    tmp_dir: tmp_dir
+  } do
+    {dependency, _locked, newer} = git_dependency(tmp_dir)
+    write(root, "mix.lock", "%{}\n")
+    context = start_project(root, mix_source_with_dependency(git: dependency))
+    project = context.project
+    assert [] = initial_build(context)
+
+    write(
+      dependency,
+      "lib/dependency.ex",
+      "defmodule Dependency do\n def value, do: :newest\nend"
+    )
+
+    commit(dependency)
+
+    assert :ok = EngineApi.call(project, Engine.Build, :clean_and_fetch_deps, [project])
+    assert File.read!(Project.workspace_path(project, "mix.lock")) =~ newer
+  end
+
+  test "locations in a dependency point to the project's copy", %{root: root, tmp_dir: tmp_dir} do
+    {dependency, _locked, _newer} = git_dependency(tmp_dir)
+    context = start_project(root, mix_source_with_dependency(git: dependency))
+    project = context.project
+    document = open_dependent(root)
+    assert [] = initial_build(context)
+
+    source = File.read!(Path.join(dependency, "lib/dependency.ex"))
+    uri = root |> write("deps/dependency/lib/dependency.ex", source) |> Document.Path.to_uri()
+    behaviour = Document.Position.new(document, 2, 15)
+    callback = Document.Position.new(document, 3, 8)
+    call = Document.Position.new(document, 3, 28)
+
+    assert {:ok, %Document.Location{uri: ^uri}} =
+             EngineApi.declaration(project, document, callback)
+
+    assert {:ok, %Document.Location{uri: ^uri}} = EngineApi.definition(project, document, call)
+
+    assert {:ok, implementations} = EngineApi.implementation(project, document, behaviour)
+    assert uri in Enum.map(implementations, & &1.uri)
+  end
+
+  test "a dependency the project hasn't fetched has no locations", %{root: root, tmp_dir: tmp_dir} do
+    {dependency, _locked, _newer} = git_dependency(tmp_dir)
+    context = start_project(root, mix_source_with_dependency(git: dependency))
+    project = context.project
+    document = open_dependent(root)
+    assert [] = initial_build(context)
+
+    behaviour = Document.Position.new(document, 2, 15)
+    callback = Document.Position.new(document, 3, 8)
+    call = Document.Position.new(document, 3, 28)
+
+    assert {:ok, nil} = EngineApi.declaration(project, document, callback)
+    assert {:ok, nil} = EngineApi.definition(project, document, call)
+
+    assert {:ok, [implementation]} = EngineApi.implementation(project, document, behaviour)
+    assert implementation.uri == document.uri
+  end
+
+  defp open_dependent(root) do
+    source = """
+    defmodule Dependent do
+      @behaviour Dependency
+      def run, do: Dependency.value()
+    end
+    """
+
+    uri = root |> write("lib/dependent.ex", source) |> Document.Path.to_uri()
+
+    :ok = Document.Store.open(uri, source, 1)
+    Document.new(uri, source, 1)
+  end
+
+  defp mix_source_with_dependency(dependency) do
+    String.replace(mix_source(), "deps: []", "deps: [{:dependency, #{inspect(dependency)}}]")
+  end
+
+  defp git_dependency(tmp_dir) do
+    path = Path.join(tmp_dir, "dependency")
+
+    write(path, "mix.exs", """
+    defmodule Dependency.MixProject do
+      use Mix.Project
+      def project, do: [app: :dependency, version: "0.1.0"]
+    end
+    """)
+
+    write(
+      path,
+      "lib/dependency.ex",
+      "defmodule Dependency do\n @callback run() :: term()\n def value, do: :locked\nend"
+    )
+
+    git(path, ~w(init --quiet))
+    locked = commit(path)
+
+    write(
+      path,
+      "lib/dependency.ex",
+      "defmodule Dependency do\n @callback run() :: term()\n def value, do: :newer\nend\n" <>
+        "defmodule Dependency.Default do\n @behaviour Dependency\n def run, do: :ok\nend"
+    )
+
+    newer = commit(path)
+
+    {path, locked, newer}
+  end
+
+  defp commit(path) do
+    git(path, ~w(add .))
+    git(path, ~w(-c user.name=expert -c user.email=expert@example.com commit --quiet -m change))
+    String.trim(git(path, ~w(rev-parse HEAD)))
+  end
+
+  defp git(path, args) do
+    {output, 0} = System.cmd("git", args, cd: path, stderr_to_stdout: true)
+    output
+  end
 end
