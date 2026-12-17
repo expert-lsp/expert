@@ -15,6 +15,7 @@ defmodule Expert.CodeMod.RenameTest do
 
   alias Engine.CodeMod.Rename
   alias Expert.Search.Indexer.Source
+  alias Expert.Search.Store.Backends.Sqlite
   alias Forge.Document
   alias Forge.ProcessCache
   alias Forge.Search.Indexer.Entry
@@ -28,19 +29,34 @@ defmodule Expert.CodeMod.RenameTest do
     start_supervised!(Engine.Dispatch)
     start_supervised!(Engine.ApplicationCache)
 
+    runtime_versions = %{erlang: "engine-erlang", elixir: "engine-elixir"}
+
+    Sqlite.destroy_all(project)
+    on_exit(fn -> Sqlite.destroy_all(project) end)
+
+    sqlite =
+      start_supervised!(%{
+        id: :sqlite,
+        start: {Sqlite, :start_link, [project, [runtime_versions: runtime_versions]]}
+      })
+
+    {:ok, :empty} = Sqlite.prepare(sqlite)
+
     {:ok, store} = Agent.start_link(fn -> [] end)
 
     patch(Engine.ManagerApi, :search_store_exact, fn ^project, subject, constraints ->
-      {:ok, query_entries(store, subject, constraints, :exact)}
+      {type, subtype} = constraint_pair(constraints)
+      {:ok, Sqlite.find_by_subject(project, subject, type, subtype)}
     end)
 
     patch(Engine.ManagerApi, :search_store_exact_many, fn ^project, subjects, constraints ->
-      entries = Enum.flat_map(subjects, &query_entries(store, &1, constraints, :exact))
-      {:ok, entries}
+      {type, subtype} = constraint_pair(constraints)
+      {:ok, Sqlite.find_by_subjects(project, subjects, type, subtype)}
     end)
 
     patch(Engine.ManagerApi, :search_store_prefix, fn ^project, prefix, constraints ->
-      {:ok, query_entries(store, prefix, constraints, :prefix)}
+      {type, subtype} = constraint_pair(constraints)
+      {:ok, Sqlite.find_by_prefix(project, prefix, type, subtype)}
     end)
 
     {:ok, project: project, store: store}
@@ -1824,7 +1840,7 @@ defmodule Expert.CodeMod.RenameTest do
           original_mfa: "MyApp.Base.injected/0"
         })
 
-      Agent.update(context.store, &[injected | &1])
+      add_entries(context, [injected])
 
       assert {:error, {:unsupported_rename, {MyApp.Users, :injected, 0}, :use_injected}} =
                Rename.rename(analysis, position, "other")
@@ -1887,7 +1903,8 @@ defmodule Expert.CodeMod.RenameTest do
     test "rename returns index_not_ready when the index starts loading after the prefix search",
          %{project: project} = context do
       patch(Engine.ManagerApi, :search_store_prefix, fn ^project, prefix, constraints ->
-        {:ok, query_entries(context.store, prefix, constraints, :prefix)}
+        {type, subtype} = constraint_pair(constraints)
+        {:ok, Sqlite.find_by_prefix(project, prefix, type, subtype)}
       end)
 
       patch(Engine.ManagerApi, :search_store_exact_many, fn ^project, _, _ ->
@@ -1907,7 +1924,8 @@ defmodule Expert.CodeMod.RenameTest do
 
     test "prepare does not search for references", %{project: project} = context do
       patch(Engine.ManagerApi, :search_store_prefix, fn ^project, prefix, constraints ->
-        {:ok, query_entries(context.store, prefix, constraints, :prefix)}
+        {type, subtype} = constraint_pair(constraints)
+        {:ok, Sqlite.find_by_prefix(project, prefix, type, subtype)}
       end)
 
       patch(Engine.ManagerApi, :search_store_exact_many, fn ^project, _, _ ->
@@ -2024,7 +2042,7 @@ defmodule Expert.CodeMod.RenameTest do
       {:ok, other_entries} =
         Source.index(context.unopened_path, File.read!(context.unopened_path))
 
-      Agent.update(context.store, &(other_entries ++ &1))
+      add_entries(context, other_entries)
 
       assert {:ok, results} = Rename.rename(analysis, position, "do_work")
 
@@ -2095,35 +2113,21 @@ defmodule Expert.CodeMod.RenameTest do
          {:ok, entries} <- Source.index(document.path, code) do
       ProcessCache.clear_keys()
       Agent.update(store, fn _ -> entries end)
+      :ok = Sqlite.replace_all(project, entries)
       {:ok, document, analysis}
     end
   end
 
-  defp query_entries(store, subject, constraints, match_type) do
-    type = Keyword.get(constraints, :type, :_)
-    subtype = Keyword.get(constraints, :subtype, :_)
-    subject = to_string(subject)
+  defp add_entries(%{project: project, store: store}, entries) do
+    merged =
+      Agent.get_and_update(store, fn existing -> {entries ++ existing, entries ++ existing} end)
 
-    store
-    |> Agent.get(& &1)
-    |> Enum.filter(fn entry ->
-      matches_constraint?(entry.type, type) and matches_constraint?(entry.subtype, subtype) and
-        matches_subject?(to_string(entry.subject), subject, match_type)
-    end)
+    :ok = Sqlite.replace_all(project, merged)
   end
 
-  defp matches_subject?(entry_subject, subject, :exact), do: entry_subject == subject
-
-  defp matches_subject?(entry_subject, subject, :prefix),
-    do: String.starts_with?(entry_subject, subject)
-
-  defp matches_constraint?(_value, :_), do: true
-  defp matches_constraint?(value, value), do: true
-
-  defp matches_constraint?({kind, value}, {kind, pattern}),
-    do: matches_constraint?(value, pattern)
-
-  defp matches_constraint?(_, _), do: false
+  defp constraint_pair(constraints) do
+    {Keyword.get(constraints, :type, :_), Keyword.get(constraints, :subtype, :_)}
+  end
 
   defp module_uri(project) do
     project
