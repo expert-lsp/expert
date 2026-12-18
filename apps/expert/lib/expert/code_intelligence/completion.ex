@@ -156,7 +156,7 @@ defmodule Expert.CodeIntelligence.Completion do
   end
 
   defp should_emit_completions?(%Env{} = env) do
-    if inside_comment?(env) or inside_string?(env) do
+    if inside_comment?(env) or inside_string?(env) or inside_sigil?(env) do
       false
     else
       always_emit_completions?() or has_meaningful_completions?(env)
@@ -195,6 +195,10 @@ defmodule Expert.CodeIntelligence.Completion do
 
   defp inside_string?(env) do
     Env.in_context?(env, :string)
+  end
+
+  defp inside_sigil?(env) do
+    Env.in_context?(env, :sigil)
   end
 
   defp has_surround_context?(fragment, line, column)

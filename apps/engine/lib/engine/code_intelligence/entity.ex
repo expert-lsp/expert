@@ -36,6 +36,7 @@ defmodule Engine.CodeIntelligence.Entity do
 
     with :ok <- check_commented(analysis, position),
          :ok <- check_in_string(analysis, position),
+         :ok <- check_in_sigil(analysis, position),
          {:ok, surround_context} <- Ast.surround_context(analysis, position),
          {:ok, resolved, {begin_pos, end_pos}} <-
            resolve(surround_context, analysis, position) do
@@ -70,6 +71,17 @@ defmodule Engine.CodeIntelligence.Entity do
 
   defp check_in_string(%Analysis{} = analysis, %Position{} = position) do
     if Detection.String.detected?(analysis, position), do: {:error, :no_code}, else: :ok
+  end
+
+  @ignored_sigils [:sigil_H]
+  defp check_in_sigil(%Analysis{} = analysis, %Position{} = position) do
+    with true <- Detection.Sigil.detected?(analysis, position),
+         {:ok, path} <- Ast.path_at(analysis, position),
+         nil <- Enum.find(path, &match?({sigil, _, _} when sigil in @ignored_sigils, &1)) do
+      {:error, :no_code}
+    else
+      _ -> :ok
+    end
   end
 
   defp resolve(%{context: context, begin: begin_pos, end: end_pos}, analysis, position) do

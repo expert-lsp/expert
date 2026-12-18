@@ -110,15 +110,19 @@ defmodule Expert.CodeIntelligence.CompletionTest do
      /)
     end
 
-    test "returns no completions inside ~s", %{project: project} do
+    test "returns no completions inside lowercase sigils", %{project: project} do
       assert [] = complete(project, ~S/~s[ IO.in|]/)
     end
 
-    test "returns no completions inside ~S", %{project: project} do
-      assert [] = complete(project, ~S/ ~S[ IO.in|] /)
+    test "returns no completions inside uppercase sigils", %{project: project} do
+      assert [] = complete(project, ~S/~S[ IO.in|]/)
     end
 
-    test "only modules that are behaviuors are completed in an @impl", %{project: project} do
+    test "returns no completions inside multi-letter sigils", %{project: project} do
+      assert [] = complete(project, ~S/~SIGIL[ IO.in|]/)
+    end
+
+    test "only modules that are behaviours are completed in an @impl", %{project: project} do
       assert [behaviour] = complete(project, "@impl U|")
       assert behaviour.label == "Unary"
       assert behaviour.kind == CompletionItemKind.module()

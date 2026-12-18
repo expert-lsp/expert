@@ -7,7 +7,8 @@ defmodule Forge.Ast.Detection.StringTest do
       [:keyword, :single_line],
       # we skip other tests that have strings in them
       [:keyword, :multi_line],
-      [:module_doc, :*]
+      [:module_doc, :*],
+      [:sigils, :*]
     ],
     variations: [
       :function_arguments,
