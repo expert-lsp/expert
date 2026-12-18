@@ -1028,6 +1028,34 @@ defmodule Expert.Search.IndexerTest do
     end
 
     @tag :tmp_dir
+    test "retains source entries when a failed compile follows a warmup", %{tmp_dir: tmp_dir} do
+      %{beam_path: beam_path, dep_file: source_path, module: module, project: project} =
+        with_beam_dependency(tmp_dir, rewrite_source?: false)
+
+      start_registry(project)
+
+      assert :ok =
+               Indexer.warmup(project,
+                 paths: %Paths{
+                   source_paths: [source_path],
+                   beam_paths: [beam_path],
+                   applications: %{Path.dirname(beam_path) => :beam_dep}
+                 }
+               )
+
+      patch(Paths, :for_project, fn ^project ->
+        %Paths{source_paths: [source_path], beam_paths: []}
+      end)
+
+      private_subject = Forge.Formats.mfa(module, :private_fun, 0)
+      assert :ok = Indexer.update_index(project, compiled?: false)
+
+      assert Enum.any?(FakeBackend.entries(), fn entry ->
+               entry.subject == private_subject and entry.subtype == :definition
+             end)
+    end
+
+    @tag :tmp_dir
     test "clears entries when a dependency is removed but its beam remains", %{tmp_dir: tmp_dir} do
       %{app_root: app_root, beam_path: beam_path, dep_file: dep_file, project: project} =
         with_beam_dependency(tmp_dir)
