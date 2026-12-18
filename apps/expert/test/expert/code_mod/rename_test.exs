@@ -2049,7 +2049,11 @@ defmodule Expert.CodeMod.RenameTest do
       by_path = Map.new(results, &{&1.document.path, &1})
 
       assert %Document.Changes{version: 1} = by_path[document.path]
-      assert %Document.Changes{version: nil} = by_path[context.unopened_path]
+
+      unopened_path =
+        context.unopened_path |> Document.Path.ensure_uri() |> Document.Path.ensure_path()
+
+      assert %Document.Changes{version: nil} = by_path[unopened_path]
     end
   end
 

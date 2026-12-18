@@ -32,6 +32,7 @@ defmodule Engine.CodeMod.Rename.Guard do
   @type site :: %{analysis: Analysis.t(), entries: [Entry.t()]}
 
   @type target :: %{
+          project: Forge.Project.t(),
           mfa: {module(), atom(), arity()},
           arities: [arity()],
           definitions: [Entry.t()],
