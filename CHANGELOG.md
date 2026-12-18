@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.2.7](https://github.com/expert-lsp/expert/compare/v0.2.6...v0.2.7) (2026-12-18)
+
+
+### Features
+
+* **indexer:** skip gitignored files when indexing project sources ([#1088](https://github.com/expert-lsp/expert/issues/1088)) ([83b6f5d](https://github.com/expert-lsp/expert/commit/83b6f5d893af7cddd66aca02a93e2348a73131e8))
+
+
+### Bug Fixes
+
+* completion on lines with multibyte characters ([#1075](https://github.com/expert-lsp/expert/issues/1075)) ([37861e5](https://github.com/expert-lsp/expert/commit/37861e5d34392dc6efdd9fb4bccc553dea89c733))
+* **expert:** don't force a recompile on an empty index ([#1078](https://github.com/expert-lsp/expert/issues/1078)) ([f862778](https://github.com/expert-lsp/expert/commit/f8627781758640876618ea7e9c9babe8d847e248))
+* **expert:** stop rebuilding the whole index on every refresh ([#1086](https://github.com/expert-lsp/expert/issues/1086)) ([c86f17a](https://github.com/expert-lsp/expert/commit/c86f17a88a733b9b86ec27f89ac293b8e6873121))
+* start no shell for launches without --stdio ([#1070](https://github.com/expert-lsp/expert/issues/1070)) ([ceda26e](https://github.com/expert-lsp/expert/commit/ceda26e56ef699eb6ede909ad2fd0ab380521050))
+* stop changing user deps files ([#1083](https://github.com/expert-lsp/expert/issues/1083)) ([df7a69e](https://github.com/expert-lsp/expert/commit/df7a69e848113a2453a8bcc0f4367f1a779d08aa))
+
+
+### Performance Improvements
+
+* **expert:** leave unread clauses encoded when reading debug info ([#1071](https://github.com/expert-lsp/expert/issues/1071)) ([d2bc1ec](https://github.com/expert-lsp/expert/commit/d2bc1ec3a5ed641f416e65ff9532ac901e94f4d0))
+* improve completion performance in large files ([#1058](https://github.com/expert-lsp/expert/issues/1058)) ([9ccf498](https://github.com/expert-lsp/expert/commit/9ccf49869b4f012770fc7a09029296be2cd21658))
+* **indexer:** optimize path containment and excluded directory filtering ([#1087](https://github.com/expert-lsp/expert/issues/1087)) ([2b223a8](https://github.com/expert-lsp/expert/commit/2b223a83dc2100b7bf587e168b69d09a7a8d2a17))
+* warmup index before the engine starts ([#1079](https://github.com/expert-lsp/expert/issues/1079)) ([3bb6fd8](https://github.com/expert-lsp/expert/commit/3bb6fd8d2c1aba751b83279781f9035dded1b16e))
+
 ## [0.2.6](https://github.com/expert-lsp/expert/compare/v0.2.5...v0.2.6) (2026-12-08)
 
 
