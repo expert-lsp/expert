@@ -243,6 +243,7 @@ defmodule Engine.Mix do
             "deps"
           ),
         apps_paths: Mix.Project.apps_paths(),
+        elixirc_paths: run_and_normalize(&elixirc_paths/0),
         dependency_apps: dependencies,
         env: Mix.env(),
         target: Mix.target(),
@@ -250,6 +251,23 @@ defmodule Engine.Mix do
       }
     end)
   end
+
+  defp elixirc_paths do
+    case Mix.Project.apps_paths() do
+      nil ->
+        expanded_elixirc_paths()
+
+      apps ->
+        Enum.flat_map(apps, fn {app, path} ->
+          Engine.with_lock(Engine.Mix.StackMutation, fn ->
+            Mix.Project.in_project(app, path, fn _module -> expanded_elixirc_paths() end)
+          end)
+        end)
+    end
+  end
+
+  defp expanded_elixirc_paths,
+    do: Enum.map(Mix.Project.config()[:elixirc_paths], &Path.expand/1)
 
   def deps_formatter_opts do
     {_, formatter_opts} = :persistent_term.get({__MODULE__, :deps_formatter}, {%{}, %{}})
