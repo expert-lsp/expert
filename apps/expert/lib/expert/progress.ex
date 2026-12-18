@@ -1,9 +1,13 @@
 defmodule Expert.Progress do
   @moduledoc """
   LSP progress reporting for the Expert language server.
+
+  A progress belongs to the process that began it, and ends when that process
+  exits without completing it.
   """
 
   use Forge.Progress
+  use GenServer
 
   alias Expert.Configuration
   alias Expert.Protocol.Id
@@ -12,6 +16,10 @@ defmodule Expert.Progress do
   alias GenLSP.Structures
 
   require Logger
+
+  def start_link(_opts) do
+    GenServer.start_link(__MODULE__, %{}, name: __MODULE__)
+  end
 
   # Behaviour implementations
 
@@ -27,6 +35,7 @@ defmodule Expert.Progress do
   * `:percentage` - Initial percentage 0-100 (optional)
   * `:cancellable` - Whether the client can cancel (default: false)
   * `:token` - Custom token to use (caller ensures uniqueness)
+  * `:owner` - The process the progress belongs to (default: the caller)
 
   ## Examples
 
@@ -36,7 +45,7 @@ defmodule Expert.Progress do
   """
   @impl Forge.Progress
   def begin(title, opts \\ []) do
-    opts = Keyword.validate!(opts, [:message, :percentage, :cancellable, :token])
+    opts = Keyword.validate!(opts, [:message, :percentage, :cancellable, :token, :owner])
 
     token = opts[:token] || System.unique_integer([:positive])
 
@@ -44,6 +53,7 @@ defmodule Expert.Progress do
       case request_work_done_progress(token) do
         :ok ->
           notify(token, progress_begin(title, opts))
+          GenServer.call(__MODULE__, {:begin, token, opts[:owner] || self()})
           {:ok, token}
 
         {:error, reason} ->
@@ -94,8 +104,34 @@ defmodule Expert.Progress do
   def complete(@noop_token, _opts), do: :ok
 
   def complete(token, opts) when is_token(token) do
-    notify(token, progress_end(opts))
-    :ok
+    GenServer.call(__MODULE__, {:complete, token, opts})
+  end
+
+  @impl GenServer
+  def init(owners), do: {:ok, owners}
+
+  @impl GenServer
+  def handle_call({:begin, token, owner}, _from, owners) do
+    {:reply, :ok, Map.put(owners, token, Process.monitor(owner))}
+  end
+
+  def handle_call({:complete, token, opts}, _from, owners) do
+    case Map.pop(owners, token) do
+      {nil, owners} ->
+        {:reply, :ok, owners}
+
+      {ref, owners} ->
+        Process.demonitor(ref, [:flush])
+        notify(token, progress_end(opts))
+        {:reply, :ok, owners}
+    end
+  end
+
+  @impl GenServer
+  def handle_info({:DOWN, ref, :process, _pid, _reason}, owners) do
+    {token, ^ref} = Enum.find(owners, fn {_token, owner} -> owner == ref end)
+    notify(token, progress_end([]))
+    {:noreply, Map.delete(owners, token)}
   end
 
   # Private helpers
