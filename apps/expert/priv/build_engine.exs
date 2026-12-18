@@ -97,6 +97,28 @@ Mix.SCM.prepend(Expert.BuildEngine.SCM)
 workspace_path = Path.join([expert_data_path, elixir_erts_vsn])
 build_root_path = Path.join(workspace_path, "_build")
 
+# One build at a time per cache: a --force build deletes _build under every other
+# build running there. flock runs under a port whose stdin we hold, so the lock
+# goes when this VM does, however it ends. Without flock (macOS) the build is unlocked.
+if flock = System.find_executable("flock") do
+  File.mkdir_p!(workspace_path)
+
+  lock_port =
+    Port.open({:spawn_executable, flock}, [
+      :binary,
+      :exit_status,
+      args: ["-x", Path.join(workspace_path, "build.lock"), "sh", "-c", "echo locked; exec cat"]
+    ])
+
+  receive do
+    {^lock_port, {:data, "locked" <> _}} ->
+      :ok
+
+    {^lock_port, {:exit_status, status}} ->
+      raise "flock exited with status #{status} before taking the build lock"
+  end
+end
+
 if force? do
   File.rm_rf!(build_root_path)
 end
