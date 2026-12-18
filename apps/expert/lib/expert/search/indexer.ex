@@ -87,9 +87,19 @@ defmodule Expert.Search.Indexer do
             ManifestStore.integrations_changed?(project, manifest, indexer_module_names)
 
           with :ok <- ManifestStore.invalidate(project) do
-            if integrations_changed?,
-              do: replace_index(project, opts),
-              else: refresh_index(project, manifest, path_to_ids, opts)
+            cond do
+              not integrations_changed? ->
+                with {:ok, _manifest} = refreshed <-
+                       refresh_index(project, manifest, path_to_ids, opts),
+                     :ok <- ManifestStore.record_integrations(project, indexer_module_names),
+                     do: refreshed
+
+              Keyword.get(opts, :compiled?, true) ->
+                replace_index(project, opts)
+
+              true ->
+                refresh_index(project, manifest, path_to_ids, opts)
+            end
           end
 
         :missing ->
