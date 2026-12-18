@@ -1028,6 +1028,34 @@ defmodule Expert.Search.IndexerTest do
     end
 
     @tag :tmp_dir
+    test "retains source entries when a failed compile follows a warmup", %{tmp_dir: tmp_dir} do
+      %{beam_path: beam_path, dep_file: source_path, module: module, project: project} =
+        with_beam_dependency(tmp_dir, rewrite_source?: false)
+
+      start_registry(project)
+
+      assert :ok =
+               Indexer.warmup(project,
+                 paths: %Paths{
+                   source_paths: [source_path],
+                   beam_paths: [beam_path],
+                   applications: %{Path.dirname(beam_path) => :beam_dep}
+                 }
+               )
+
+      patch(Paths, :for_project, fn ^project ->
+        %Paths{source_paths: [source_path], beam_paths: []}
+      end)
+
+      private_subject = Forge.Formats.mfa(module, :private_fun, 0)
+      assert :ok = Indexer.update_index(project, compiled?: false)
+
+      assert Enum.any?(FakeBackend.entries(), fn entry ->
+               entry.subject == private_subject and entry.subtype == :definition
+             end)
+    end
+
+    @tag :tmp_dir
     test "clears entries when a dependency is removed but its beam remains", %{tmp_dir: tmp_dir} do
       %{app_root: app_root, beam_path: beam_path, dep_file: dep_file, project: project} =
         with_beam_dependency(tmp_dir)
@@ -1446,6 +1474,18 @@ end")
       assert Enum.any?(entries, fn entry -> Path.basename(entry.path) == @ephemeral_file_name end)
     end
 
+    test "keeps the enabled integrations recorded after an incremental update", %{
+      project: project
+    } do
+      assert :ok = Indexer.update_index(project)
+
+      refute ManifestStore.integrations_changed?(
+               project,
+               Manifest.new([]),
+               Integrations.indexer_module_names()
+             )
+    end
+
     test "replaces the full index when enabled integrations change", %{
       project: project,
       entries: previous_entries
@@ -1467,6 +1507,18 @@ end")
         |> MapSet.new(identity)
 
       assert MapSet.subset?(previous, updated)
+    end
+
+    test "defers the full index for changed integrations until the project compiles", %{
+      project: project
+    } do
+      patch(Integrations, :indexer_module_names, fn -> ["New.Indexer"] end)
+      FakeBackend.reset_calls()
+
+      assert :ok = Indexer.update_index(project, compiled?: false)
+
+      assert inserted_entries(FakeBackend.calls()) == []
+      assert ManifestStore.integrations_changed?(project, Manifest.new([]), ["New.Indexer"])
     end
 
     test "returns the file paths of deleted files", %{project: project, file_path: file_path} do

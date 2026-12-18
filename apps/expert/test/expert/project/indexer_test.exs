@@ -45,7 +45,7 @@ defmodule Expert.Project.IndexerTest do
            send(test_pid, :create_index)
            :ok
          end,
-         update_index: fn _ -> flunk("An empty index needs a full index") end
+         update_index: fn _, _ -> flunk("An empty index needs a full index") end
        ]}
     )
 
@@ -64,8 +64,8 @@ defmodule Expert.Project.IndexerTest do
        [
          project,
          create_index: fn _ -> flunk("An existing index needs an update") end,
-         update_index: fn ^project ->
-           send(test_pid, :update_index)
+         update_index: fn ^project, opts ->
+           send(test_pid, {:update_index, opts})
            :ok
          end
        ]}
@@ -73,7 +73,7 @@ defmodule Expert.Project.IndexerTest do
 
     send(Indexer.name(project), project_compiled(status: :error))
 
-    assert_receive :update_index, 5_000
+    assert_receive {:update_index, [compiled?: false]}, 5_000
     assert_receive project_index_ready(project: ^project)
   end
 
@@ -119,6 +119,43 @@ defmodule Expert.Project.IndexerTest do
     refute_received :record_integrations
   end
 
+  test "records the integrations of a refresh that finishes behind a queued compile", %{
+    project: project
+  } do
+    test_pid = self()
+
+    patch(Search.Indexer, :record_integrations, fn ^project ->
+      send(test_pid, :record_integrations)
+      :ok
+    end)
+
+    start_supervised!(
+      {Indexer,
+       [
+         project,
+         create_index: fn _ ->
+           send(test_pid, {:refresh, self()})
+
+           receive do
+             :finish -> :ok
+           end
+         end
+       ]}
+    )
+
+    send(Indexer.name(project), project_compiled(status: :success))
+    assert_receive {:refresh, first}, 5_000
+    send(Indexer.name(project), project_compiled(status: :error))
+    :sys.get_state(Indexer.name(project))
+    send(first, :finish)
+
+    assert_receive :record_integrations, 5_000
+    assert_receive {:refresh, second}
+    send(second, :finish)
+    assert_receive project_index_ready(project: ^project)
+    refute_received :record_integrations
+  end
+
   test "rebuilds after an incremental Store write fails", %{project: project} do
     test_pid = self()
     patch(Store, :load_status, fn ^project -> :ready end)
@@ -131,8 +168,8 @@ defmodule Expert.Project.IndexerTest do
            send(test_pid, :create_index)
            :ok
          end,
-         update_index: fn ^project ->
-           send(test_pid, :update_index)
+         update_index: fn ^project, opts ->
+           send(test_pid, {:update_index, opts})
            {:error, {:store, :write_failed}}
          end
        ]}
@@ -140,7 +177,7 @@ defmodule Expert.Project.IndexerTest do
 
     send(Indexer.name(project), project_compiled(status: :success))
 
-    assert_receive :update_index, 5_000
+    assert_receive {:update_index, [compiled?: true]}, 5_000
     assert_receive :create_index
     assert_receive project_index_ready(project: ^project)
   end

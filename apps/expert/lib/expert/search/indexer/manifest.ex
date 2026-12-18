@@ -240,8 +240,12 @@ defmodule Expert.Search.Indexer.Manifest do
       |> Enum.concat(new_beam_paths)
       |> Enum.uniq()
 
+    # Removing a BEAM clears all entries for its source path. Read that source again.
+    cleared_source_paths = MapSet.intersection(output_paths_to_clear, source_paths)
+
     %Plan{
-      source_paths_to_index: Enum.uniq(source_paths_to_index ++ new_source_paths),
+      source_paths_to_index:
+        Enum.uniq(source_paths_to_index ++ new_source_paths ++ Enum.to_list(cleared_source_paths)),
       beam_paths_to_index: beam_paths_to_index,
       input_paths_to_remove: Enum.uniq(input_paths_to_remove),
       output_paths_to_clear: output_paths_to_clear |> MapSet.to_list()

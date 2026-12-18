@@ -22,7 +22,7 @@ defmodule Expert.Project.Indexer do
       :create_index,
       :update_index,
       pending?: false,
-      record_integrations?: false
+      compiled?: false
     ]
 
     def new(project, opts) do
@@ -43,7 +43,7 @@ defmodule Expert.Project.Indexer do
         [
           task_supervisor: task_supervisor_name(project),
           create_index: &Search.Indexer.create_index/1,
-          update_index: &Search.Indexer.update_index/1
+          update_index: &Search.Indexer.update_index/2
         ],
         opts
       )
@@ -92,7 +92,7 @@ defmodule Expert.Project.Indexer do
   @impl GenServer
   def handle_info(project_compiled(status: status), %State{} = state)
       when status in [:success, :successful, :error] do
-    state = %State{state | record_integrations?: status != :error}
+    state = %State{state | compiled?: status != :error}
     Cache.put_compiled(state.project, true)
     {:noreply, start_or_queue_refresh(state)}
   end
@@ -123,19 +123,24 @@ defmodule Expert.Project.Indexer do
   defp start_refresh(%State{} = state) do
     task =
       Task.Supervisor.async_nolink(state.task_supervisor, fn ->
-        with :ok <- Search.Store.enable(state.project) do
-          case Search.Store.load_status(state.project) do
-            :empty -> state.create_index.(state.project)
-            _ -> update_index(state)
-          end
+        with :ok <- Search.Store.enable(state.project),
+             :ok <- index(state) do
+          maybe_record_integrations(state)
         end
       end)
 
     %State{state | task: {:refresh, task}, pending?: false}
   end
 
+  defp index(%State{} = state) do
+    case Search.Store.load_status(state.project) do
+      :empty -> state.create_index.(state.project)
+      _ -> update_index(state)
+    end
+  end
+
   defp update_index(%State{} = state) do
-    case state.update_index.(state.project) do
+    case state.update_index.(state.project, compiled?: state.compiled?) do
       {:error, {:store, reason}} ->
         Logger.warning(
           "Could not persist incremental index update, rebuilding full index: #{inspect(reason)}"
@@ -151,20 +156,16 @@ defmodule Expert.Project.Indexer do
   defp finish_task(%State{pending?: true} = state, _result), do: start_refresh(state)
 
   defp finish_task(%State{task: {:refresh, _}} = state, :ok) do
-    with {:error, reason} <- maybe_record_integrations(state) do
+    EngineApi.broadcast(state.project, project_index_ready(project: state.project))
+    %State{state | task: nil}
+  end
+
+  defp finish_task(%State{} = state, _result), do: %State{state | task: nil}
+
+  defp maybe_record_integrations(%State{compiled?: true} = state) do
+    with {:error, reason} <- Search.Indexer.record_integrations(state.project) do
       Logger.warning("Could not record search integrations: #{inspect(reason)}")
     end
-
-    EngineApi.broadcast(state.project, project_index_ready(project: state.project))
-    %State{state | task: nil, record_integrations?: false}
-  end
-
-  defp finish_task(%State{} = state, _result) do
-    %State{state | task: nil, record_integrations?: false}
-  end
-
-  defp maybe_record_integrations(%State{record_integrations?: true} = state) do
-    Search.Indexer.record_integrations(state.project)
   end
 
   defp maybe_record_integrations(%State{}), do: :ok
