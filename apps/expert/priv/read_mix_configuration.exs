@@ -55,13 +55,20 @@ else
             error -> {:error, Exception.message(error)}
           end
 
+        elixirc_paths =
+          try do
+            {:ok, elixirc_paths.()}
+          rescue
+            error -> {:error, Exception.message(error)}
+          end
+
         %{
           config: [app: config[:app], deps: Enum.map(config[:deps] || [], normalize_dependency)],
           project_config: Keyword.take(module.project(), [:build_path, :deps_build_path]),
           build_path: Mix.Project.build_path(),
           deps_path: Mix.Project.deps_path(),
           apps_paths: Mix.Project.apps_paths(),
-          elixirc_paths: elixirc_paths.(),
+          elixirc_paths: elixirc_paths,
           dependency_apps: dependency_apps,
           env: Mix.env(),
           target: Mix.target(),

@@ -59,7 +59,7 @@ defmodule Expert.Search.Indexer.Paths do
           build_root | dependency_roots ++ build_roots
         ]
 
-        sources = source_files(root, excluded, info.elixirc_paths)
+        sources = source_files(root, excluded, elixirc_paths(root, info))
         dependencies = application_beams(info.build_path, dependency_apps)
         project_beams = application_beams(info.build_path, project_apps)
         artifacts = Enum.uniq(dependencies ++ project_beams)
@@ -81,6 +81,13 @@ defmodule Expert.Search.Indexer.Paths do
 
         %__MODULE__{source_paths: source_files(root, excluded, [Path.join(root, "lib")])}
     end
+  end
+
+  defp elixirc_paths(_root, %{elixirc_paths: {:ok, paths}}), do: paths
+
+  defp elixirc_paths(root, info) do
+    app_paths = if info.apps_paths, do: Map.values(info.apps_paths), else: ["."]
+    Enum.map(app_paths, &Path.expand(Path.join(&1, "lib"), root))
   end
 
   defp source_files(root, excluded, elixirc_paths) do

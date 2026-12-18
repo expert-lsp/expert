@@ -58,7 +58,7 @@ defmodule Expert.Search.Indexer.PathsTest do
         build_path: build,
         deps_path: Path.join(root, "vendor"),
         apps_paths: nil,
-        elixirc_paths: [Path.join(root, "lib")],
+        elixirc_paths: {:ok, [Path.join(root, "lib")]},
         dependency_apps: {:error, :unavailable},
         env: :prod,
         target: :board,
@@ -162,6 +162,36 @@ defmodule Expert.Search.Indexer.PathsTest do
       paths = source_paths(project)
       assert generated in paths
       refute scratch in paths
+    end
+
+    @tag :tmp_dir
+    test "indexes an umbrella when one of its apps has a failing mix.exs", %{tmp_dir: root} do
+      build = Path.join([root, ".expert", "build", "dev"])
+      with_env("MIX_BUILD_PATH", build)
+      git_init!(root, "*.generated.ex\n")
+      app_root = native_join([root, "apps", "sound"])
+      write_mix_project!(root, "FailingUmbrellaAppTest.MixProject", ~s([apps_path: "apps"]))
+
+      write_mix_project!(
+        app_root,
+        "FailingUmbrellaAppTest.Sound.MixProject",
+        ~s([app: :sound, version: "0.1.0"])
+      )
+
+      write_mix_project!(
+        native_join([root, "apps", "failing"]),
+        "FailingUmbrellaAppTest.Failing.MixProject",
+        ~s(raise "failing mix.exs")
+      )
+
+      generated = native_join([app_root, "lib", "schema.generated.ex"])
+      beam = Path.join([build, "lib", "sound", "ebin", "Elixir.Sound.beam"])
+      write_file!(generated, "fixture")
+      write_file!(beam, "fixture")
+      project = root |> Forge.Document.Path.to_uri() |> Project.new()
+      paths = Paths.for_project(project)
+      assert generated in paths.source_paths
+      assert paths.beam_paths == [beam]
     end
 
     @tag :tmp_dir
@@ -334,7 +364,7 @@ defmodule Expert.Search.Indexer.PathsTest do
         build_path: native_join([root, "_build"]),
         deps_path: excluded_dir,
         apps_paths: nil,
-        elixirc_paths: [native_join([root, "lib"])],
+        elixirc_paths: {:ok, [native_join([root, "lib"])]},
         dependency_apps: {:ok, []}
       }
 

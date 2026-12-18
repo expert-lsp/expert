@@ -243,7 +243,7 @@ defmodule Engine.Mix do
             "deps"
           ),
         apps_paths: Mix.Project.apps_paths(),
-        elixirc_paths: elixirc_paths(),
+        elixirc_paths: run_and_normalize(&elixirc_paths/0),
         dependency_apps: dependencies,
         env: Mix.env(),
         target: Mix.target(),

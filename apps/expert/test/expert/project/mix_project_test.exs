@@ -36,7 +36,7 @@ defmodule Expert.Project.MixProjectTest do
     assert config.config[:app] == :example
     assert config.env == :dev
     assert config.build_path == Path.join(root, "custom_build/dev")
-    assert config.elixirc_paths == [Path.join(root, "lib")]
+    assert config.elixirc_paths == {:ok, [Path.join(root, "lib")]}
   end
 
   @tag :tmp_dir
@@ -60,9 +60,34 @@ defmodule Expert.Project.MixProjectTest do
     project = root |> Forge.Document.Path.to_uri() |> Project.new()
     assert {:ok, config} = MixProject.configuration(project)
 
-    assert config.elixirc_paths == [
-             Path.join(root, "apps/child/lib"),
-             Path.join(root, "apps/child/gen")
-           ]
+    assert config.elixirc_paths ==
+             {:ok,
+              [
+                Path.join(root, "apps/child/lib"),
+                Path.join(root, "apps/child/gen")
+              ]}
+  end
+
+  @tag :tmp_dir
+  test "reads an umbrella when one of its apps has a failing mix.exs", %{tmp_dir: root} do
+    File.write!(Path.join(root, "mix.exs"), """
+    defmodule FailingUmbrellaAppTest.MixProject do
+      use Mix.Project
+      def project, do: [apps_path: "apps"]
+    end
+    """)
+
+    File.mkdir_p!(Path.join(root, "apps/failing"))
+
+    File.write!(Path.join(root, "apps/failing/mix.exs"), """
+    defmodule FailingUmbrellaAppTest.Failing.MixProject do
+      use Mix.Project
+      def project, do: raise("failing mix.exs")
+    end
+    """)
+
+    project = root |> Forge.Document.Path.to_uri() |> Project.new()
+    assert {:ok, config} = MixProject.configuration(project)
+    assert config.apps_paths == %{failing: "apps/failing"}
   end
 end
