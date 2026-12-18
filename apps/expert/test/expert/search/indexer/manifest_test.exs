@@ -27,6 +27,24 @@ defmodule Expert.Search.Indexer.ManifestTest do
       assert %Manifest.Plan{beam_paths_to_index: [^new_beam_path]} =
                Manifest.plan(manifest, paths)
     end
+
+    test "indexes the source of a removed beam", %{tmp_dir: tmp_dir} do
+      [beam_path] = beam_paths(tmp_dir, 1)
+      source_path = Path.join(tmp_dir, "dep.ex")
+      File.write!(beam_path, "beam")
+      File.write!(source_path, "defmodule Dep do end")
+
+      assert {:ok, source_entry} = Entry.source(source_path)
+      assert {:ok, beam_entry} = Entry.beam(beam_path, source_path)
+      manifest = Manifest.new([source_entry, beam_entry])
+      File.rm!(beam_path)
+      paths = %Paths{source_paths: [source_path], beam_paths: []}
+
+      assert %Manifest.Plan{
+               source_paths_to_index: [^source_path],
+               output_paths_to_clear: [^source_path]
+             } = Manifest.plan(manifest, paths)
+    end
   end
 
   defp beam_paths(tmp_dir, count) do
