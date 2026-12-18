@@ -58,6 +58,7 @@ defmodule Expert.Search.Indexer.PathsTest do
         build_path: build,
         deps_path: Path.join(root, "vendor"),
         apps_paths: nil,
+        elixirc_paths: {:ok, [Path.join(root, "lib")]},
         dependency_apps: {:error, :unavailable},
         env: :prod,
         target: :board,
@@ -93,6 +94,115 @@ defmodule Expert.Search.Indexer.PathsTest do
       paths = Paths.for_project(project, fn _ -> flunk("Bare discovery must be local") end)
       assert paths.source_paths == [source]
       assert paths.beam_paths == []
+    end
+
+    @tag :tmp_dir
+    test "skips files the project's git repository ignores", %{tmp_dir: root} do
+      git_init!(root, "tmp/\n*.generated.ex\n")
+      source = native_join([root, "lib", "source.ex"])
+      ignored_directory_file = native_join([root, "tmp", "scratch.ex"])
+      ignored_file = native_join([root, "lib", "schema.generated.ex"])
+      write_file!(source, "fixture")
+      write_file!(ignored_directory_file, "fixture")
+      write_file!(ignored_file, "fixture")
+      project = root |> Forge.Document.Path.to_uri() |> Project.bare()
+      paths = Paths.for_project(project, fn _ -> flunk("Bare discovery must be local") end)
+      assert paths.source_paths == [source]
+    end
+
+    @tag :tmp_dir
+    test "skips ignored files when git prints to stderr", %{tmp_dir: root} do
+      git_init!(root, "tmp/\n")
+      with_env("GIT_TRACE", "1")
+      source = native_join([root, "lib", "source.ex"])
+      ignored_file = native_join([root, "tmp", "scratch.ex"])
+      write_file!(source, "fixture")
+      write_file!(ignored_file, "fixture")
+      project = root |> Forge.Document.Path.to_uri() |> Project.bare()
+      assert source_paths(project) == [source]
+    end
+
+    @tag :tmp_dir
+    test "indexes ignored files that Mix compiles", %{tmp_dir: root} do
+      git_init!(root, "tmp/\n*.generated.ex\n")
+
+      write_mix_project!(
+        root,
+        "IgnoredCompiledIndexerTest.MixProject",
+        ~s([app: :ignored_compiled_indexer_test, version: "0.1.0"])
+      )
+
+      generated = native_join([root, "lib", "schema.generated.ex"])
+      scratch = native_join([root, "tmp", "scratch.ex"])
+      write_file!(generated, "fixture")
+      write_file!(scratch, "fixture")
+      project = root |> Forge.Document.Path.to_uri() |> Project.new()
+      paths = source_paths(project)
+      assert generated in paths
+      refute scratch in paths
+    end
+
+    @tag :tmp_dir
+    test "indexes ignored files that an umbrella app compiles", %{tmp_dir: root} do
+      git_init!(root, "gen/\ntmp/\n")
+      app_root = native_join([root, "apps", "child"])
+      write_mix_project!(root, "IgnoredCompiledUmbrellaTest.MixProject", ~s([apps_path: "apps"]))
+
+      write_mix_project!(
+        app_root,
+        "IgnoredCompiledUmbrellaTest.Child.MixProject",
+        ~s([app: :ignored_compiled_umbrella_child, version: "0.1.0", elixirc_paths: ["lib", "gen"]])
+      )
+
+      generated = native_join([app_root, "gen", "schema.ex"])
+      scratch = native_join([app_root, "tmp", "scratch.ex"])
+      write_file!(generated, "fixture")
+      write_file!(scratch, "fixture")
+      project = root |> Forge.Document.Path.to_uri() |> Project.new()
+      paths = source_paths(project)
+      assert generated in paths
+      refute scratch in paths
+    end
+
+    @tag :tmp_dir
+    test "indexes an umbrella when one of its apps has a failing mix.exs", %{tmp_dir: root} do
+      build = Path.join([root, ".expert", "build", "dev"])
+      with_env("MIX_BUILD_PATH", build)
+      git_init!(root, "*.generated.ex\n")
+      app_root = native_join([root, "apps", "sound"])
+      write_mix_project!(root, "FailingUmbrellaAppTest.MixProject", ~s([apps_path: "apps"]))
+
+      write_mix_project!(
+        app_root,
+        "FailingUmbrellaAppTest.Sound.MixProject",
+        ~s([app: :sound, version: "0.1.0"])
+      )
+
+      write_mix_project!(
+        native_join([root, "apps", "failing"]),
+        "FailingUmbrellaAppTest.Failing.MixProject",
+        ~s(raise "failing mix.exs")
+      )
+
+      generated = native_join([app_root, "lib", "schema.generated.ex"])
+      beam = Path.join([build, "lib", "sound", "ebin", "Elixir.Sound.beam"])
+      write_file!(generated, "fixture")
+      write_file!(beam, "fixture")
+      project = root |> Forge.Document.Path.to_uri() |> Project.new()
+      paths = Paths.for_project(project)
+      assert generated in paths.source_paths
+      assert paths.beam_paths == [beam]
+    end
+
+    @tag :tmp_dir
+    test "indexes a project inside a directory its repository ignores", %{tmp_dir: tmp_dir} do
+      git_init!(tmp_dir, "scratch/\n")
+      root = native_join([tmp_dir, "scratch"])
+      source = native_join([root, "lib", "source.ex"])
+      write_file!(source, "fixture")
+      project = root |> Forge.Document.Path.to_uri() |> Project.bare()
+      paths = Paths.for_project(project, fn _ -> flunk("Bare discovery must be local") end)
+      assert paths.source_paths == [source]
     end
 
     @tag :tmp_dir
@@ -254,6 +364,7 @@ defmodule Expert.Search.Indexer.PathsTest do
         build_path: native_join([root, "_build"]),
         deps_path: excluded_dir,
         apps_paths: nil,
+        elixirc_paths: {:ok, [native_join([root, "lib"])]},
         dependency_apps: {:ok, []}
       }
 
@@ -285,6 +396,12 @@ defmodule Expert.Search.Indexer.PathsTest do
     File.mkdir_p!(Path.dirname(path))
     File.write!(path, contents)
     path
+  end
+
+  defp git_init!(root, gitignore) do
+    File.mkdir_p!(root)
+    {_output, 0} = System.cmd("git", ["init", "--quiet"], cd: root)
+    write_file!(Path.join(root, ".gitignore"), gitignore)
   end
 
   defp native_join(path_segments) do
