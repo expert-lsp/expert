@@ -143,6 +143,17 @@ defmodule Expert.Configuration do
     end
   end
 
+  @doc """
+  Whether the client accepts `documentChanges` in a workspace edit.
+  When false, workspace edits must use the plain `changes` map instead.
+
+  https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#workspaceEditClientCapabilities
+  """
+  @spec client_supports_document_changes?() :: boolean()
+  def client_supports_document_changes? do
+    client_support(:document_changes) == true
+  end
+
   @spec log_level() :: lsp_level()
   def log_level do
     get().log_level
