@@ -35,6 +35,9 @@ defmodule WithSigils do
 
   def sigil_n(_, _) do
   end
+
+  defmacro sigil_o(_, _) do
+  end
 end
 
 defmodule ShadowsKernel do
@@ -339,6 +342,29 @@ defmodule Engine.Ast.Analysis.ImportsTest do
 
       assert_imported(imports, WithSigils, :sigil_m, 1)
       assert_imported(imports, WithSigils, :sigil_n, 2)
+    end
+
+    test "it is possible to select sigils that are macros" do
+      imports =
+        ~q[
+          import WithSigils, only: :sigils
+          |
+      ]
+        |> imports_at_cursor()
+
+      assert_imported(imports, WithSigils, :sigil_o, 2)
+    end
+
+    test "sigils are imported with the other functions and macros" do
+      imports =
+        ~q[
+          import WithSigils
+          |
+      ]
+        |> imports_at_cursor()
+
+      assert_imported(imports, WithSigils, :sigil_n, 2)
+      assert_imported(imports, WithSigils, :sigil_o, 2)
     end
 
     test "it is possible to limit imports by name and arity with only" do

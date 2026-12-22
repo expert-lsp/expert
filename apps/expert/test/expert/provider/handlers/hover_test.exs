@@ -1157,10 +1157,12 @@ defmodule Expert.Provider.Handlers.HoverTest do
         end
       ]
 
-      assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
+      with_compiled_in(project, strip_cursor(hovered), fn ->
+        assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
 
-      assert ~S"«~SIGIL»(hello #{String})" =
-               hovered |> strip_cursor() |> decorate(result.range) |> String.trim()
+        assert ~S"«~SIGIL»(hello #{String})" =
+                 hovered |> strip_cursor() |> decorate(result.range) |> String.trim()
+      end)
     end
 
     test "does not recognise multi-letter sigil as a module of the same name", %{project: project} do
@@ -1176,10 +1178,12 @@ defmodule Expert.Provider.Handlers.HoverTest do
         end
       ]
 
-      assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
+      with_compiled_in(project, strip_cursor(hovered), fn ->
+        assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
 
-      assert ~S"«~SIGIL»(hello #{String})" =
-               hovered |> strip_cursor() |> decorate(result.range) |> String.trim()
+        assert ~S"«~SIGIL»(hello #{String})" =
+                 hovered |> strip_cursor() |> decorate(result.range) |> String.trim()
+      end)
     end
   end
 

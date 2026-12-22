@@ -104,6 +104,17 @@ defmodule Forge.AstTest do
     end
   end
 
+  describe "surround_context/2" do
+    test "returns the whole name of a multi-letter sigil" do
+      for code <- ["|~SIGIL(hello)", "~SIG|IL(hello)", "~SIGIL|(hello)"] do
+        {position, document} = pop_cursor(code, as: :document)
+
+        assert {:ok, %{context: {:sigil, ~c"SIGIL"}, begin: {1, 1}, end: {1, 7}}} =
+                 document |> Ast.analyze() |> Ast.surround_context(position)
+      end
+    end
+  end
+
   describe "path_at/2" do
     defp path_at(text) do
       {position, document} = pop_cursor(text, as: :document)

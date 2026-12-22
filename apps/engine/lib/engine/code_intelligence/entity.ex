@@ -205,6 +205,13 @@ defmodule Engine.CodeIntelligence.Entity do
     end
   end
 
+  defp resolve({:sigil, name}, node_range, analysis, position) do
+    fun = List.to_atom(~c"sigil_" ++ name)
+    {module, fun, arity} = Engine.Analyzer.resolve_local_call(analysis, position, fun, 2)
+
+    {:ok, {:call, module, fun, arity}, node_range}
+  end
+
   defp resolve({:unquoted_atom, _} = context, node_range, analysis, position) do
     case expand_alias(context, analysis, position) do
       {:ok, module} -> {:ok, {:module, module}, node_range}
