@@ -57,7 +57,7 @@ defmodule Forge.Project do
 
   @spec set_project_module(t(), module() | nil) :: t()
   def set_project_module(%__MODULE__{} = project, nil) do
-    project
+    %__MODULE__{project | project_module: nil}
   end
 
   def set_project_module(%__MODULE__{} = project, module) when is_atom(module) do
@@ -115,6 +115,13 @@ defmodule Forge.Project do
             config
         end
     end
+  end
+
+  @doc "Updates the configuration after a saved Mix project reload."
+  @spec put_config(t(), keyword()) :: :ok
+  def put_config(%__MODULE__{} = project, config) do
+    :persistent_term.put({__MODULE__, project.root_uri, :config}, config)
+    :ok
   end
 
   @doc """
@@ -206,6 +213,33 @@ defmodule Forge.Project do
 
   def workspace_path(%__MODULE__{} = project, relative_path) when is_list(relative_path) do
     Path.join([workspace_path(project) | relative_path])
+  end
+
+  @doc """
+  Returns the full path to the directory where expert puts fetched dependencies
+  """
+  def deps_path(%__MODULE__{} = project) do
+    project
+    |> workspace_path()
+    |> Path.join("deps")
+  end
+
+  @doc """
+  Returns the full path to the project's own copy of a dependency file that expert fetched
+
+  Any other path is returned unchanged
+  """
+  @spec project_file(String.t(), String.t() | nil) :: String.t()
+  def project_file(path, project_deps_path) do
+    # Projects can be opened through a symlink, but compiled modules have the real
+    # path, so we can't match on the project root.
+    case String.split(Forge.Path.normalize(path), "/#{@workspace_directory_name}/deps/") do
+      [_root, dependency_file] ->
+        project_deps_path |> Path.join(dependency_file) |> Forge.Path.native()
+
+      _ ->
+        path
+    end
   end
 
   @doc """

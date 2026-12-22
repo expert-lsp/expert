@@ -1,5 +1,4 @@
 defmodule Forge.Test.CodeMod.Case do
-  alias Forge.CodeUnit
   alias Forge.Document
   alias Forge.Test.CodeSigil
 
@@ -42,9 +41,7 @@ defmodule Forge.Test.CodeMod.Case do
 
   def apply_edits(original, text_edits, opts) do
     document = Document.new("file:///file.ex", original, 0)
-    utf8_edits = Enum.map(text_edits, &convert_edit_utf16_to_utf8(document, &1))
-
-    sorted_edits = sort_edits_for_application(utf8_edits)
+    sorted_edits = sort_edits_for_application(text_edits)
 
     {:ok, edited_document} = Document.apply_content_changes(document, 1, sorted_edits)
     edited_document = Document.to_string(edited_document)
@@ -69,36 +66,5 @@ defmodule Forge.Test.CodeMod.Case do
       end
     end)
     |> Enum.map(fn {edit, _index} -> edit end)
-  end
-
-  defp convert_edit_utf16_to_utf8(document, %Document.Edit{} = edit) do
-    case edit.range do
-      nil ->
-        edit
-
-      range ->
-        start_pos = convert_position_utf16_to_utf8(document, range.start)
-        end_pos = convert_position_utf16_to_utf8(document, range.end)
-        %{edit | range: %{range | start: start_pos, end: end_pos}}
-    end
-  end
-
-  defp convert_position_utf16_to_utf8(document, %Document.Position{} = position) do
-    case Document.fetch_text_at(document, position.line) do
-      {:ok, line_text} ->
-        case CodeUnit.utf16_offset_to_utf8_offset(line_text, position.character - 1) do
-          {:ok, utf8_position} ->
-            Document.Position.new(document, position.line, utf8_position)
-
-          {:error, :out_of_bounds} ->
-            Document.Position.new(document, position.line, byte_size(line_text) + 1)
-
-          {:error, :misaligned} ->
-            position
-        end
-
-      :error ->
-        position
-    end
   end
 end

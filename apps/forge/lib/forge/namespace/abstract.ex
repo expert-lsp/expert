@@ -213,8 +213,16 @@ defmodule Forge.Namespace.Abstract do
     {:record, anno, rewrite_module(name), rewrite(fields)}
   end
 
-  defp do_rewrite({:record_field, anno, record_name, field_name, record_field}) do
-    {:record_field, anno, rewrite_module(record_name), field_name, record_field}
+  defp do_rewrite({:record, anno, expression, name, fields}) do
+    {:record, anno, rewrite(expression), rewrite_module(name), rewrite(fields)}
+  end
+
+  defp do_rewrite({:record_field, anno, expression, record_name, record_field}) do
+    {:record_field, anno, rewrite(expression), rewrite_module(record_name), rewrite(record_field)}
+  end
+
+  defp do_rewrite({:record_index, anno, name, record_field}) do
+    {:record_index, anno, rewrite_module(name), rewrite(record_field)}
   end
 
   defp do_rewrite({:try, anno, body, case_clauses, catch_clauses}) do

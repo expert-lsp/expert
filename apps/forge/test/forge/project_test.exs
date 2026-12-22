@@ -103,6 +103,25 @@ defmodule Forge.ProjectTest do
     end
   end
 
+  describe "project_file/2" do
+    @tag :tmp_dir
+    test "returns the project's copy of a fetched dependency file", %{tmp_dir: tmp_dir} do
+      project = tmp_dir |> Document.Path.to_uri() |> Project.new()
+      fetched_file = Path.join([Project.deps_path(project), "jason", "lib", "jason.ex"])
+      project_deps = Path.join(tmp_dir, "vendor")
+
+      assert Project.project_file(fetched_file, project_deps) ==
+               Forge.Path.native(Path.join([project_deps, "jason", "lib", "jason.ex"]))
+    end
+
+    @tag :tmp_dir
+    test "returns any other file unchanged", %{tmp_dir: tmp_dir} do
+      file = Path.join([tmp_dir, "lib", "example.ex"])
+
+      assert Project.project_file(file, Path.join(tmp_dir, "deps")) == file
+    end
+  end
+
   describe "new/1" do
     @tag :tmp_dir
     test "assigns bare kind to non-mix elixir projects", %{tmp_dir: tmp_dir} do

@@ -9,6 +9,7 @@ defmodule Expert.Search.Indexer.Beams do
   alias Expert.Search.Subject
   alias Forge.Document.Position
   alias Forge.Document.Range
+  alias Forge.Project
   alias Forge.Search.Indexer.Entry
   alias Forge.Search.Indexer.Source.Block
 
@@ -205,8 +206,12 @@ defmodule Expert.Search.Indexer.Beams do
   defp metadata_result_from_beam(beam_path, beam_stat, beam, exports, metadata, opts) do
     metadata =
       case Map.get(metadata, "file") do
-        path when is_binary(path) -> Map.put(metadata, "file", Forge.Path.native(path))
-        _ -> metadata
+        path when is_binary(path) ->
+          project_file = Project.project_file(path, opts[:deps_path])
+          Map.put(metadata, "file", Forge.Path.native(project_file))
+
+        _ ->
+          metadata
       end
 
     source_path = Map.get(metadata, "file")
@@ -416,7 +421,7 @@ defmodule Expert.Search.Indexer.Beams do
 
   defp default_wrapper?(name, arity, definition, clauses, default_wrappers) do
     MapSet.member?(default_wrappers, {name, arity, definition}) and
-      default_wrapper_clauses?(clauses, definition, name)
+      default_wrapper_clauses?(BeamFile.clauses(clauses), definition, name)
   end
 
   defp default_wrapper_clauses?([_clause | _rest] = clauses, definition, name) do
@@ -518,7 +523,7 @@ defmodule Expert.Search.Indexer.Beams do
 
   defp delegate_specs({{name, arity}, "def", metadata, clauses}) do
     with true <- delegate_metadata?(metadata),
-         {:ok, module, target_name, target_arity} <- delegate_target(clauses) do
+         {:ok, module, target_name, target_arity} <- delegate_target(BeamFile.clauses(clauses)) do
       name = function_name(name)
       defaults = meta(metadata, "defaults", 0)
 
@@ -592,7 +597,7 @@ defmodule Expert.Search.Indexer.Beams do
     |> Map.get("definitions", [])
     |> Enum.find_value([], fn
       {{"__protocol__", 1}, "def", _definition_metadata, clauses} ->
-        protocol_callback_clauses(clauses)
+        clauses |> BeamFile.clauses() |> protocol_callback_clauses()
 
       _definition ->
         nil

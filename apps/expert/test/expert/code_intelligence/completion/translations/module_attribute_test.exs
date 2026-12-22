@@ -11,7 +11,8 @@ defmodule Expert.CodeIntelligence.Completion.Translations.ModuleAttributeTest do
         end
       ]
 
-      assert [snippet_completion, empty_completion] = complete(project, source)
+      assert [snippet_completion, empty_completion, %{label: "@moduletag"}] =
+               complete(project, source)
 
       assert snippet_completion.detail
       assert snippet_completion.label == "@moduledoc"

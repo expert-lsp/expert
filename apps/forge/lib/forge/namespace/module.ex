@@ -9,6 +9,9 @@ defmodule Forge.Namespace.Module do
       module_name in Mix.Tasks.Namespace.app_names() ->
         :"xp_#{module_name}"
 
+      module_name in Mix.Tasks.Namespace.erlang_modules() ->
+        :"xp_#{module_name}"
+
       true ->
         module_name
         |> Atom.to_string()
@@ -28,7 +31,7 @@ defmodule Forge.Namespace.Module do
   def prefixed?(@namespace_prefix <> _),
     do: true
 
-  def prefixed?("xp" <> _),
+  def prefixed?("xp_" <> _),
     do: true
 
   def prefixed?([?x, ?p, ?_ | _]), do: true

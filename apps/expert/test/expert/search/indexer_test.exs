@@ -244,7 +244,7 @@ defmodule Expert.Search.IndexerTest do
     start_supervised!({ModuleRegistry, project})
     start_supervised!({Cache, project})
     Expert.Project.Store.add_projects([project])
-    Expert.Project.Store.transition(project, :ready)
+    patch(Expert.Project.EngineRuntime, :available?, fn _project -> true end)
   end
 
   defp stored_module(beam_path) do
@@ -498,6 +498,34 @@ defmodule Expert.Search.IndexerTest do
 
       assert_receive {:replaced, {:error, :cancelled}}
       refute_received {:source, 2, _reader}
+    end
+
+    @tag :tmp_dir
+    test "update_from_disk indexes without the Engine", %{project: project, tmp_dir: tmp_dir} do
+      %{beam_path: beam_path, dep_file: source_path, module: module} =
+        with_beam_dependency(tmp_dir, rewrite_source?: false)
+
+      patch(EngineApi, :analyze, fn _project, _document, _opts ->
+        flunk("An update from disk must work without the Engine")
+      end)
+
+      patch(EngineApi, :clear_application_cache, fn _project ->
+        flunk("An update from disk must work without the Engine")
+      end)
+
+      paths = %Paths{
+        source_paths: [source_path],
+        beam_paths: [beam_path],
+        applications: %{Path.dirname(beam_path) => :source_dependency}
+      }
+
+      assert :ok = Indexer.update_from_disk(project, paths: paths)
+
+      function_subject = Forge.Formats.mfa(module, :public_fun, 0)
+
+      assert Enum.any?(FakeBackend.entries(), fn entry ->
+               entry.subject == function_subject and entry.subtype == :definition
+             end)
     end
 
     test "persists produced entries", %{project: project} do
@@ -876,6 +904,39 @@ defmodule Expert.Search.IndexerTest do
     end
 
     @tag :tmp_dir
+    test "locates definitions of fetched dependencies in the project's deps", %{tmp_dir: tmp_dir} do
+      %{dep_file: dep_file, module: module, project: project} =
+        with_fetched_beam_dependency(tmp_dir)
+
+      start_registry(project)
+
+      entries = create_index(project)
+
+      assert %Entry{path: ^dep_file} =
+               Enum.find(entries, &(&1.subject == Forge.Formats.mfa(module, :public_fun, 0)))
+    end
+
+    @tag :tmp_dir
+    test "indexes a fetched dependency after the project gets its source", %{tmp_dir: tmp_dir} do
+      %{dep_file: dep_file, module: module, project: project} =
+        with_fetched_beam_dependency(tmp_dir)
+
+      start_registry(project)
+      source = File.read!(dep_file)
+      File.rm!(dep_file)
+
+      entries = create_index(project)
+      refute Enum.any?(entries, &(&1.subject == inspect(module)))
+
+      File.write!(dep_file, source)
+
+      assert {entries, _cleared_paths} = update_index(project)
+
+      assert %Entry{path: ^dep_file} =
+               Enum.find(entries, &(&1.subject == Forge.Formats.mfa(module, :public_fun, 0)))
+    end
+
+    @tag :tmp_dir
     test "refreshes dependency definitions after recompilation", %{tmp_dir: tmp_dir} do
       %{beam_path: beam_path, dep_file: dep_file, module: module, project: project} =
         with_beam_dependency(tmp_dir, rewrite_source?: false)
@@ -981,6 +1042,34 @@ defmodule Expert.Search.IndexerTest do
 
       assert Enum.any?(FakeBackend.entries(), fn entry ->
                entry.subject == private_subject and entry.subtype == :reference
+             end)
+    end
+
+    @tag :tmp_dir
+    test "retains source entries when a failed compile follows a warmup", %{tmp_dir: tmp_dir} do
+      %{beam_path: beam_path, dep_file: source_path, module: module, project: project} =
+        with_beam_dependency(tmp_dir, rewrite_source?: false)
+
+      start_registry(project)
+
+      assert :ok =
+               Indexer.warmup(project,
+                 paths: %Paths{
+                   source_paths: [source_path],
+                   beam_paths: [beam_path],
+                   applications: %{Path.dirname(beam_path) => :beam_dep}
+                 }
+               )
+
+      patch(Paths, :for_project, fn ^project ->
+        %Paths{source_paths: [source_path], beam_paths: []}
+      end)
+
+      private_subject = Forge.Formats.mfa(module, :private_fun, 0)
+      assert :ok = Indexer.update_index(project, compiled?: false)
+
+      assert Enum.any?(FakeBackend.entries(), fn entry ->
+               entry.subject == private_subject and entry.subtype == :definition
              end)
     end
 
@@ -1403,11 +1492,58 @@ end")
       assert Enum.any?(entries, fn entry -> Path.basename(entry.path) == @ephemeral_file_name end)
     end
 
+    test "keeps the enabled integrations recorded after an incremental update", %{
+      project: project
+    } do
+      assert :ok = Indexer.update_index(project)
+
+      refute ManifestStore.integrations_changed?(
+               project,
+               Manifest.new([]),
+               Integrations.indexer_module_names()
+             )
+    end
+
     test "replaces the full index when enabled integrations change", %{
       project: project,
       entries: previous_entries
     } do
       patch(Integrations, :indexer_module_names, fn -> ["New.Indexer"] end)
+
+      assert {entries, _paths_to_clear} = update_index(project)
+
+      identity = &{&1.path, &1.subject, &1.type, &1.subtype}
+
+      previous =
+        previous_entries
+        |> Enum.reject(&(&1.subtype == :block_structure))
+        |> MapSet.new(identity)
+
+      updated =
+        entries
+        |> Enum.reject(&(&1.subtype == :block_structure))
+        |> MapSet.new(identity)
+
+      assert MapSet.subset?(previous, updated)
+    end
+
+    test "defers the full index for changed integrations until the project compiles", %{
+      project: project
+    } do
+      patch(Integrations, :indexer_module_names, fn -> ["New.Indexer"] end)
+      FakeBackend.reset_calls()
+
+      assert :ok = Indexer.update_index(project, compiled?: false)
+
+      assert inserted_entries(FakeBackend.calls()) == []
+      assert ManifestStore.integrations_changed?(project, Manifest.new([]), ["New.Indexer"])
+    end
+
+    test "replaces an index that was built without the Engine", %{
+      project: project,
+      entries: previous_entries
+    } do
+      assert :ok = Indexer.record_integrations(project, false)
 
       assert {entries, _paths_to_clear} = update_index(project)
 
@@ -1472,6 +1608,20 @@ end")
     dep_source = Keyword.get_lazy(opts, :dep_source, fn -> default_dep_source(modules) end)
 
     with_compiled_beam_dependency(tmp_dir, modules, dep_source, opts)
+  end
+
+  defp with_fetched_beam_dependency(tmp_dir) do
+    context = with_beam_dependency(tmp_dir, rewrite_source?: false)
+
+    fetched_file =
+      Path.join([Project.deps_path(context.project), "beam_dep", "lib", "beam_dep_module.ex"])
+
+    File.mkdir_p!(Path.dirname(fetched_file))
+    File.cp!(context.dep_file, fetched_file)
+    Code.compiler_options(ignore_module_conflict: true)
+    compile_to_path!([fetched_file], Path.dirname(context.beam_path))
+
+    context
   end
 
   defp default_dep_source(modules) do
@@ -1620,7 +1770,7 @@ end")
       |> Project.new()
       |> Project.set_project_module(project_module)
 
-    {:ok, deps_root} = Engine.Mix.in_project(project, fn _ -> Mix.Project.deps_path() end)
+    deps_root = Path.join(app_root, "deps")
     {:ok, build_path} = Engine.Mix.in_project(project, fn _ -> Mix.Project.build_path() end)
     dep_root = Path.join(deps_root, "beam_dep")
     dep_file = Forge.Path.native(Path.join([dep_root, "lib", "beam_dep_module.ex"]))
@@ -1721,7 +1871,7 @@ end")
       |> Project.new()
       |> Project.set_project_module(project_module)
 
-    {:ok, deps_root} = Engine.Mix.in_project(project, fn _ -> Mix.Project.deps_path() end)
+    deps_root = Path.join(app_root, "deps")
     {:ok, build_path} = Engine.Mix.in_project(project, fn _ -> Mix.Project.build_path() end)
 
     direct_dep_root = Path.join(deps_root, Atom.to_string(direct_dep_app))

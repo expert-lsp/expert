@@ -14,7 +14,8 @@ defmodule Engine.Build.State do
             build_number: 0,
             uri_to_document: %{},
             project_compile: :none,
-            initial_compile?: true,
+            fetch_deps?: true,
+            lockfile: nil,
             last_deps_fetch_result: nil
 
   def new(%Project{} = project) do
@@ -52,6 +53,16 @@ defmodule Engine.Build.State do
       %__MODULE__{state | project_compile: :force}
     else
       %__MODULE__{state | project_compile: :normal}
+    end
+  end
+
+  def on_filesystem_event(%__MODULE__{lockfile: lockfile} = state, uri) do
+    path = Document.Path.ensure_path(uri)
+
+    if is_binary(lockfile) and Forge.Path.normalize(path) == Forge.Path.normalize(lockfile) do
+      on_project_compile(%__MODULE__{state | fetch_deps?: true}, false)
+    else
+      state
     end
   end
 
@@ -102,10 +113,7 @@ defmodule Engine.Build.State do
         Logger.warning("Failed to remove build path #{path}: #{inspect(reason)}")
     end
 
-    result =
-      project
-      |> Engine.Build.Project.fetch_deps()
-      |> normalize_fetch_deps_result()
+    result = Engine.Build.Project.fetch_deps(project)
 
     %{state | last_deps_fetch_result: result}
   end
@@ -116,69 +124,76 @@ defmodule Engine.Build.State do
     Application.get_env(:engine, :edit_window_millis, 100)
   end
 
-  defp normalize_fetch_deps_result({:ok, :ok}), do: :ok
-  defp normalize_fetch_deps_result(result), do: result
-
   defp compile_project(%__MODULE__{} = state, force?) do
     state = increment_build_number(state)
     project = state.project
 
-    Build.with_lock(fn ->
-      compile_requested_message =
-        project_compile_requested(project: project, build_number: state.build_number)
+    project =
+      Build.with_lock(fn ->
+        compile_requested_message =
+          project_compile_requested(project: project, build_number: state.build_number)
 
-      Engine.broadcast(compile_requested_message)
+        Engine.broadcast(compile_requested_message)
 
-      {elapsed_us, result} =
-        :timer.tc(fn -> Build.Project.compile(project, state.initial_compile?, force?) end)
+        {elapsed_us, result} =
+          :timer.tc(fn -> Build.Project.compile(project, state.fetch_deps?, force?) end)
 
-      elapsed_ms = to_ms(elapsed_us)
+        elapsed_ms = to_ms(elapsed_us)
+        project = Engine.get_project() || project
 
-      {compile_message, diagnostics} =
-        case result do
-          :ok ->
-            message = project_compiled(status: :success, project: project, elapsed_ms: elapsed_ms)
+        {compile_message, diagnostics} =
+          case result do
+            :ok ->
+              message =
+                project_compiled(status: :success, project: project, elapsed_ms: elapsed_ms)
 
-            {message, []}
+              {message, []}
 
-          {:ok, diagnostics} ->
-            message = project_compiled(status: :success, project: project, elapsed_ms: elapsed_ms)
+            {:ok, diagnostics} ->
+              message =
+                project_compiled(status: :success, project: project, elapsed_ms: elapsed_ms)
 
-            diagnostics =
-              diagnostics
-              |> List.wrap()
-              |> Enum.filter(&match?(%Diagnostic{}, &1))
+              diagnostics =
+                diagnostics
+                |> List.wrap()
+                |> Enum.filter(&match?(%Diagnostic{}, &1))
 
-            {message, diagnostics}
+              {message, diagnostics}
 
-          {:error, diagnostics} ->
-            message = project_compiled(status: :error, project: project, elapsed_ms: elapsed_ms)
+            {:error, diagnostics} ->
+              message = project_compiled(status: :error, project: project, elapsed_ms: elapsed_ms)
 
-            diagnostics =
-              diagnostics
-              |> List.wrap()
-              |> Enum.filter(&match?(%Diagnostic{}, &1))
+              diagnostics =
+                diagnostics
+                |> List.wrap()
+                |> Enum.filter(&match?(%Diagnostic{}, &1))
 
-            {message, diagnostics}
-        end
+              {message, diagnostics}
+          end
 
-      diagnostics_message =
-        project_diagnostics(
-          project: project,
-          build_number: state.build_number,
-          diagnostics: diagnostics
-        )
+        diagnostics_message =
+          project_diagnostics(
+            project: project,
+            build_number: state.build_number,
+            diagnostics: diagnostics
+          )
 
-      Engine.broadcast(compile_message)
-      Engine.broadcast(diagnostics_message)
+        Engine.broadcast(compile_message)
+        Engine.broadcast(diagnostics_message)
 
-      # Compiling a project loads a temporary module for each module it
-      # defines. Since Elixir 1.17 they stay until purged, so every build adds
-      # more, until the VM can't load any more modules.
-      Code.purge_compiler_modules()
-    end)
+        # Compiling a project loads a temporary module for each module it
+        # defines. Since Elixir 1.17 they stay until purged, so every build adds
+        # more, until the VM can't load any more modules.
+        Code.purge_compiler_modules()
+        project
+      end)
 
-    %__MODULE__{state | initial_compile?: false}
+    %__MODULE__{
+      state
+      | project: project,
+        fetch_deps?: false,
+        lockfile: Build.Project.lockfile(project)
+    }
   end
 
   def compile_file(%__MODULE__{} = state, %Document{} = document) do
@@ -199,54 +214,51 @@ defmodule Engine.Build.State do
 
       elapsed_ms = to_ms(elapsed_us)
 
-      {compile_message, diagnostics} =
+      {status, diagnostics} =
         case result do
           {:ok, diagnostics} ->
-            message =
-              file_compiled(
-                project: project,
-                build_number: state.build_number,
-                status: :success,
-                uri: document.uri,
-                elapsed_ms: elapsed_ms,
-                document: document,
-                imported_calls: imported_calls
-              )
+            {:success, diagnostics}
 
-            {message, diagnostics}
+          {:error, :project_not_loaded} ->
+            {:error, :unchanged}
 
           {:error, diagnostics} ->
-            message =
-              file_compiled(
-                project: project,
-                build_number: state.build_number,
-                status: :error,
-                uri: document.uri,
-                elapsed_ms: elapsed_ms,
-                document: document,
-                imported_calls: imported_calls
-              )
-
-            {message, diagnostics}
+            {:error, diagnostics}
         end
 
-      diagnostics =
-        file_diagnostics(
+      Engine.broadcast(
+        file_compiled(
           project: project,
           build_number: state.build_number,
+          status: status,
           uri: document.uri,
-          diagnostics: List.wrap(diagnostics)
+          elapsed_ms: elapsed_ms,
+          document: document,
+          imported_calls: imported_calls
         )
+      )
 
-      Engine.broadcast(compile_message)
-      Engine.broadcast(diagnostics)
+      if diagnostics != :unchanged do
+        Engine.broadcast(
+          file_diagnostics(
+            project: project,
+            build_number: state.build_number,
+            uri: document.uri,
+            diagnostics: List.wrap(diagnostics)
+          )
+        )
+      end
     end)
 
     state
   end
 
   defp compile_document(%Project{kind: :mix}, document) do
-    Engine.Mix.in_project(fn _ -> Build.Document.compile(document) end)
+    if Engine.Mix.project_file?(document.path) do
+      Build.Document.compile(document)
+    else
+      Engine.Mix.in_project(fn _ -> Build.Document.compile(document) end)
+    end
   end
 
   defp compile_document(%Project{}, document) do

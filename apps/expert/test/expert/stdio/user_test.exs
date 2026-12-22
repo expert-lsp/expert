@@ -111,12 +111,19 @@ defmodule Expert.Stdio.UserTest do
     assert release_vm_args() =~ "-user Elixir.XP#{inspect(Expert.Stdio.User)}"
   end
 
-  # Debugging a `--port` server or a console needs Erlang's shell, which only exists if
-  # `user_drv` owns `:user`. Without the stdio transport we must stay out of the way.
-  test "without --stdio, ordinary IO is left on stdout for the shell" do
+  # Without the stdio transport we must stay out of the way and leave stdout to `user_drv`.
+  test "without --stdio, ordinary IO is left on stdout" do
     stdout = run(~s|IO.puts("ON_STDOUT")|, stdio: false)
 
     assert stdout =~ "ON_STDOUT"
+  end
+
+  # Commands such as `expert engine clean` prompt on stdin, and a shell would take it from them.
+  test "without --stdio, stdin is read by the app" do
+    stdout = run(~s|IO.write(inspect(IO.gets("")))|, stdio: false, stdin: "y\n")
+
+    assert stdout =~ ~s("y\\n")
+    refute stdout =~ "Eshell"
   end
 
   defp run(script, opts \\ []) do

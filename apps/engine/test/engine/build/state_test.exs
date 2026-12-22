@@ -78,7 +78,8 @@ defmodule Engine.Build.StateTest do
   end
 
   def with_patched_compilation(_) do
-    patch(Build.Document, :compile, :ok)
+    patch(Engine.Mix, :in_project, fn fun -> fun.(nil) end)
+    patch(Build.Document, :compile, {:ok, []})
     patch(Build.Project, :compile, :ok)
     :ok
   end
@@ -172,6 +173,38 @@ defmodule Engine.Build.StateTest do
 
       assert_called(Build.Project.compile(_, true, false), 1)
       assert_called(Build.Project.compile(_, false, true), 1)
+    end
+
+    test "fetches dependencies again after the project's lockfile changes", %{state: state} do
+      lockfile = Path.join(Project.root_path(state.project), "mix.lock")
+      patch(Build.Project, :lockfile, lockfile)
+
+      state =
+        state
+        |> State.on_project_compile(false)
+        |> State.on_timeout()
+
+      state
+      |> State.on_filesystem_event(Document.Path.to_uri(lockfile))
+      |> State.on_timeout()
+
+      assert_called(Build.Project.compile(_, true, false), 2)
+    end
+
+    test "doesn't compile after a file other than the lockfile changes", %{state: state} do
+      root_path = Project.root_path(state.project)
+      patch(Build.Project, :lockfile, Path.join(root_path, "mix.lock"))
+
+      state =
+        state
+        |> State.on_project_compile(false)
+        |> State.on_timeout()
+
+      state
+      |> State.on_filesystem_event(Document.Path.to_uri(Path.join(root_path, "mix.exs")))
+      |> State.on_timeout()
+
+      assert_called(Build.Project.compile(_, _, _), 1)
     end
   end
 

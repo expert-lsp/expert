@@ -167,6 +167,40 @@ defmodule Forge.Namespace.FileSyncTest do
     end
   end
 
+  describe "Mix.Tasks.Namespace.run/1 with an existing output directory" do
+    test "rewrites files that were written with other mappings", %{tmp_dir: tmp_dir} do
+      {base_dir, output_dir} = dirs(tmp_dir)
+
+      base_file = write_file(Path.join(base_dir, "lib/foo/ebin/notes.txt"))
+      output_file = write_file(Path.join(output_dir, "lib/xp_foo/ebin/notes.txt"))
+      File.write!(output_file, "other mappings")
+
+      File.touch!(base_file, {{2020, 1, 1}, {0, 0, 0}})
+      File.touch!(output_file, {{2020, 1, 1}, {0, 0, 1}})
+
+      Mix.Tasks.Namespace.run([base_dir, output_dir, "--no-progress"])
+
+      assert File.read!(output_file) == ""
+    end
+
+    test "keeps files that were written with the same mappings", %{tmp_dir: tmp_dir} do
+      {base_dir, output_dir} = dirs(tmp_dir)
+
+      base_file = write_file(Path.join(base_dir, "lib/foo/ebin/notes.txt"))
+      output_file = Path.join(output_dir, "lib/xp_foo/ebin/notes.txt")
+
+      Mix.Tasks.Namespace.run([base_dir, output_dir, "--no-progress"])
+      File.write!(output_file, "same mappings")
+
+      File.touch!(base_file, {{2020, 1, 1}, {0, 0, 0}})
+      File.touch!(output_file, {{2020, 1, 1}, {0, 0, 1}})
+
+      Mix.Tasks.Namespace.run([base_dir, output_dir, "--no-progress"])
+
+      assert File.read!(output_file) == "same mappings"
+    end
+  end
+
   defp dirs(tmp_dir) do
     base_dir = Path.join(tmp_dir, "base")
     output_dir = Path.join(tmp_dir, "output")

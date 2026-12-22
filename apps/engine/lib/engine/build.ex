@@ -1,6 +1,8 @@
 defmodule Engine.Build do
   use GenServer
 
+  import Forge.EngineApi.Messages
+
   alias Engine.Build.Document.Compilers.HEEx
   alias Engine.Build.State
   alias Forge.Document
@@ -15,8 +17,7 @@ defmodule Engine.Build do
   end
 
   def compile_document(%Project{} = _project, %Document{} = document) do
-    with false <- Path.absname(document.path) == "mix.exs",
-         false <- HEEx.recognizes?(document) do
+    with false <- HEEx.recognizes?(document) do
       GenServer.cast(__MODULE__, {:compile_file, document})
     end
 
@@ -25,8 +26,7 @@ defmodule Engine.Build do
 
   # this is for testing
   def force_compile_document(%Document{} = document) do
-    with false <- Path.absname(document.path) == "mix.exs",
-         false <- HEEx.recognizes?(document) do
+    with false <- HEEx.recognizes?(document) do
       GenServer.call(__MODULE__, {:force_compile_file, document})
     end
 
@@ -58,6 +58,7 @@ defmodule Engine.Build do
     state = State.new(Engine.get_project())
 
     with :ok <- State.set_compiler_options() do
+      Engine.register_listener(self(), filesystem_event())
       {:ok, state, {:continue, :ensure_build_directory}}
     end
   end
@@ -97,6 +98,12 @@ defmodule Engine.Build do
   def handle_info(:timeout, %State{} = state) do
     new_state = State.on_timeout(state)
     {:noreply, new_state}
+  end
+
+  @impl GenServer
+  def handle_info(filesystem_event(uri: uri), %State{} = state) do
+    new_state = State.on_filesystem_event(state, uri)
+    {:noreply, new_state, State.edit_window_millis()}
   end
 
   @impl GenServer

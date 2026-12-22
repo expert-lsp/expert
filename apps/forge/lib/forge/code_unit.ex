@@ -36,6 +36,17 @@ defmodule Forge.CodeUnit do
   end
 
   @doc """
+  Converts a 0-based UTF-16 code unit offset to a 0-based UTF-8 character position.
+  """
+  @spec utf16_offset_to_utf8_position(String.t(), utf16_code_unit_offset()) ::
+          {:ok, utf8_character_position()} | error
+  def utf16_offset_to_utf8_position(binary, utf16_unit) do
+    with {:ok, utf8_offset} <- utf16_offset_to_utf8_offset(binary, utf16_unit) do
+      {:ok, binary |> binary_part(0, utf8_offset - 1) |> String.length()}
+    end
+  end
+
+  @doc """
   Counts the number of utf16 code units in the binary
   """
   @spec count(:utf16 | :utf8, binary()) :: non_neg_integer

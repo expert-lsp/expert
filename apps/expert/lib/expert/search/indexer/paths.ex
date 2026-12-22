@@ -6,12 +6,13 @@ defmodule Expert.Search.Indexer.Paths do
 
   @indexable_extensions [".ex", ".exs"]
 
-  defstruct source_paths: [], beam_paths: [], applications: %{}
+  defstruct source_paths: [], beam_paths: [], applications: %{}, deps_path: nil
 
   @type t :: %__MODULE__{
           source_paths: [Path.t()],
           beam_paths: [Path.t()],
-          applications: %{optional(Path.t()) => atom()}
+          applications: %{optional(Path.t()) => atom()},
+          deps_path: Path.t() | nil
         }
 
   def for_project(%Project{} = project) do
@@ -22,7 +23,7 @@ defmodule Expert.Search.Indexer.Paths do
   def from_disk(%Project{} = project), do: for_project(project, &MixProject.configuration/1)
 
   def for_project(%Project{kind: :bare} = project, _configuration) do
-    %__MODULE__{source_paths: source_files(Project.root_path(project), [])}
+    %__MODULE__{source_paths: source_files(Project.root_path(project), [], [])}
   end
 
   def for_project(%Project{} = project, configuration) do
@@ -58,7 +59,7 @@ defmodule Expert.Search.Indexer.Paths do
           build_root | dependency_roots ++ build_roots
         ]
 
-        sources = source_files(root, excluded)
+        sources = source_files(root, excluded, elixirc_paths(root, info))
         dependencies = application_beams(info.build_path, dependency_apps)
         project_beams = application_beams(info.build_path, project_apps)
         artifacts = Enum.uniq(dependencies ++ project_beams)
@@ -67,7 +68,8 @@ defmodule Expert.Search.Indexer.Paths do
         %__MODULE__{
           source_paths: sources,
           beam_paths: Enum.map(artifacts, &elem(&1, 0)),
-          applications: applications
+          applications: applications,
+          deps_path: info.deps_path
         }
 
       {:error, _} ->
@@ -77,12 +79,20 @@ defmodule Expert.Search.Indexer.Paths do
           Path.join(root, "_build")
         ]
 
-        %__MODULE__{source_paths: source_files(root, excluded)}
+        %__MODULE__{source_paths: source_files(root, excluded, [Path.join(root, "lib")])}
     end
   end
 
-  defp source_files(root, excluded) do
-    excluded = MapSet.new(excluded, &Forge.Path.normalize/1)
+  defp elixirc_paths(_root, %{elixirc_paths: {:ok, paths}}), do: paths
+
+  defp elixirc_paths(root, info) do
+    app_paths = if info.apps_paths, do: Map.values(info.apps_paths), else: ["."]
+    Enum.map(app_paths, &Path.expand(Path.join(&1, "lib"), root))
+  end
+
+  defp source_files(root, excluded, elixirc_paths) do
+    ignored = root |> git_ignored() |> Enum.reject(&compiled?(&1, elixirc_paths))
+    excluded = MapSet.new(excluded ++ ignored, &Forge.Path.normalize/1)
 
     root
     |> Forge.Path.normalize()
@@ -90,6 +100,31 @@ defmodule Expert.Search.Indexer.Paths do
     |> Enum.sort()
     |> Forge.Path.native_paths()
     |> Enum.uniq()
+  end
+
+  # A root inside an ignored directory is indexed whole, since its enclosing
+  # repository ignores every file in it.
+  defp git_ignored(root) do
+    with git when is_binary(git) <- System.find_executable("git"),
+         {_, 1} <-
+           System.cmd(git, ~w(check-ignore --quiet .), cd: root, stderr_to_stdout: true),
+         {output, 0} <-
+           System.cmd(
+             git,
+             ~w(ls-files --others --ignored --exclude-standard --directory -z),
+             cd: root
+           ) do
+      for path <- String.split(output, <<0>>, trim: true),
+          do: Path.join(root, String.trim_trailing(path, "/"))
+    else
+      _ -> []
+    end
+  end
+
+  # Mix compiles every file under elixirc_paths whether git ignores it or not,
+  # so those stay indexed, and an ignored folder that holds one is walked whole.
+  defp compiled?(path, elixirc_paths) do
+    Enum.any?(elixirc_paths, &(Forge.Path.contains?(path, &1) or Forge.Path.contains?(&1, path)))
   end
 
   defp source_files_in(dir, excluded) do

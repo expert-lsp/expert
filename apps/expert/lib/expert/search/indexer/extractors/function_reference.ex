@@ -6,6 +6,7 @@ defmodule Expert.Search.Indexer.Extractors.FunctionReference do
   alias Expert.Search.Indexer.Source.Reducer
   alias Expert.Search.Subject
   alias Forge.Ast
+  alias Forge.Ast.Delegate
   alias Forge.Document.Position
   alias Forge.Document.Range
   alias Forge.Search.Indexer.Entry
@@ -145,15 +146,14 @@ defmodule Expert.Search.Indexer.Extractors.FunctionReference do
     {:ok, nil, new_pipe}
   end
 
-  def extract({:defdelegate, _, [call, _]} = ast, %Reducer{} = reducer) do
+  def extract({:defdelegate, _, [_call, _]} = ast, %Reducer{} = reducer) do
     analysis = reducer.analysis
     position = Reducer.position(reducer)
 
-    with {:ok, {module, function_name, arity}} <-
-           FunctionDefinition.fetch_delegated_mfa(ast, analysis, position),
+    with {:ok, delegate} <- Delegate.parse(ast),
+         {:ok, {module, function_name, arity}} <-
+           FunctionDefinition.fetch_delegated_mfa(delegate, analysis, position),
          {:ok, caller_module} <- Analyzer.current_module(analysis, position) do
-      {caller_name, args} = Macro.decompose_call(call)
-
       entry =
         Entry.reference(
           analysis.document.path,
@@ -164,7 +164,7 @@ defmodule Expert.Search.Indexer.Extractors.FunctionReference do
           Reducer.application(reducer, module)
         )
 
-      {:ok, %{entry | caller: Subject.mfa(caller_module, caller_name, length(args))}, []}
+      {:ok, %{entry | caller: Subject.mfa(caller_module, delegate.name, arity)}, []}
     else
       _ ->
         :ignored

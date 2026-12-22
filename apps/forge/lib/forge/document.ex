@@ -9,6 +9,7 @@ defmodule Forge.Document do
   import Forge.Document.Line
 
   alias __MODULE__.Path, as: DocumentPath
+  alias Forge.CodeUnit
   alias Forge.Document.Edit
   alias Forge.Document.Line
   alias Forge.Document.Lines
@@ -342,8 +343,8 @@ defmodule Forge.Document do
   end
 
   defp edit_action(line() = line, edit_text, %Position{} = start_pos, %Position{} = end_pos) do
-    %Position{line: start_line, character: start_char} = start_pos
-    %Position{line: end_line, character: end_char} = end_pos
+    %Position{line: start_line} = start_pos
+    %Position{line: end_line} = end_pos
 
     line(line_number: line_number, text: text, ending: ending) = line
 
@@ -355,16 +356,16 @@ defmodule Forge.Document do
         {:append, [text, ending]}
 
       line_number == start_line && line_number == end_line ->
-        prefix_text = utf8_prefix(line, start_char)
-        suffix_text = utf8_suffix(line, end_char)
+        prefix_text = utf8_prefix(line, start_pos)
+        suffix_text = utf8_suffix(line, end_pos)
         {:append, [prefix_text, edit_text, suffix_text, ending]}
 
       line_number == start_line ->
-        prefix_text = utf8_prefix(line, start_char)
+        prefix_text = utf8_prefix(line, start_pos)
         {:append, [prefix_text, edit_text]}
 
       line_number == end_line ->
-        suffix_text = utf8_suffix(line, end_char)
+        suffix_text = utf8_suffix(line, end_pos)
         {:append, [suffix_text, ending]}
 
       true ->
@@ -372,20 +373,26 @@ defmodule Forge.Document do
     end
   end
 
-  defp utf8_prefix(line(text: text), start_code_unit) do
-    byte_count = byte_size(text)
-    desired_length = start_code_unit - 1
-    length = min(max(0, desired_length), byte_count)
-
-    binary_part(text, 0, length)
+  defp utf8_prefix(line(text: text), %Position{} = position) do
+    binary_part(text, 0, byte_offset(text, position))
   end
 
-  defp utf8_suffix(line(text: text), start_code_unit) do
-    byte_count = byte_size(text)
-    start_index = min(start_code_unit - 1, byte_count)
-    length = byte_count - start_index
+  defp utf8_suffix(line(text: text), %Position{} = position) do
+    start_index = byte_offset(text, position)
 
-    binary_part(text, start_index, length)
+    binary_part(text, start_index, byte_size(text) - start_index)
+  end
+
+  defp byte_offset(text, %Position{utf16_character: utf16_character})
+       when is_integer(utf16_character) do
+    {:ok, utf8_offset} = CodeUnit.utf16_offset_to_utf8_offset(text, utf16_character)
+    utf8_offset - 1
+  end
+
+  defp byte_offset(text, %Position{} = position) do
+    text
+    |> String.slice(0, max(0, position.character - 1))
+    |> byte_size()
   end
 
   defp to_iodata(%__MODULE__{} = document) do

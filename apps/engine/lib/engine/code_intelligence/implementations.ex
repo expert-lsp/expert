@@ -14,6 +14,7 @@ defmodule Engine.CodeIntelligence.Implementations do
     |> ElixirSense.implementations(position.line, position.character)
     |> Enum.reduce_while({:ok, []}, fn location, {:ok, locations} ->
       case from_elixir_sense_location(location, document) do
+        {:ok, nil} -> {:cont, {:ok, locations}}
         {:ok, location} -> {:cont, {:ok, [location | locations]}}
         {:error, _} = error -> {:halt, error}
       end
@@ -40,6 +41,9 @@ defmodule Engine.CodeIntelligence.Implementations do
 
         {:ok, Location.new(range, document)}
 
+      {:error, :not_fetched} ->
+        {:ok, nil}
+
       _ ->
         {:error, "Could not open implementation source file: #{inspect(file)}"}
     end
@@ -64,8 +68,10 @@ defmodule Engine.CodeIntelligence.Implementations do
   defp location_document(nil, %Document{} = document), do: {:ok, document}
 
   defp location_document(file, _current_document) do
-    file
-    |> Document.Path.ensure_uri()
-    |> Document.Store.open_temporary()
+    with {:ok, file} <- Engine.Mix.fetch_project_file(file) do
+      file
+      |> Document.Path.ensure_uri()
+      |> Document.Store.open_temporary()
+    end
   end
 end

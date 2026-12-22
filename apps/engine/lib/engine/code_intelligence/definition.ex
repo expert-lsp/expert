@@ -161,14 +161,18 @@ defmodule Engine.CodeIntelligence.Definition do
   defp parse_location(%ElixirSenseLocation{} = location, document) do
     %{file: file, line: line, column: column, type: type} = location
     file_path = file || document.path
-    uri = Document.Path.ensure_uri(file_path)
 
-    with {:ok, document} <- Document.Store.open_temporary(uri),
+    with {:ok, project_file} <- Engine.Mix.fetch_project_file(file_path),
+         uri = Document.Path.ensure_uri(project_file),
+         {:ok, document} <- Document.Store.open_temporary(uri),
          {:ok, text} <- Document.fetch_text_at(document, line) do
       {line, column} = maybe_move_cursor_to_next_token(type, document, line, column)
       range = to_precise_range(document, text, line, column)
       {:ok, Location.new(range, document)}
     else
+      {:error, :not_fetched} ->
+        {:ok, nil}
+
       _ ->
         {:error, "Could not open source file or fetch line text: #{inspect(file_path)}"}
     end
