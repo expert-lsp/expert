@@ -40,6 +40,23 @@ defmodule Expert.Project.MixProjectTest do
   end
 
   @tag :tmp_dir
+  test "reads the user development build configuration before output from mix.exs", %{
+    tmp_dir: root
+  } do
+    File.write!(Path.join(root, "mix.exs"), """
+    System.at_exit(fn _status -> IO.puts("output from mix.exs") end)
+    defmodule ConfigurationTest.MixProject do
+      use Mix.Project
+      def project, do: [app: :example, version: "0.1.0"]
+    end
+    """)
+
+    project = root |> Forge.Document.Path.to_uri() |> Project.new()
+    assert {:ok, config} = MixProject.configuration(project)
+    assert config.config[:app] == :example
+  end
+
+  @tag :tmp_dir
   test "reads the elixirc_paths of each umbrella app", %{tmp_dir: root} do
     File.write!(Path.join(root, "mix.exs"), """
     defmodule UmbrellaConfigurationTest.MixProject do
