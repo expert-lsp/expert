@@ -1322,6 +1322,22 @@ defmodule Engine.CodeIntelligence.EntityTest do
       assert {:ok, {:call, MyLiveView, :get_class, 2}, _} = resolve(code)
     end
 
+    test "ignores a ~H sigil that is not the HEEx sigil" do
+      code = ~q[
+        defmodule MyLiveView do
+          def sigil_H(string, _modifiers), do: string
+
+          def render(assigns) do
+            ~H"""
+            <div>{my_func|tion(@a)}</div>
+            """
+          end
+        end
+      ]
+
+      assert {:error, :no_code} = resolve(code)
+    end
+
     test "resolves zero-arity function call" do
       code = ~q[
         defmodule MyLiveView do

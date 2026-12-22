@@ -73,14 +73,12 @@ defmodule Engine.CodeIntelligence.Entity do
     if Detection.String.detected?(analysis, position), do: {:error, :no_code}, else: :ok
   end
 
-  @ignored_sigils [:sigil_H]
   defp check_in_sigil(%Analysis{} = analysis, %Position{} = position) do
-    with true <- Detection.Sigil.detected?(analysis, position),
-         {:ok, path} <- Ast.path_at(analysis, position),
-         nil <- Enum.find(path, &match?({sigil, _, _} when sigil in @ignored_sigils, &1)) do
+    if Detection.Sigil.detected?(analysis, position) and
+         not Engine.CodeIntelligence.Heex.in_template?(analysis, position) do
       {:error, :no_code}
     else
-      _ -> :ok
+      :ok
     end
   end
 

@@ -122,6 +122,40 @@ defmodule Expert.CodeIntelligence.CompletionTest do
       assert [] = complete(project, ~S/~SIGIL[ IO.in|]/)
     end
 
+    test "returns completions inside HEEx templates", %{project: project} do
+      source = ~q[
+        defmodule MyComponent do
+          import Phoenix.Component
+
+          def render(assigns) do
+            ~H"""
+            <div>{IO.in|}</div>
+            """
+          end
+        end
+      ]
+
+      assert [_ | _] = complete(project, source)
+    end
+
+    test "returns no completions inside a ~H sigil that is not the HEEx sigil", %{
+      project: project
+    } do
+      source = ~q[
+        defmodule MyComponent do
+          def sigil_H(string, _modifiers), do: string
+
+          def render(assigns) do
+            ~H"""
+            <div>{IO.in|}</div>
+            """
+          end
+        end
+      ]
+
+      assert [] = complete(project, source)
+    end
+
     test "only modules that are behaviours are completed in an @impl", %{project: project} do
       assert [behaviour] = complete(project, "@impl U|")
       assert behaviour.label == "Unary"

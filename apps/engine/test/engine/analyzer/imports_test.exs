@@ -473,6 +473,26 @@ defmodule Engine.Ast.Analysis.ImportsTest do
       ], :injected_function, 0, expand_uses: true)
     end
 
+    test "finds functions imported through use in a reanalyzed document" do
+      source = ~q[
+        defmodule Foo do
+          use ImportsViaUse.Using
+          |
+          def broken(
+        end
+      ]
+
+      {position, document} = pop_cursor(source, as: :document)
+
+      analysis =
+        document
+        |> Ast.analyze()
+        |> Ast.reanalyze_to(position, expand_uses: true)
+
+      assert {:ok, ImportsViaUse.Imported} =
+               Analyzer.import_module_for(analysis, position, :injected_function, 0)
+    end
+
     test "finds macros imported through use" do
       assert {:ok, ImportsViaUse.Imported} = module_for_cursor(~q[
         defmodule Foo do

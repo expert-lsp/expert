@@ -141,16 +141,18 @@ defmodule Forge.Ast do
       %Ast.Analysis{} # may be valid or invalid
 
   """
-  @spec reanalyze_to(Analysis.t(), position) :: Analysis.t()
-  def reanalyze_to(%Analysis{valid?: false} = analysis, position) do
+  @spec reanalyze_to(Analysis.t(), position, keyword()) :: Analysis.t()
+  def reanalyze_to(analysis, position, opts \\ [])
+
+  def reanalyze_to(%Analysis{valid?: false} = analysis, position, opts) do
     %Position{} = position = normalize_position(position, analysis.document)
 
     analysis.document
     |> fragment(position)
-    |> Analysis.new(analysis.document)
+    |> Analysis.new(analysis.document, opts)
   end
 
-  def reanalyze_to(%Analysis{valid?: true} = analysis, _position) do
+  def reanalyze_to(%Analysis{valid?: true} = analysis, _position, _opts) do
     analysis
   end
 

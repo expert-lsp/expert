@@ -198,7 +198,8 @@ defmodule Expert.CodeIntelligence.Completion do
   end
 
   defp inside_sigil?(env) do
-    Env.in_context?(env, :sigil)
+    Env.in_context?(env, :sigil) and
+      not EngineApi.heex_template?(env.project, env.analysis, env.position)
   end
 
   defp has_surround_context?(fragment, line, column)
