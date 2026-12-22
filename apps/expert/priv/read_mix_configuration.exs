@@ -83,4 +83,4 @@ else
 end
 |> :erlang.term_to_binary()
 |> Base.encode64()
-|> IO.puts()
+|> then(&IO.puts("expert_mix_configuration:" <> &1))
