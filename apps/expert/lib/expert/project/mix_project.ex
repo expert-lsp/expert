@@ -27,7 +27,9 @@ defmodule Expert.Project.MixProject do
   end
 
   defp decode_result(output, 0) do
-    encoded = output |> String.trim() |> String.split("\n") |> List.last()
+    # mix.exs can write before and after the result.
+    [_output, result] = String.split(output, "expert_mix_configuration:", parts: 2)
+    [encoded | _output] = String.split(result, ["\r\n", "\n"], parts: 2)
 
     with {:ok, binary} <- Base.decode64(encoded) do
       :erlang.binary_to_term(binary)
