@@ -7,8 +7,10 @@ defmodule Expert.Project.Indexer do
 
   import Forge.EngineApi.Messages
 
+  alias Expert.Configuration
   alias Expert.EngineApi
   alias Expert.Integrations.Cache
+  alias Expert.Project.EngineRuntime
   alias Expert.Search
   alias Forge.Project
 
@@ -18,6 +20,7 @@ defmodule Expert.Project.Indexer do
     defstruct [
       :project,
       :task,
+      :mode,
       :task_supervisor,
       :create_index,
       :update_index,
@@ -66,6 +69,8 @@ defmodule Expert.Project.Indexer do
     :"#{Project.unique_name(project)}::indexer_task_supervisor"
   end
 
+  def refresh(%Project{} = project), do: GenServer.cast(name(project), :refresh)
+
   @impl GenServer
   def init([project, opts]) do
     state = State.new(project, opts)
@@ -77,16 +82,19 @@ defmodule Expert.Project.Indexer do
   defp start_warmup(%State{} = state) do
     task =
       Task.Supervisor.async_nolink(state.task_supervisor, fn ->
-        with :ok <- Search.Store.enable(state.project),
-             :empty <- Search.Store.load_status(state.project) do
-          Search.Indexer.warmup(state.project)
-        else
-          status when status in [:stale, :ready] -> :ok
-          error -> error
+        with :ok <- Search.Store.enable(state.project) do
+          if Configuration.compilation_enabled?(),
+            do: warmup(state.project),
+            else: index(%State{state | mode: :local})
         end
       end)
 
     %State{state | task: {:warmup, task}}
+  end
+
+  @impl GenServer
+  def handle_cast(:refresh, %State{} = state) do
+    {:noreply, start_or_queue_refresh(state)}
   end
 
   @impl GenServer
@@ -121,32 +129,42 @@ defmodule Expert.Project.Indexer do
   defp start_or_queue_refresh(%State{} = state), do: %State{state | pending?: true}
 
   defp start_refresh(%State{} = state) do
+    mode = if EngineRuntime.available?(state.project), do: :engine, else: :local
+    if mode == :local, do: Cache.put_compiled(state.project, false)
+
+    state = %State{
+      state
+      | mode: mode,
+        compiled?: state.compiled? and mode == :engine,
+        pending?: false
+    }
+
     task =
       Task.Supervisor.async_nolink(state.task_supervisor, fn ->
-        with :ok <- Search.Store.enable(state.project),
-             :ok <- index(state) do
-          maybe_record_integrations(state)
-        end
+        with :ok <- Search.Store.enable(state.project), do: index(state)
       end)
 
-    %State{state | task: {:refresh, task}, pending?: false}
+    %State{state | task: {:refresh, task}}
   end
 
   defp index(%State{} = state) do
-    case Search.Store.load_status(state.project) do
-      :empty -> state.create_index.(state.project)
-      _ -> update_index(state)
-    end
+    result =
+      case Search.Store.load_status(state.project) do
+        :empty -> create_index(state)
+        _ -> update_index(state)
+      end
+
+    with :ok <- result, do: maybe_record_integrations(state)
   end
 
   defp update_index(%State{} = state) do
-    case state.update_index.(state.project, compiled?: state.compiled?) do
+    case update_project_index(state) do
       {:error, {:store, reason}} ->
         Logger.warning(
           "Could not persist incremental index update, rebuilding full index: #{inspect(reason)}"
         )
 
-        state.create_index.(state.project)
+        create_index(state)
 
       result ->
         result
@@ -155,21 +173,50 @@ defmodule Expert.Project.Indexer do
 
   defp finish_task(%State{pending?: true} = state, _result), do: start_refresh(state)
 
-  defp finish_task(%State{task: {:refresh, _}} = state, :ok) do
-    EngineApi.broadcast(state.project, project_index_ready(project: state.project))
+  defp finish_task(%State{task: {:refresh, _}, mode: :engine} = state, :ok) do
+    if EngineRuntime.available?(state.project) do
+      EngineApi.broadcast(state.project, project_index_ready(project: state.project))
+    end
+
     %State{state | task: nil}
   end
 
   defp finish_task(%State{} = state, _result), do: %State{state | task: nil}
 
+  defp maybe_record_integrations(%State{mode: :local} = state) do
+    state.project |> Search.Indexer.record_integrations(false) |> log_record_result()
+  end
+
   defp maybe_record_integrations(%State{compiled?: true} = state) do
-    with {:error, reason} <- Search.Indexer.record_integrations(state.project) do
-      Logger.warning("Could not record search integrations: #{inspect(reason)}")
-    end
+    state.project |> Search.Indexer.record_integrations() |> log_record_result()
   end
 
   defp maybe_record_integrations(%State{}), do: :ok
 
+  defp log_record_result(:ok), do: :ok
+
+  defp log_record_result({:error, reason}) do
+    Logger.warning("Could not record search integrations: #{inspect(reason)}")
+  end
+
   defp log_result(kind, :ok), do: Logger.info("Index #{kind} finished")
   defp log_result(kind, result), do: Logger.warning("Index #{kind} returned #{inspect(result)}")
+
+  defp warmup(project) do
+    case Search.Store.load_status(project) do
+      :empty -> Search.Indexer.warmup(project)
+      status when status in [:stale, :ready] -> :ok
+    end
+  end
+
+  defp create_index(%State{mode: :engine} = state), do: state.create_index.(state.project)
+  defp create_index(%State{mode: :local} = state), do: Search.Indexer.warmup(state.project)
+
+  defp update_project_index(%State{mode: :engine} = state) do
+    state.update_index.(state.project, compiled?: state.compiled?)
+  end
+
+  defp update_project_index(%State{mode: :local} = state) do
+    Search.Indexer.update_from_disk(state.project)
+  end
 end
