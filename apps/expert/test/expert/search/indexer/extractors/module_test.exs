@@ -589,6 +589,22 @@ defmodule Expert.Search.Indexer.Extractors.ModuleTest do
       assert child_alias.subject == Something.Else.Other
     end
 
+    test "have their parent's name when their own name has dots" do
+      {:ok, [_parent, child, reference], _} =
+        ~q[
+        defmodule Parent do
+          defmodule Child.Grandchild do
+          end
+
+          @grandchild Child.Grandchild
+        end
+      ]
+        |> index()
+
+      assert child.subject == Parent.Child.Grandchild
+      assert reference.subject == Parent.Child.Grandchild
+    end
+
     test "works with __MODULE__" do
       {:ok, [parent, child], _} =
         ~q[
