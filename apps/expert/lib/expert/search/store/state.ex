@@ -262,6 +262,10 @@ defmodule Expert.Search.Store.State do
 
   def drop_buffered_updates(%__MODULE__{} = state), do: %__MODULE__{state | update_buffer: %{}}
 
+  def drop_buffered_updates(%__MODULE__{} = state, paths) do
+    %__MODULE__{state | update_buffer: Map.drop(state.update_buffer, paths)}
+  end
+
   def flush_buffered_updates(%__MODULE__{update_buffer: buffer} = state)
       when map_size(buffer) == 0 do
     maybe_sync(state)

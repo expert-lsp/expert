@@ -219,6 +219,20 @@ defmodule Expert.Search.StoreTest do
     assert {:ok, []} = Store.exact(project, Old.Module, subtype: :definition)
   end
 
+  test "an index update writes the buffered updates of other paths", %{project: project} do
+    path = Path.join(Forge.Project.root_path(project), "lib/buffered.ex")
+    other_path = Path.join(Forge.Project.root_path(project), "lib/other.ex")
+    buffered = definition(id: 1, subject: Buffered.Module, path: path)
+    other = definition(id: 2, subject: Other.Module, path: other_path)
+
+    assert :ok = Store.replace(project, [])
+    assert :ok = Store.update(project, path, [buffered])
+    assert :ok = Store.apply_index_update(project, [other], [other_path])
+
+    assert {:ok, [^buffered]} = Store.exact(project, Buffered.Module, subtype: :definition)
+    assert {:ok, [^other]} = Store.exact(project, Other.Module, subtype: :definition)
+  end
+
   test "flush update errors do not crash the store", %{project: project} do
     store = Process.whereis(Store.name(project))
     test_pid = self()
