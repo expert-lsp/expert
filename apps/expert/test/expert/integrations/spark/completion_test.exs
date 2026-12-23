@@ -263,6 +263,12 @@ defmodule Expert.Integrations.Spark.CompletionTest do
     assert :ignore = complete(project, resource("def ordinary do\n  Enum.ma|\nend"))
   end
 
+  test "ignores sigils", %{project: project} do
+    assert :ignore = complete(project, resource("actions do\n  ~s(rea|)\nend"))
+    assert :ignore = complete(project, resource("actions do\n  ~S(rea|)\nend"))
+    assert :ignore = complete(project, resource("actions do\n  ~w(rea|)\nend"))
+  end
+
   defp complete(project, source) do
     case complete_raw(project, source) do
       {mode, candidates, true, transforms} ->

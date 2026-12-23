@@ -1001,6 +1001,51 @@ defmodule Engine.CodeIntelligence.EntityTest do
     end
   end
 
+  describe "sigil resolve/2" do
+    test "imported from Kernel" do
+      code = ~q[
+        defmodule Parent do
+          def greeting, do: ~|s(hello)
+        end
+      ]
+
+      assert {:ok, {:call, Kernel, :sigil_s, 2}, resolved_range} = resolve(code)
+      assert resolved_range =~ ~S[«~s»(hello)]
+    end
+
+    test "multi-letter sigil defined in the module" do
+      code = ~q[
+        defmodule Parent do
+          def sigil_SIGIL(string, _modifiers), do: string
+
+          def greeting, do: ~SIG|IL(hello)
+        end
+      ]
+
+      assert {:ok, {:call, Parent, :sigil_SIGIL, 2}, resolved_range} = resolve(code)
+      assert resolved_range =~ ~S[«~SIGIL»(hello)]
+    end
+
+    test "multi-letter sigil imported from another module" do
+      code = ~q[
+        defmodule SigilSource do
+          def sigil_SIGIL(string, _modifiers), do: string
+        end
+
+        defmodule Parent do
+          import SigilSource
+
+          def greeting, do: ~|SIGIL(hello)
+        end
+      ]
+
+      assert {:ok, {:call, SigilSource, :sigil_SIGIL, 2}, resolved_range} =
+               resolve(code, evaluate: true)
+
+      assert resolved_range =~ ~S[«~SIGIL»(hello)]
+    end
+  end
+
   describe "type resolve/2" do
     test "qualified types in @type" do
       code = ~q[
@@ -1275,6 +1320,22 @@ defmodule Engine.CodeIntelligence.EntityTest do
       ]
 
       assert {:ok, {:call, MyLiveView, :get_class, 2}, _} = resolve(code)
+    end
+
+    test "ignores a ~H sigil that is not the HEEx sigil" do
+      code = ~q[
+        defmodule MyLiveView do
+          def sigil_H(string, _modifiers), do: string
+
+          def render(assigns) do
+            ~H"""
+            <div>{my_func|tion(@a)}</div>
+            """
+          end
+        end
+      ]
+
+      assert {:error, :no_code} = resolve(code)
     end
 
     test "resolves zero-arity function call" do

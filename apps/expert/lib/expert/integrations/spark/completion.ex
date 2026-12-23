@@ -9,7 +9,8 @@ defmodule Expert.Integrations.Spark.Completion do
 
   @impl Expert.Integrations
   def complete(%Env{} = env) do
-    if Env.in_context?(env, :comment) or Env.in_context?(env, :string) do
+    if Env.in_context?(env, :comment) or Env.in_context?(env, :string) or
+         Env.in_context?(env, :sigil) do
       :ignore
     else
       cursor_path = Ast.cursor_path(env.analysis, env.position)

@@ -227,7 +227,7 @@ defmodule Engine.Analyzer.Imports do
 
   defp function_and_arities_for_module(module, :sigils) do
     ProcessCache.trans({module, :info, :sigils}, fn ->
-      for {name, arity} <- module.__info__(:functions),
+      for {name, arity} <- module.__info__(:functions) ++ module.__info__(:macros),
           string_name = Atom.to_string(name),
           sigil?(string_name, arity) do
         {name, arity}
@@ -239,9 +239,8 @@ defmodule Engine.Analyzer.Imports do
     ProcessCache.trans({module, :info, type}, fn ->
       type
       |> module.__info__()
-      |> Enum.reject(fn {name, arity} ->
-        string_name = Atom.to_string(name)
-        String.starts_with?(string_name, "_") or sigil?(string_name, arity)
+      |> Enum.reject(fn {name, _arity} ->
+        name |> Atom.to_string() |> String.starts_with?("_")
       end)
     end)
   end
