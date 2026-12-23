@@ -136,6 +136,11 @@ defmodule Forge.Document.Store do
 
     @spec get_and_update(t, Forge.uri(), Store.updater()) ::
             {:ok, Document.t(), t} | {:error, any()}
+    def get_and_update(%__MODULE__{temporary_open_refs: refs}, uri, _updater_fn)
+        when is_map_key(refs, uri) do
+      {:error, :not_open}
+    end
+
     def get_and_update(%__MODULE__{} = store, uri, updater_fn) do
       with {:ok, open_doc(document: document)} <- Map.fetch(store.open, uri),
            {:ok, document} <- updater_fn.(document) do
