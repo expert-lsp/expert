@@ -15,6 +15,23 @@ defmodule Engine.CodeIntelligence.Heex do
   @closing_component_regex ~r/<\/\.([a-zA-Z0-9_!?.]+)/
   @opening_replacement "< \\1(assigns)"
   @closing_replacement "</ \\1(assigns)"
+  @heex_modules [Phoenix.Component, Phoenix.LiveView.Helpers]
+
+  @spec in_template?(Analysis.t(), Position.t()) :: boolean()
+  def in_template?(%Analysis{} = analysis, %Position{} = position) do
+    with {:ok, path} <- Ast.path_at(analysis, position),
+         true <- Enum.any?(path, &match?({:sigil_H, _, _}, &1)) do
+      analysis =
+        analysis.document
+        |> Ast.analyze(expand_uses: true)
+        |> Ast.reanalyze_to(position, expand_uses: true)
+
+      {module, _, _} = Engine.Analyzer.resolve_local_call(analysis, position, :sigil_H, 2)
+      module in @heex_modules
+    else
+      _ -> false
+    end
+  end
 
   # Normalizes HEEx templates by converting anonymous component references
   # (e.g., `<.component`) to explicit function calls (e.g., `<component(assigns)`).

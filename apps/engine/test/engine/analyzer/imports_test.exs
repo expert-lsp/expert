@@ -35,6 +35,9 @@ defmodule WithSigils do
 
   def sigil_n(_, _) do
   end
+
+  defmacro sigil_o(_, _) do
+  end
 end
 
 defmodule ShadowsKernel do
@@ -341,6 +344,29 @@ defmodule Engine.Ast.Analysis.ImportsTest do
       assert_imported(imports, WithSigils, :sigil_n, 2)
     end
 
+    test "it is possible to select sigils that are macros" do
+      imports =
+        ~q[
+          import WithSigils, only: :sigils
+          |
+      ]
+        |> imports_at_cursor()
+
+      assert_imported(imports, WithSigils, :sigil_o, 2)
+    end
+
+    test "sigils are imported with the other functions and macros" do
+      imports =
+        ~q[
+          import WithSigils
+          |
+      ]
+        |> imports_at_cursor()
+
+      assert_imported(imports, WithSigils, :sigil_n, 2)
+      assert_imported(imports, WithSigils, :sigil_o, 2)
+    end
+
     test "it is possible to limit imports by name and arity with only" do
       imports =
         ~q{
@@ -445,6 +471,26 @@ defmodule Engine.Ast.Analysis.ImportsTest do
           |
         end
       ], :injected_function, 0, expand_uses: true)
+    end
+
+    test "finds functions imported through use in a reanalyzed document" do
+      source = ~q[
+        defmodule Foo do
+          use ImportsViaUse.Using
+          |
+          def broken(
+        end
+      ]
+
+      {position, document} = pop_cursor(source, as: :document)
+
+      analysis =
+        document
+        |> Ast.analyze()
+        |> Ast.reanalyze_to(position, expand_uses: true)
+
+      assert {:ok, ImportsViaUse.Imported} =
+               Analyzer.import_module_for(analysis, position, :injected_function, 0)
     end
 
     test "finds macros imported through use" do

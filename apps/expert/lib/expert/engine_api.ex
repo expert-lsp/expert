@@ -153,6 +153,10 @@ defmodule Expert.EngineApi do
     call(project, Engine, :resolve_entity, [analysis, position])
   end
 
+  def heex_template?(%Project{} = project, %Analysis{} = analysis, %Position{} = position) do
+    call(project, Engine.CodeIntelligence.Heex, :in_template?, [analysis, position])
+  end
+
   def application(target, module),
     do: runtime_call(target, Engine.ApplicationCache, :application, [module])
 

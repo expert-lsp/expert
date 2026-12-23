@@ -9,7 +9,9 @@ defmodule Expert.Integrations.Spark.Hover do
 
   @impl Expert.Integrations
   def hover(%Env{} = env) do
-    with false <- Env.in_context?(env, :comment) or Env.in_context?(env, :string),
+    with false <-
+           Env.in_context?(env, :comment) or Env.in_context?(env, :string) or
+             Env.in_context?(env, :sigil),
          {:ok, %{begin: begin_pos, context: context, end: end_pos}} <-
            Ast.surround_context(env.analysis, env.position),
          name when is_binary(name) <- hover_name(context),
