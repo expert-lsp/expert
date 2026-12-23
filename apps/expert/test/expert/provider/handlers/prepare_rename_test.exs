@@ -7,6 +7,7 @@ defmodule Expert.Provider.Handlers.PrepareRenameTest do
   alias Expert.Document.Context
   alias Expert.EngineApi
   alias Expert.Provider.Handlers.PrepareRename
+  alias Expert.Search
   alias Forge.Document
   alias GenLSP.Requests.TextDocumentPrepareRename
   alias GenLSP.Structures
@@ -15,6 +16,7 @@ defmodule Expert.Provider.Handlers.PrepareRenameTest do
     start_supervised!(Expert.Application.document_store_child_spec())
 
     project = project()
+    patch(Search.Indexer, :update_open_documents, :ok)
     uri = "file:///prepare_rename_handler.ex"
     :ok = Document.Store.open(uri, "defmodule A do\n  def run, do: :ok\nend\n", 1)
     {:ok, document} = Document.Store.fetch(uri)
@@ -71,6 +73,26 @@ defmodule Expert.Provider.Handlers.PrepareRenameTest do
     context: context
   } do
     patch(EngineApi, :prepare_rename, fn ^project, _, _ -> {:ok, nil} end)
+
+    assert {:ok, nil} = PrepareRename.handle(request, context)
+  end
+
+  test "updates the index entries of open documents before preparing", %{
+    project: project,
+    request: request,
+    context: context
+  } do
+    test = self()
+
+    patch(Search.Indexer, :update_open_documents, fn ^project ->
+      send(test, :open_documents_updated)
+      :ok
+    end)
+
+    patch(EngineApi, :prepare_rename, fn ^project, _, _ ->
+      assert_received :open_documents_updated
+      {:ok, nil}
+    end)
 
     assert {:ok, nil} = PrepareRename.handle(request, context)
   end

@@ -7,6 +7,7 @@ defmodule Expert.Provider.Handlers.RenameTest do
   alias Expert.Document.Context
   alias Expert.EngineApi
   alias Expert.Provider.Handlers.Rename
+  alias Expert.Search
   alias Forge.Document
   alias Forge.Document.Changes
   alias GenLSP.Requests.TextDocumentRename
@@ -21,6 +22,7 @@ defmodule Expert.Provider.Handlers.RenameTest do
     on_exit(fn -> :persistent_term.erase(Expert.Configuration) end)
 
     project = project()
+    patch(Search.Indexer, :update_open_documents, :ok)
     uri = "file:///rename_handler.ex"
     :ok = Document.Store.open(uri, "defmodule A do\n  def run, do: :ok\nend\n", 1)
     {:ok, document} = Document.Store.fetch(uri)
@@ -74,6 +76,26 @@ defmodule Expert.Provider.Handlers.RenameTest do
     context: context
   } do
     patch(EngineApi, :rename, fn ^project, _, _, _, _ -> {:ok, []} end)
+
+    assert {:ok, nil} = Rename.handle(request, context)
+  end
+
+  test "updates the index entries of open documents before renaming", %{
+    project: project,
+    request: request,
+    context: context
+  } do
+    test = self()
+
+    patch(Search.Indexer, :update_open_documents, fn ^project ->
+      send(test, :open_documents_updated)
+      :ok
+    end)
+
+    patch(EngineApi, :rename, fn ^project, _, _, _, _ ->
+      assert_received :open_documents_updated
+      {:ok, []}
+    end)
 
     assert {:ok, nil} = Rename.handle(request, context)
   end

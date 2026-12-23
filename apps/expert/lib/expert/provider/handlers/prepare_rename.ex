@@ -10,6 +10,7 @@ defmodule Expert.Provider.Handlers.PrepareRename do
   alias Expert.Document.Context
   alias Expert.EngineApi
   alias Expert.Provider.RenameError
+  alias Expert.Search
   alias Forge.Ast
   alias Forge.Document
   alias Forge.Protocol.Convertible
@@ -26,6 +27,7 @@ defmodule Expert.Provider.Handlers.PrepareRename do
 
     case Document.Store.fetch(document.uri, :analysis) do
       {:ok, _document, %Ast.Analysis{valid?: true} = analysis} ->
+        :ok = Search.Indexer.update_open_documents(project)
         prepare_rename(project, analysis, params.position)
 
       _ ->
