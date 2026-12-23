@@ -108,6 +108,19 @@ defmodule Expert.Project.ReindexTest do
       refute_receive {:entries, _path, _entries}
     end
 
+    test "skips a compiled document that cannot be parsed", %{project: project} do
+      restore(Indexer)
+      uri = Document.Path.ensure_uri(Path.join(Forge.Project.root_path(project), "lib/broken.ex"))
+      :ok = Document.Store.open(uri, "defmodule Broken do", 1)
+
+      send(
+        Reindex.name(project),
+        file_compiled(document: Document.new(uri, "defmodule Broken do", 1))
+      )
+
+      refute_receive {:entries, _path, _entries}
+    end
+
     test "buffers updates if a reindex is in progress", %{project: project} do
       uri = "file:///file.ex"
       path = Document.Path.ensure_path(uri)

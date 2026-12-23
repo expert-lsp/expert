@@ -69,9 +69,14 @@ defmodule Expert.Search.Indexer do
          end)}
       end)
 
-    analysis = Forge.Ast.analyze(document)
-    {:ok, entries} = Quoted.index_with_cleanup(analysis, project, imported_calls)
-    {:ok, document.path, entries}
+    case Ast.analyze(document) do
+      %Ast.Analysis{valid?: true} = analysis ->
+        {:ok, entries} = Quoted.index_with_cleanup(analysis, project, imported_calls)
+        {:ok, document.path, entries}
+
+      %Ast.Analysis{} ->
+        :error
+    end
   end
 
   defp build_index(%Project{} = project, opts) do
