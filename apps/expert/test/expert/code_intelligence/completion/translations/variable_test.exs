@@ -27,6 +27,29 @@ defmodule Expert.CodeIntelligence.Completion.Translations.VariableTest do
     ]
   end
 
+  if Version.match?(System.version(), ">= 1.18.0") do
+    test "capture arguments are completed", %{project: project} do
+      source = ~q[
+        def my_function(list) do
+          Enum.map(list, &(&1|
+        end
+      ]
+
+      assert {:ok, completion} =
+               project
+               |> complete(source)
+               |> fetch_completion(kind: CompletionItemKind.variable())
+
+      assert completion.label == "&1"
+
+      assert apply_completion(completion) == ~q[
+        def my_function(list) do
+          Enum.map(list, &(&1
+        end
+      ]
+    end
+  end
+
   test "all variables are returned", %{project: project} do
     source = ~q[
     def my_function do

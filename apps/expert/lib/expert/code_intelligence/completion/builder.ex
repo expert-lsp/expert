@@ -126,6 +126,11 @@ defmodule Expert.CodeIntelligence.Completion.Builder do
       {:alias, {:module_attribute, _}, alias_charlist} ->
         length(alias_charlist)
 
+      # `:capture_arg` is missing from the `cursor_context` spec, so Dialyzer
+      # rejects a clause that only matches it
+      {kind, charlist} when kind in [:block_keyword_or_binary_operator, :capture_arg] ->
+        length(charlist)
+
       {:dot, _inside_dot, charlist} ->
         length(charlist)
 
