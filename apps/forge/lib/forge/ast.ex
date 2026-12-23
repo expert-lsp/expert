@@ -141,16 +141,18 @@ defmodule Forge.Ast do
       %Ast.Analysis{} # may be valid or invalid
 
   """
-  @spec reanalyze_to(Analysis.t(), position) :: Analysis.t()
-  def reanalyze_to(%Analysis{valid?: false} = analysis, position) do
+  @spec reanalyze_to(Analysis.t(), position, keyword()) :: Analysis.t()
+  def reanalyze_to(analysis, position, opts \\ [])
+
+  def reanalyze_to(%Analysis{valid?: false} = analysis, position, opts) do
     %Position{} = position = normalize_position(position, analysis.document)
 
     analysis.document
     |> fragment(position)
-    |> Analysis.new(analysis.document)
+    |> Analysis.new(analysis.document, opts)
   end
 
-  def reanalyze_to(%Analysis{valid?: true} = analysis, _position) do
+  def reanalyze_to(%Analysis{valid?: true} = analysis, _position, _opts) do
     analysis
   end
 
@@ -270,7 +272,11 @@ defmodule Forge.Ast do
   @spec surround_context(Analysis.t() | Document.t(), position) ::
           {:ok, surround_context()} | {:error, :surround_context}
   def surround_context(%Analysis{} = analysis, position) do
-    surround_context(analysis.document, position)
+    %Position{} = position = normalize_position(position, analysis.document)
+
+    with :error <- sigil_name_context(analysis, position) do
+      surround_context(analysis.document, position)
+    end
   end
 
   def surround_context(%Document{} = document, position) do
@@ -708,6 +714,31 @@ defmodule Forge.Ast do
       context -> {:ok, context}
     end
   end
+
+  # Code.Fragment reads a multi-letter sigil's name as a one-letter sigil or as
+  # an alias before https://github.com/elixir-lang/elixir/pull/16317
+  defp sigil_name_context(%Analysis{} = analysis, %Position{} = position) do
+    case path_at(analysis, position) do
+      {:ok, path} -> Enum.find_value(path, :error, &sigil_name_context(&1, position))
+      _ -> :error
+    end
+  end
+
+  defp sigil_name_context({sigil, meta, [{:<<>>, _, _}, _]}, %Position{} = position)
+       when is_atom(sigil) do
+    with "sigil_" <> name <- Atom.to_string(sigil),
+         {:ok, line} <- Keyword.fetch(meta, :line),
+         {:ok, column} <- Keyword.fetch(meta, :column),
+         name_end = column + 1 + String.length(name),
+         true <- position.line == line and position.character in column..name_end do
+      context = {:sigil, String.to_charlist(name)}
+      {:ok, %{context: context, begin: {line, column}, end: {line, name_end}}}
+    else
+      _ -> nil
+    end
+  end
+
+  defp sigil_name_context(_ast, %Position{}), do: nil
 
   defp do_surround_context(fragment, %Position{} = position) when is_binary(fragment) do
     pos = {position.line, position.character}

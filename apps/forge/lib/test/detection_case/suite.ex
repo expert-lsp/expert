@@ -21,11 +21,11 @@ defmodule Forge.Test.DetectionCase.Suite do
       alias: [
         single: ~q(alias F«oo»),
         multiple: ~q(
-             alias M«yModule.{
-               First,
-               Second,
-               Third»
-             }
+          alias M«yModule.{
+            First,
+            Second,
+            Third»
+          }
         ),
         as: ~q[alias M«yModule.Submodule, as: Alias»],
         # Note: we need the token after the alias for the test, since
@@ -35,45 +35,47 @@ defmodule Forge.Test.DetectionCase.Suite do
       bitstring: [
         one_line: ~q[<<«foo::integer, bar::binary»>>],
         multi_line: ~q[
-           <<«foo::integer,
-           bar::binary-size(6)
-           »>>
-           ]
+          <<«foo::integer,
+          bar::binary-size(6)
+          »>>
+        ]
       ],
       callbacks: [
         callback: [
-          zero_arg: "@«callback my_cb() :: boolean()»",
-          one_arg: "@«callback my_cb(foo :: integer) :: String.t()»",
-          multiple_args: "@«callback my_cb(foo :: integer, bar:: String.t()) :: [pos_integer()]»",
-          multiple_line: """
-          @«callback my_cb(
-              foo :: String.t(),
-              bar :: pos_integer()) :: pos_integer()»
-          """
+          zero_arg: ~q[@«callback my_cb() :: boolean()»],
+          one_arg: ~q[@«callback my_cb(foo :: integer) :: String.t()»],
+          multiple_args:
+            ~q/@«callback my_cb(foo :: integer, bar:: String.t()) :: [pos_integer()]»/,
+          multiple_line: ~q[
+            @«callback my_cb(
+                foo :: String.t(),
+                bar :: pos_integer()) :: pos_integer()»
+          ]
         ],
         macrocallback: [
-          zero_arg: "@«macrocallback my_cb() :: boolean()»",
-          one_arg: "@«macrocallback my_cb(foo :: integer) :: String.t()»",
+          zero_arg: ~q[@«macrocallback my_cb() :: boolean()»],
+          one_arg: ~q[@«macrocallback my_cb(foo :: integer) :: String.t()»],
           multiple_args:
-            "@«macrocallback my_cb(foo :: integer, bar:: String.t()) :: [pos_integer()]»",
-          multiple_line: """
-          @«macrocallback my_cb(
-              foo :: String.t(),
-              bar :: pos_integer()) :: pos_integer()»
-          """
+            ~q/@«macrocallback my_cb(foo :: integer, bar:: String.t()) :: [pos_integer()]»/,
+          multiple_line: ~q[
+            @«macrocallback my_cb(
+                foo :: String.t(),
+                bar :: pos_integer()) :: pos_integer()»
+          ]
         ]
       ],
       comment: [
-        start_of_line: "«# IO.puts»",
-        end_of_line: "IO.puts(thing) «# IO.puts»"
+        start_of_line: ~q[«# IO.puts»],
+        end_of_line: ~q[IO.puts(thing) «# IO.puts»]
       ],
       doc: [
-        empty: ~S[@«doc ""»],
-        false: "@«doc false»",
-        single_line: ~S[@«doc "this is my doc»"],
-        multi_line: ~S[@«doc """
-        This is the doc
-        """»
+        empty: ~q[@«doc ""»],
+        false: ~q[@«doc false»],
+        single_line: ~q[@«doc "this is my doc»"],
+        multi_line: ~q[
+          @«doc """
+          This is the doc
+          """»
         ]
       ],
       function_capture: [
@@ -87,17 +89,21 @@ defmodule Forge.Test.DetectionCase.Suite do
         chain: ~q(import« MyModule.SubModule»),
         only: [
           single_line: ~q(import« OtherModule, only: [something: 3, other_thing: 2]»),
-          multi_line: ~q(import« OtherModule, only: »[
+          multi_line: ~q(
+            import« OtherModule, only: »[
                   something: 3,
                   other_thing: 2
-                ])
+                ]
+          )
         ],
         except: [
           single_line: ~q(import« OtherModule, except: [something: 3, other_thing: 2]»),
-          multi_line: ~q(import« OtherModule, except: »[
+          multi_line: ~q(
+            import« OtherModule, except: »[
                    something: 3,
                    other_thing: 2
-                 ])
+                 ]
+          )
         ]
       ],
       keyword: [
@@ -105,41 +111,43 @@ defmodule Forge.Test.DetectionCase.Suite do
           ~q(«string: "value", atom: :value2, int: 6, float: 2.0, list: [1, 2], tuple: {3, 4}»),
         multi_line: ~q(
           [«
-           string: "value",
-           atom: :value2,
-           int: 6,
-           float: 2.0,
-           list: [1, 2],
-           tuple: {3, 4}
-           »])
+            string: "value",
+            atom: :value2,
+            int: 6,
+            float: 2.0,
+            list: [1, 2],
+            tuple: {3, 4}
+           »]
+        )
       ],
       map: [
         single_line:
           ~q(%{«string: "value", atom: :value2, int: 6 float: 2.0, list: [1, 2], tuple: {3, 4}}»)
       ],
       module_doc: [
-        empty: ~S[@«moduledoc ""»],
-        false: "@«moduledoc false»",
-        single_line: ~S[@«moduledoc "this is my moduledoc»"],
-        multi_line: ~S[@«moduledoc """
-        This is the moduledoc
-        """»
+        empty: ~q[@«moduledoc ""»],
+        false: ~q[@«moduledoc false»],
+        single_line: ~q[@«moduledoc "this is my moduledoc»"],
+        multi_line: ~q[
+          @«moduledoc """
+          This is the moduledoc
+          """»
         ]
       ],
       module_attribute: [
-        single_line: "@«attr 45»",
-        multi_line_pipe: """
-        @«attr other_thing»
-          |> «Enum.shuffle()»
-          |> «Enum.max()»
-        """,
-        multi_line_list: """
-        @«attrs [»
-          «:foo»,
-          «:bar»,
-          «:baz»
-        ]
-        """
+        single_line: ~q[@«attr 45»],
+        multi_line_pipe: ~q[
+          @«attr other_thing»
+            |> «Enum.shuffle()»
+            |> «Enum.max()»
+        ],
+        multi_line_list: ~q(
+          @«attrs [»
+            «:foo»,
+            «:bar»,
+            «:baz»
+          ]
+        )
       ],
       pipe: [
         one_line: ~q[foo |> «bar»() |> «RemoteCall.fun»() |> «:remote_erlang.call»()],
@@ -183,52 +191,67 @@ defmodule Forge.Test.DetectionCase.Suite do
           ]
         ]
       ],
-      strings: [
-        literal: ~q["«this is a string»"],
-        interpolation: [
-          variable: ~S["«before »#{interp}« after»"],
-          math: ~S["«before »#{3 + 1}« after»"],
-          function_call: ~S["«before »#{my_fun(arg)}« after»"],
-          multiple: ~S["«before »#{first}« middle »#{second}« after»"]
-        ],
-        heredocs: [
-          simple: ~S[
-        """
-        «This is in the heredoc
-        It's multiple lines»
-        """
-        ],
-          interpolation: ~S[
-          """
-          «This is the heredoc
-          #{something} is interpolated»
-          """
+      sigils: [
+        s: [
+          single_line: [
+            simple: ~q[~s/«this is a string»/],
+            interpolation: [
+              variable: ~Q[~s/«before »#{interp}« after»/],
+              math: ~Q[~s/«before »#{3 + 1}« after»/],
+              function_call: ~Q[~s/«before »#{my_fun(arg)}« after»/],
+              multiple: ~Q[~s/«before »#{first}« middle »#{second}« after»/]
+            ]
+          ],
+          multi_line: [
+            simple: ~q[
+              ~s/«
+                this is a string
+                that spans
+                many lines
+              »/
+            ],
+            interpolation: ~Q[
+              ~s/«
+                this is a string
+                that spans
+                many lines
+                #{something} is
+                interpolated
+              »/
+            ]
           ]
         ],
-        sigils: [
-          s: [
-            single_line: ~S[
-         ~s/«this is a string»/
-          ],
-            multi_line: ~S[
-             ~s/«
+        S: [
+          single_line: ~q[~S/«this is a string»/],
+          multi_line: ~q[
+            ~S/«
               this is a string
               that spans
               many lines
             »/
-            ]
-          ],
-          S: [
-            single_line: ~S[
-         ~S/«this is a string»/
-          ],
-            multi_line: ~S[
-           ~S/«
-            this is a string
-            that spans
-            many lines
-          »/
           ]
+        ]
+      ],
+      strings: [
+        literal: ~q["«this is a string»"],
+        interpolation: [
+          variable: ~Q["«before »#{interp}« after»"],
+          math: ~Q["«before »#{3 + 1}« after»"],
+          function_call: ~Q["«before »#{my_fun(arg)}« after»"],
+          multiple: ~Q["«before »#{first}« middle »#{second}« after»"]
+        ],
+        heredocs: [
+          simple: ~q[
+            """
+            «This is in the heredoc
+            It's multiple lines»
+            """
+          ],
+          interpolation: ~Q[
+            """
+            «This is the heredoc
+            #{something} is interpolated»
+            """
           ]
         ]
       ],
@@ -245,11 +268,11 @@ defmodule Forge.Test.DetectionCase.Suite do
         ],
         multi_line: [
           composite: ~q[
-             @type« multi_line ::»
-             «integer()»
-             |« String.t()»
-             |« Something.t()»
-           ]
+            @type« multi_line ::»
+              «integer()»
+              |« String.t()»
+              |« Something.t()»
+          ]
         ]
       ],
       use: [
@@ -257,11 +280,11 @@ defmodule Forge.Test.DetectionCase.Suite do
         params: [
           single_line: ~q(use« SomeModule, param: 3, other_param: :doggy»),
           multi_line: ~q(
-             use «SomeModule, »[
-               with: :features,
-               that_are: :great
-             ]
-           )
+            use «SomeModule, »[
+              with: :features,
+              that_are: :great
+            ]
+          )
         ]
       ]
     ]

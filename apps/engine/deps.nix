@@ -359,7 +359,7 @@ let
 
       sourceror =
         let
-          version = "1.13.0";
+          version = "1.13.2";
           drv = buildMix {
             inherit version;
             name = "sourceror";
@@ -368,7 +368,7 @@ let
             src = fetchHex {
               inherit version;
               pkg = "sourceror";
-              sha256 = "d72dd66dd2b82cc8e818b54ba0ab2ef0314c83ffcf231b1ad2ade00fa2ee3375";
+              sha256 = "8a17dfb35dc33c658f290dd31f3e26f268b9e087f88b27f625ce1a9ededbb816";
             };
           };
         in

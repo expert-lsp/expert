@@ -72,6 +72,12 @@ defmodule Expert.Integrations.Spark.HoverTest do
     assert [] = hover(project, resource("def ordinary, do: lo|cal_call()"))
   end
 
+  test "ignores sigils", %{project: project} do
+    assert [] = hover(project, resource("actions do\n  ~s(re|ad)\nend"))
+    assert [] = hover(project, resource("actions do\n  ~S(re|ad)\nend"))
+    assert [] = hover(project, resource("actions do\n  ~w(re|ad)\nend"))
+  end
+
   test "does not use documentation from an unrelated nested option", %{project: project} do
     assert [] =
              hover(
