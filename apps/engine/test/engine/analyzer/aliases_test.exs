@@ -478,7 +478,7 @@ defmodule Engine.Analyzer.AliasesTest do
         ]
         |> aliases_at_cursor()
 
-      assert aliases[:"Bar.Baz"] == Parent.Foo.Bar.Baz
+      assert aliases[:Bar] == Parent.Foo.Bar
       assert aliases[:"Parent.Foo"] == Parent.Foo
       assert aliases[:__MODULE__] == Parent.Foo.Bar.Baz
     end

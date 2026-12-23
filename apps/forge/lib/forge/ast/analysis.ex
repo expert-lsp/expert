@@ -611,25 +611,18 @@ defmodule Forge.Ast.Analysis do
          quoted
        )
        when is_atom(first_segment) do
-    segments =
+    implicit_alias =
       case State.current_module(state) do
         # the head element of top-level modules can be aliased, so we
         # must expand them
         [] ->
-          expand_alias(module_segments, state)
+          Alias.implicit(document, quoted, expand_alias(module_segments, state), module_segments)
 
-        # if we have a current module, we prefix the segments with it
+        # nested modules alias their first segment, so we prefix it with
+        # the current module
         current_module ->
-          current_module ++ module_segments
+          Alias.implicit(document, quoted, current_module ++ [first_segment], first_segment)
       end
-
-    implicit_alias =
-      Alias.implicit(
-        document,
-        quoted,
-        segments,
-        module_segments
-      )
 
     State.push_alias(state, implicit_alias)
   end
