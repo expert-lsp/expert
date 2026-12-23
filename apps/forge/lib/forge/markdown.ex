@@ -1,4 +1,4 @@
-defmodule Expert.Provider.Markdown do
+defmodule Forge.Markdown do
   @moduledoc """
   Utilities for formatting Markdown content.
   """

@@ -7,6 +7,7 @@ defmodule Engine.CodeIntelligence.Hover do
   alias Forge.Document
   alias Forge.Document.Position
   alias Forge.Document.Range
+  alias Forge.Markdown
 
   @spec hover(Document.t(), Position.t()) :: {:ok, String.t(), Range.t()} | {:error, term()}
   def hover(%Document{} = document, %Position{} = position) do
@@ -35,13 +36,18 @@ defmodule Engine.CodeIntelligence.Hover do
   defp format_docs(docs) do
     docs
     |> Enum.map(&format_doc/1)
-    |> join_sections(separator())
+    |> Markdown.join_sections(Markdown.separator())
   end
 
   defp format_doc(%{kind: :module, module: mod, metadata: metadata, docs: docs}) do
-    header = mod |> header(:module) |> String.trim() |> code_block()
+    header = mod |> header(:module) |> String.trim() |> Markdown.code_block()
 
-    [header, metadata(metadata, :module), doc_content(docs)] |> join_sections(separator())
+    [
+      header,
+      metadata(metadata, :module),
+      doc_content(docs)
+    ]
+    |> Markdown.join_sections(Markdown.separator())
   end
 
   defp format_doc(%{
@@ -55,15 +61,21 @@ defmodule Engine.CodeIntelligence.Hover do
          docs: docs
        })
        when kind in [:function, :macro] do
-    header = {mod, fun, args} |> header(kind) |> String.trim() |> code_block()
+    header = {mod, fun, args} |> header(kind) |> String.trim() |> Markdown.code_block()
 
     defs =
       specs
       |> defs()
       |> String.trim()
-      |> code_block()
+      |> Markdown.code_block()
 
-    [header, metadata(metadata, kind), defs, doc_content(docs)] |> join_sections(separator())
+    [
+      header,
+      metadata(metadata, kind),
+      defs,
+      doc_content(docs)
+    ]
+    |> Markdown.join_sections(Markdown.separator())
   end
 
   defp format_doc(%{
@@ -76,33 +88,50 @@ defmodule Engine.CodeIntelligence.Hover do
          spec: spec,
          docs: docs
        }) do
-    header = {mod, type, args} |> header(:type) |> String.trim() |> code_block()
+    header = {mod, type, args} |> header(:type) |> String.trim() |> Markdown.code_block()
 
     defs =
       spec
       |> defs()
       |> String.trim()
-      |> code_block()
+      |> Markdown.code_block()
 
-    [header, metadata(metadata, :type), defs, doc_content(docs)] |> join_sections(separator())
+    [
+      header,
+      metadata(metadata, :type),
+      defs,
+      doc_content(docs)
+    ]
+    |> Markdown.join_sections(Markdown.separator())
   end
 
   defp format_doc(%{kind: :variable, name: name, type: _type}) do
-    header = name |> header(:variable) |> String.trim() |> code_block()
+    header = name |> header(:variable) |> String.trim() |> Markdown.code_block()
 
-    [header, kind(:variable)] |> join_sections(separator())
+    [header, kind(:variable)]
+    |> Markdown.join_sections(Markdown.separator())
   end
 
   defp format_doc(%{kind: :attribute, name: name, docs: docs}) do
-    header = name |> header(:attribute) |> String.trim() |> code_block()
+    header = name |> header(:attribute) |> String.trim() |> Markdown.code_block()
 
-    [header, kind(:attribute), doc_content(docs)] |> join_sections(separator())
+    [
+      header,
+      kind(:attribute),
+      doc_content(docs)
+    ]
+    |> Markdown.join_sections(Markdown.separator())
   end
 
   defp format_doc(%{kind: :keyword, name: name, docs: docs}) do
-    header = name |> header(:keyword) |> String.trim() |> code_block()
+    header = name |> header(:keyword) |> String.trim() |> Markdown.code_block()
 
-    [header, kind(:keyword), doc_content(docs)] |> join_sections(separator())
+    [
+      header,
+      kind(:keyword),
+      doc_content(docs)
+    ]
+    |> Markdown.join_sections(Markdown.separator())
   end
 
   defp format_doc(_), do: nil
@@ -146,14 +175,14 @@ defmodule Engine.CodeIntelligence.Hover do
   defp metadata(metadata, kind) do
     kind_signature =
       [kind(metadata, kind), doc_since(metadata)]
-      |> join_sections(" ")
+      |> Markdown.join_sections(" ")
 
     [
       kind_signature,
       doc_deprecated(metadata, kind),
       behaviours(metadata)
     ]
-    |> join_sections()
+    |> Markdown.join_sections()
   end
 
   defp kind(:attribute), do: "**Kind:** _module attribute_"
@@ -223,35 +252,5 @@ defmodule Engine.CodeIntelligence.Hover do
       Position.new(document, start_line, start_col),
       Position.new(document, end_line, end_col)
     )
-  end
-
-  defp code_block(content, opts \\ [])
-  defp code_block("", _opts), do: ""
-
-  defp code_block(content, opts) do
-    lang = Keyword.get(opts, :lang, "elixir")
-
-    """
-    ```#{lang}
-    #{content}
-    ```
-    """
-  end
-
-  defp join_sections(sections, joiner \\ "\n\n") do
-    with_rules =
-      sections
-      |> Stream.filter(&(is_binary(&1) and &1 != ""))
-      |> Stream.map(&String.trim/1)
-      |> Enum.intersperse(joiner)
-
-    case with_rules do
-      [] -> ""
-      _ -> IO.iodata_to_binary([with_rules, "\n"])
-    end
-  end
-
-  defp separator do
-    "\n\n---\n\n"
   end
 end

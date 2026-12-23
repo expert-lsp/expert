@@ -3,7 +3,7 @@ defmodule Expert.Provider.Handlers.SignatureHelp do
 
   alias Expert.Document.Context
   alias Expert.EngineApi
-  alias Expert.Provider.Markdown
+  alias Forge.Markdown
   alias GenLSP.Requests
   alias GenLSP.Structures
 

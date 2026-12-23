@@ -6,7 +6,6 @@ defmodule Expert.Provider.Handlers.Hover do
   alias Expert.Document.Context
   alias Expert.EngineApi
   alias Expert.Integrations
-  alias Expert.Provider.Markdown
   alias Expert.Search.Store
   alias Forge.Ast
   alias Forge.Ast.Analysis
@@ -14,6 +13,7 @@ defmodule Expert.Provider.Handlers.Hover do
   alias Forge.CodeIntelligence.Docs
   alias Forge.Document
   alias Forge.Document.Position
+  alias Forge.Markdown
   alias Forge.Project
   alias Forge.Search.Indexer.Entry
   alias GenLSP.Requests
@@ -249,7 +249,8 @@ defmodule Expert.Provider.Handlers.Hover do
           |> String.trim()
           |> Markdown.code_block()
 
-        Markdown.join_sections([header, entry_doc_content(entry.doc)])
+        [header, entry_doc_content(entry.doc)]
+        |> Markdown.join_sections()
       end)
     else
       docs.callbacks
@@ -263,7 +264,8 @@ defmodule Expert.Provider.Handlers.Hover do
           |> String.trim()
           |> Markdown.code_block()
 
-        Markdown.join_sections([header, entry_doc_content(entry.doc)])
+        [header, entry_doc_content(entry.doc)]
+        |> Markdown.join_sections()
       end)
     end
   end
@@ -369,7 +371,8 @@ defmodule Expert.Provider.Handlers.Hover do
   defp attribute_content(attribute) do
     header = attribute |> String.trim() |> Markdown.code_block()
 
-    [header, "**Kind:** _module attribute_"] |> Markdown.join_sections(Markdown.separator())
+    [header, "**Kind:** _module attribute_"]
+    |> Markdown.join_sections(Markdown.separator())
   end
 
   defp reserved_attribute?(attribute_name) do
@@ -470,7 +473,8 @@ defmodule Expert.Provider.Handlers.Hover do
       [entry_kind(entry), entry_doc_since(metadata)]
       |> Markdown.join_sections(" ")
 
-    Markdown.join_sections([kind, entry_doc_deprecated(entry)])
+    [kind, entry_doc_deprecated(entry)]
+    |> Markdown.join_sections()
   end
 
   defp entry_kind(%Docs.Entry{kind: kind, metadata: metadata}) do
