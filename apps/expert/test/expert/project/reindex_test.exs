@@ -86,6 +86,8 @@ defmodule Expert.Project.ReindexTest do
         send(test, {:entries, uri, entries})
       end)
 
+      start_supervised!(Expert.Application.document_store_child_spec())
+
       :ok
     end
 
@@ -94,8 +96,16 @@ defmodule Expert.Project.ReindexTest do
       path = Document.Path.ensure_path(uri)
       entries = [reference()]
       put_entries(uri, entries)
+      :ok = Document.Store.open(uri, "", 1)
       send(Reindex.name(project), compiled(uri))
       assert_receive {:entries, ^path, ^entries}
+    end
+
+    test "skips a compiled document that is no longer open", %{project: project} do
+      uri = "file:///file.ex"
+      put_entries(uri, [reference()])
+      send(Reindex.name(project), compiled(uri))
+      refute_receive {:entries, _path, _entries}
     end
 
     test "buffers updates if a reindex is in progress", %{project: project} do
@@ -103,6 +113,7 @@ defmodule Expert.Project.ReindexTest do
       path = Document.Path.ensure_path(uri)
       new_entries = [reference(), definition()]
       put_entries(uri, new_entries)
+      :ok = Document.Store.open(uri, "", 1)
       Reindex.perform(project)
       send(Reindex.name(project), compiled(uri))
 
