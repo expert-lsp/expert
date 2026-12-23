@@ -8,9 +8,7 @@ defmodule Forge.Ast.Module do
   """
   @spec name(module() | Macro.t() | String.t()) :: String.t()
   def name([{:__MODULE__, _, _} | rest]) do
-    [__MODULE__ | rest]
-    |> Module.concat()
-    |> name()
+    Enum.join(["__MODULE__" | rest], ".")
   end
 
   def name(module_name) when is_list(module_name) do
