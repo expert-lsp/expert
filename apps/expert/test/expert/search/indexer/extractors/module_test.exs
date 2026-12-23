@@ -248,6 +248,20 @@ defmodule Expert.Search.Indexer.Extractors.ModuleTest do
       assert module_ref.subject == RemoteCall.Child
     end
 
+    test "covers the whole name of a module reference through __MODULE__" do
+      {:ok, [_module, module_ref], doc} =
+        ~q[
+          defmodule RemoteCall do
+          def my_fn do
+            __MODULE__.Child.function()
+          end
+        end
+      ]t
+        |> index()
+
+      assert decorate(doc, module_ref.range) =~ "  «__MODULE__.Child».function()"
+    end
+
     test "can detect a module reference in a remote captured function" do
       {:ok, [_module, module_ref], doc} =
         ~q[
