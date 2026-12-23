@@ -17,7 +17,9 @@ defmodule Expert.Search.Store do
 
   def stop(%Project{} = project), do: GenServer.stop(name(project))
   def loaded?(%Project{} = project), do: GenServer.call(name(project), :loaded?)
-  def load_status(%Project{} = project), do: GenServer.call(name(project), :load_status)
+
+  def load_status(%Project{} = project),
+    do: GenServer.call(name(project), :load_status, :infinity)
 
   def replace(%Project{} = project, entries) when is_list(entries) do
     replacement = fn write_batch ->
