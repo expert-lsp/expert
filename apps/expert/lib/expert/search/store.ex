@@ -230,10 +230,17 @@ defmodule Expert.Search.Store do
         _from,
         {ref, %State{} = state}
       ) do
+    # we write the buffered updates of the other paths first, as they are newer than
+    # what the index has
+    flushed_state =
+      state
+      |> State.drop_buffered_updates(paths_to_clear)
+      |> flush_buffered_updates_or_keep()
+
     {reply, new_state} =
-      case State.apply_index_update(state, updated_entries, paths_to_clear) do
-        {:ok, result, new_state} -> {{:ok, result}, State.drop_buffered_updates(new_state)}
-        {:ok, new_state} -> {:ok, State.drop_buffered_updates(new_state)}
+      case State.apply_index_update(flushed_state, updated_entries, paths_to_clear) do
+        {:ok, result, new_state} -> {{:ok, result}, new_state}
+        {:ok, new_state} -> {:ok, new_state}
         {:error, _} = error -> {error, state}
       end
 
