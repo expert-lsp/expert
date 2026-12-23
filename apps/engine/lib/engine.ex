@@ -72,15 +72,7 @@ defmodule Engine do
 
   defdelegate prepare_rename(analysis, position), to: Engine.CodeMod.Rename, as: :prepare
 
-  defdelegate rename(analysis, position, new_name), to: Engine.CodeMod.Rename
-
-  defdelegate prepare_rename(analysis, position), to: Engine.CodeMod.Rename, as: :prepare
-
-  defdelegate rename(analysis, position, new_name, client_name), to: Engine.CodeMod.Rename
-
-  defdelegate maybe_update_rename_progress(triggered_message),
-    to: Engine.Commands.Rename,
-    as: :update_progress
+  defdelegate rename(analysis, position, new_name, rename_files?), to: Engine.CodeMod.Rename
 
   def list_apps do
     for {app, _, _} <- :application.loaded_applications(),

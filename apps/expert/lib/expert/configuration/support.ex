@@ -61,6 +61,11 @@ defmodule Expert.Configuration.Support do
     show_message: [
       :window,
       :show_message
+    ],
+    resource_operations: [
+      :workspace,
+      :workspace_edit,
+      :resource_operations
     ]
   ]
 
@@ -74,7 +79,8 @@ defmodule Expert.Configuration.Support do
             signature_help: false,
             document_changes: false,
             work_done_progress: false,
-            show_message: false
+            show_message: false,
+            resource_operations: false
 
   @type t :: %__MODULE__{}
 

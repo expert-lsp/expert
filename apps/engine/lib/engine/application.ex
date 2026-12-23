@@ -13,8 +13,6 @@ defmodule Engine.Application do
           Engine.ApplicationCache,
           Engine.CodeMod.Format.Cache,
           Engine.Api.Proxy,
-          Engine.Commands.Reindex,
-          Engine.Commands.RenameSupervisor,
           Engine.Module.Loader,
           Engine.Dispatch,
           Engine.ModuleMappings,
