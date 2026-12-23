@@ -233,6 +233,34 @@ defmodule Expert.Search.Indexer.Extractors.ModuleTest do
       assert decorate(doc, module_ref.range) =~ "  «Some.Module».function()"
     end
 
+    test "can detect a module reference in a defdelegate target" do
+      {:ok, [_module, entry], doc} =
+        ~q[
+        defmodule Root do
+          defdelegate all(), to: Some.Other.Module
+        end
+        ]
+        |> index()
+
+      assert entry.type == :module
+      assert entry.subject == Some.Other.Module
+      assert decorate(doc, entry.range) =~ "defdelegate all(), to: «Some.Other.Module»"
+    end
+
+    test "can detect a module reference in an apply" do
+      {:ok, [_module, entry, argument], doc} =
+        ~q"""
+        defmodule Root do
+          def all, do: apply(Some.Other.Module, :all, [Some.Argument])
+        end
+        """
+        |> index()
+
+      assert entry.subject == Some.Other.Module
+      assert argument.subject == Some.Argument
+      assert decorate(doc, entry.range) =~ "apply(«Some.Other.Module», :all"
+    end
+
     test "can detect a module reference in a remote call through __MODULE__" do
       {:ok, [_module, module_ref], _doc} =
         ~q[
