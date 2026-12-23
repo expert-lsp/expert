@@ -209,6 +209,15 @@ defmodule Expert.EngineApi do
     call(project, Engine, :runtime_versions, [])
   end
 
+  def project_configuration(%Project{} = engine_project, %Project{} = configured_project),
+    do: call(engine_project, Engine.Mix, :project_configuration, [configured_project])
+
+  defp runtime_call(%Project{} = project, module, function, arguments),
+    do: call(project, module, function, arguments)
+
+  defp runtime_call(node, module, function, arguments) when is_atom(node),
+    do: :erpc.call(node, module, function, arguments)
+
   def prepare_rename(%Project{} = project, %Analysis{} = analysis, %Position{} = position) do
     call(project, Engine, :prepare_rename, [analysis, position])
   end
@@ -218,33 +227,9 @@ defmodule Expert.EngineApi do
         %Analysis{} = analysis,
         %Position{} = position,
         new_name,
-        client_name
+        rename_files?
       ) do
-    call(project, Engine, :rename, [
-      analysis,
-      position,
-      new_name,
-      client_name
-    ])
-  end
-
-  @doc """
-  Updates the rename progress with a triggered message.
-
-  This should be called when files are changed or saved during a rename operation.
-  The message is used to track which file operations have been completed.
-
-  This function is intentionally fire-and-forget - failures don't affect
-  the main document change/save flow.
-  """
-  def maybe_update_rename_progress(%Project{} = project, message) do
-    try do
-      call(project, Engine, :maybe_update_rename_progress, [message])
-    rescue
-      _ -> {:error, :not_in_rename_progress}
-    catch
-      :exit, _ -> {:error, :not_in_rename_progress}
-    end
+    call(project, Engine, :rename, [analysis, position, new_name, rename_files?])
   end
 
   defdelegate stop(project), to: EngineNode

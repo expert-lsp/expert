@@ -65,6 +65,11 @@ defmodule Expert.Configuration.Support do
     workspace_configuration: [
       :workspace,
       :configuration
+    ],
+    resource_operations: [
+      :workspace,
+      :workspace_edit,
+      :resource_operations
     ]
   ]
 
@@ -79,7 +84,8 @@ defmodule Expert.Configuration.Support do
             document_changes: false,
             work_done_progress: false,
             show_message: false,
-            workspace_configuration: false
+            workspace_configuration: false,
+            resource_operations: false
 
   @type t :: %__MODULE__{}
 

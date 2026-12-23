@@ -1,75 +1,132 @@
 defmodule Engine.CodeMod.Rename.File do
   @moduledoc """
-  Handles file renaming logic during module renaming operations.
+  Builds file renames for module renames.
 
-  Determines if a file should be renamed when its containing module is renamed,
-  based on conventions and constraints.
+  A file rename is returned when the renamed module is the file's only
+  top-level module and the source path follows an Elixir or Phoenix naming
+  convention.
+
+  ## Examples
+
+  Regular and umbrella projects use the underscored module name:
+
+      MyApp.Users -> MyApp.Accounts
+
+      lib/my_app/users.ex
+      #=> lib/my_app/accounts.ex
+
+      apps/my_app/lib/my_app/users.ex
+      #=> apps/my_app/lib/my_app/accounts.ex
+
+  Namespace changes update the directory:
+
+      MyApp.Users -> Billing.Accounts
+
+      lib/my_app/users.ex
+      #=> lib/billing/accounts.ex
+
+  Phoenix `components`, `controllers`, and `live` directories are preserved:
+
+      MyAppWeb.UserController -> MyAppWeb.AccountController
+
+      lib/my_app_web/controllers/user_controller.ex
+      #=> lib/my_app_web/controllers/account_controller.ex
+
+  `nil` is returned for a custom source path, a nested module, or a file with
+  multiple top-level modules.
   """
   alias Engine.CodeMod.Rename.Entry
-  alias Engine.Search.Indexer
   alias Forge.Ast
+  alias Forge.Ast.Analysis
   alias Forge.Document
-  alias Forge.ProcessCache
   alias Forge.Project
-  alias Forge.Search.Indexer.Entry, as: IndexerEntry
+
+  @module_forms [:defmodule, :defprotocol, :defimpl]
+
+  @conventions [
+    {:phoenix, "components"},
+    {:phoenix, "controllers"},
+    {:phoenix, "live"},
+    :standard
+  ]
 
   @doc """
-  Determines if a file should be renamed when renaming a module.
+  Returns the file rename for `entry`, if its source path follows a supported
+  convention.
 
-  Returns a `Forge.Document.Changes.RenameFile` struct if the file should be renamed,
-  or `nil` if no file rename is needed.
+  Returns `nil` when the file should remain in place, or
+  `{:error, {:file_already_exists, path}}` when the destination exists.
   """
-  @spec maybe_rename(Document.t(), Entry.t(), String.t()) :: Document.Changes.RenameFile.t() | nil
-  def maybe_rename(%Document{} = document, %Entry{} = entry, new_suffix) do
-    if root_module?(entry, document) do
+  @spec maybe_rename(Analysis.t(), Entry.t(), String.t()) ::
+          Document.Changes.RenameFile.t() | nil | {:error, term()}
+  def maybe_rename(%Analysis{document: document} = analysis, %Entry{} = entry, new_suffix) do
+    if root_module?(entry, analysis) do
       rename_file(document, entry, new_suffix)
     end
   end
 
-  defp root_module?(%Entry{} = entry, document) do
-    entries =
-      ProcessCache.trans("#{document.uri}-entries", 50, fn ->
-        with {:ok, entries} <-
-               Indexer.Source.index_document(document, [Indexer.Extractors.Module]) do
-          entries
-        end
-      end)
+  defp root_module?(%Entry{} = entry, %Analysis{} = analysis) do
+    top_level =
+      case analysis.ast do
+        {:__block__, _, forms} -> forms
+        form -> [form]
+      end
 
-    case Enum.filter(entries, &(&1.block_id == :root)) do
-      [%IndexerEntry{} = root_module] ->
-        root_module.subject == entry.subject and root_module.block_range == entry.block_range
-
-      _ ->
-        false
+    with [{_, _, [name | _]}] <-
+           Enum.filter(top_level, &match?({form, _, [_ | _]} when form in @module_forms, &1)),
+         {:ok, range} <- Ast.Range.fetch(name, analysis.document) do
+      range == entry.range
+    else
+      _ -> false
     end
   end
 
   defp rename_file(document, %Entry{} = entry, new_suffix) do
-    root_path = root_path()
+    root_path = Project.root_path(Engine.get_project())
     relative_path = Path.relative_to(entry.path, root_path)
+    extname = Path.extname(entry.path)
 
     with {:ok, prefix} <- fetch_conventional_prefix(relative_path),
+         {:ok, convention} <- fetch_convention(entry, relative_path, prefix, extname),
          {:ok, new_name} <- fetch_new_name(document, entry, new_suffix) do
-      extname = Path.extname(entry.path)
+      suffix = conventional_suffix(new_name, convention)
 
-      suffix =
-        new_name
-        |> Macro.underscore()
-        |> maybe_insert_special_phoenix_folder(entry.subject, relative_path)
+      new_path =
+        [root_path, prefix, "#{suffix}#{extname}"] |> Path.join() |> Forge.Path.normalize()
 
-      new_path = Path.join([root_path, prefix, "#{suffix}#{extname}"])
       new_uri = Document.Path.ensure_uri(new_path)
 
-      if document.uri != new_uri do
-        Document.Changes.RenameFile.new(document.uri, new_uri)
+      cond do
+        document.uri == new_uri -> nil
+        File.exists?(new_path) -> {:error, {:file_already_exists, new_path}}
+        true -> Document.Changes.RenameFile.new(document.uri, new_uri)
       end
     else
       _ -> nil
     end
   end
 
-  defp root_path do
-    Project.root_path(Engine.get_project())
+  defp fetch_convention(entry, relative_path, prefix, extname) do
+    Enum.find_value(@conventions, :error, fn convention ->
+      expected_path =
+        Path.join([prefix, "#{conventional_suffix(entry.subject, convention)}#{extname}"])
+
+      if relative_path == expected_path, do: {:ok, convention}
+    end)
+  end
+
+  defp conventional_suffix(module, :standard) do
+    Macro.underscore(module)
+  end
+
+  defp conventional_suffix(module, {:phoenix, folder}) do
+    module
+    |> conventional_suffix(:standard)
+    |> Path.split()
+    |> case do
+      [root, ^folder | rest] -> Path.join([root, folder | rest])
+      [root | rest] -> Path.join([root, folder | rest])
+    end
   end
 
   defp fetch_new_name(document, %Entry{} = entry, new_suffix) do
@@ -86,80 +143,15 @@ defmodule Engine.CodeMod.Rename.File do
   end
 
   defp fetch_conventional_prefix(path) do
-    # To obtain the new relative path, we can't directly convert from the *new module* name.
-    # We also need a part of the prefix, and Elixir has some conventions in this regard,
-    # For example:
-    #
-    # in umbrella projects, the prefix is `Path.join(["apps", app_name, "lib"])`
-    # in non-umbrella projects, most file's prefix is `"lib"`
-    #
-    # ## Examples
-    #
-    # iex> fetch_conventional_prefix("apps/remote_control/lib/lexical/remote_control/code_mod/rename/file.ex")
-    # {:ok, "apps/remote_control/lib"}
-    segments =
-      case Path.split(path) do
-        ["apps", app_name, "lib" | _] -> ["apps", app_name, "lib"]
-        ["apps", app_name, "test" | _] -> ["apps", app_name, "test"]
-        ["lib" | _] -> ["lib"]
-        ["test" | _] -> ["test"]
-        _ -> nil
-      end
+    case Path.split(path) do
+      ["apps", app_name, source | _] when source in ["lib", "test"] ->
+        {:ok, Path.join(["apps", app_name, source])}
 
-    if segments do
-      {:ok, Path.join(segments)}
-    else
-      :error
+      [source | _] when source in ["lib", "test"] ->
+        {:ok, source}
+
+      _ ->
+        :error
     end
-  end
-
-  defp maybe_insert_special_phoenix_folder(suffix, subject, relative_path) do
-    insertions =
-      cond do
-        phoenix_controller_module?(subject) ->
-          "controllers"
-
-        phoenix_liveview_module?(subject) ->
-          "live"
-
-        phoenix_component_module?(subject) ->
-          "components"
-
-        true ->
-          nil
-      end
-
-    # In some cases, users prefer to include the `insertions` in the module name,
-    # such as `DemoWeb.Components.Icons`.
-    # In this case, we should not insert the prefix in a nested manner.
-    prefer_to_include_insertions? = insertions in Path.split(suffix)
-    old_path_contains_insertions? = insertions in Path.split(relative_path)
-
-    if not is_nil(insertions) and old_path_contains_insertions? and
-         not prefer_to_include_insertions? do
-      suffix
-      |> Path.split()
-      |> List.insert_at(1, insertions)
-      |> Path.join()
-    else
-      suffix
-    end
-  end
-
-  defp phoenix_controller_module?(module) do
-    function_exists?(module, :call, 2) and function_exists?(module, :action, 2)
-  end
-
-  defp phoenix_liveview_module?(module) do
-    function_exists?(module, :mount, 3) and function_exists?(module, :render, 1)
-  end
-
-  defp phoenix_component_module?(module) do
-    function_exists?(module, :__components__, 0) or
-      function_exists?(module, :__live__, 0)
-  end
-
-  defp function_exists?(module, function, arity) do
-    function_exported?(module, function, arity)
   end
 end

@@ -3,25 +3,29 @@ defmodule Expert.Provider.Handlers.Rename do
   Handler for textDocument/rename requests.
 
   This handler executes the rename operation and returns the workspace edit
-  containing all the text edits and file renames needed.
+  containing all the text edits needed.
   """
-  alias Expert.ActiveProjects
+  @behaviour Expert.Provider.Handler
+
   alias Expert.Configuration
+  alias Expert.Document.Context
   alias Expert.EngineApi
+  alias Expert.Provider.RenameError
   alias Forge.Ast
   alias Forge.Document
   alias Forge.Document.Changes
-  alias Forge.Project
+  alias Forge.Protocol.Convertible
+  alias Forge.Result
   alias GenLSP.Structures
 
-  require Logger
-
-  def handle(%GenLSP.Requests.TextDocumentRename{
-        params: %Structures.RenameParams{} = params
-      }) do
-    document = Forge.Document.Container.context_document(params, nil)
-    projects = ActiveProjects.projects()
-    project = Project.project_for_document(projects, document)
+  @impl Expert.Provider.Handler
+  def handle(
+        %GenLSP.Requests.TextDocumentRename{
+          params: %Structures.RenameParams{} = params
+        },
+        %Context{} = context
+      ) do
+    %Context{document: document, project: project} = context
 
     case Document.Store.fetch(document.uri, :analysis) do
       {:ok, _document, %Ast.Analysis{valid?: true} = analysis} ->
@@ -33,76 +37,76 @@ defmodule Expert.Provider.Handlers.Rename do
   end
 
   defp rename(project, analysis, position, new_name) do
-    %Configuration{client_name: client_name} = Configuration.get()
+    document_changes? = Configuration.client_supports_document_changes?()
 
-    case EngineApi.rename(project, analysis, position, new_name, client_name) do
+    rename_files? =
+      document_changes? and
+        "rename" in List.wrap(Configuration.client_support(:resource_operations))
+
+    case EngineApi.rename(project, analysis, position, new_name, rename_files?) do
       {:ok, []} ->
         {:ok, nil}
 
       {:ok, results} ->
-        document_changes =
-          Enum.flat_map(results, fn
-            %Changes{rename_file: %Changes.RenameFile{}} = changes ->
-              [to_text_document_edit(changes), to_rename_file(changes.rename_file)]
+        to_workspace_edit(results, document_changes?)
 
-            %Changes{} = changes ->
-              [to_text_document_edit(changes)]
-          end)
-
-        workspace_edit = %Structures.WorkspaceEdit{document_changes: document_changes}
-        {:ok, workspace_edit}
-
-      {:error, {:unsupported_entity, entity}} ->
-        Logger.info("Cannot rename entity: #{inspect(entity)}")
+      {:error, :not_renamable} ->
         {:ok, nil}
 
       {:error, reason} ->
-        {:error, :request_failed, inspect(reason)}
+        {:error, :request_failed, RenameError.message(reason)}
     end
   end
 
-  defp to_text_document_edit(%Changes{} = changes) do
-    %Changes{document: document, edits: edits} = changes
-
-    text_document =
-      %Structures.OptionalVersionedTextDocumentIdentifier{
-        uri: document.uri,
-        version: document.version
-      }
-
-    %Structures.TextDocumentEdit{
-      edits: Enum.map(edits, &to_text_edit/1),
-      text_document: text_document
-    }
+  defp to_workspace_edit(results, true) do
+    with {:ok, document_changes} <- Result.map_ok(results, &to_document_changes/1) do
+      {:ok, %Structures.WorkspaceEdit{document_changes: Enum.concat(document_changes)}}
+    end
   end
 
-  defp to_text_edit(%Document.Edit{} = edit) do
-    %Structures.TextEdit{
-      new_text: edit.text,
-      range: to_lsp_range(edit.range)
-    }
+  defp to_workspace_edit(results, false) do
+    with {:ok, entries} <- Result.map_ok(results, &to_uri_edits/1) do
+      {:ok, %Structures.WorkspaceEdit{changes: Map.new(entries)}}
+    end
   end
 
-  defp to_lsp_range(%Document.Range{} = range) do
-    %Structures.Range{
-      start: to_lsp_position(range.start),
-      end: to_lsp_position(range.end)
-    }
+  defp to_document_changes(%Changes{rename_file: rename_file} = changes) do
+    with {:ok, text_document_edit} <- to_text_document_edit(changes) do
+      {:ok, [text_document_edit | to_rename_file(rename_file)]}
+    end
   end
 
-  defp to_lsp_position(%Document.Position{} = position) do
-    %Structures.Position{
-      line: position.line - 1,
-      character: position.character - 1
-    }
-  end
+  defp to_rename_file(nil), do: []
 
   defp to_rename_file(%Changes.RenameFile{} = rename_file) do
-    %Structures.RenameFile{
-      kind: "rename",
-      new_uri: rename_file.new_uri,
-      old_uri: rename_file.old_uri,
-      options: %Structures.RenameFileOptions{overwrite: true}
-    }
+    [
+      %Structures.RenameFile{
+        kind: "rename",
+        new_uri: rename_file.new_uri,
+        old_uri: rename_file.old_uri,
+        options: %Structures.RenameFileOptions{overwrite: false}
+      }
+    ]
+  end
+
+  defp to_text_document_edit(%Changes{document: document, version: version} = changes) do
+    with {:ok, text_edits} <- Convertible.to_lsp(changes) do
+      text_document = %Structures.OptionalVersionedTextDocumentIdentifier{
+        uri: document.uri,
+        version: version
+      }
+
+      {:ok,
+       %Structures.TextDocumentEdit{
+         edits: text_edits,
+         text_document: text_document
+       }}
+    end
+  end
+
+  defp to_uri_edits(%Changes{document: document} = changes) do
+    with {:ok, text_edits} <- Convertible.to_lsp(changes) do
+      {:ok, {document.uri, text_edits}}
+    end
   end
 end

@@ -1,7 +1,7 @@
 defmodule Engine.CodeMod.Rename.Module.DiffTest do
-  alias Engine.CodeMod.Rename.Module.Diff
-
   use ExUnit.Case, async: true
+
+  alias Engine.CodeMod.Rename.Module.Diff
 
   describe "diff/2" do
     test "returns the local module pair if only the local name is changed" do
@@ -22,6 +22,10 @@ defmodule Engine.CodeMod.Rename.Module.DiffTest do
 
     test "returns the entire module pair if the change starts from the first module" do
       assert Diff.diff("Foo.Bar", "Foa.Bar") == {"Foo.Bar", "Foa.Bar"}
+    end
+
+    test "treats regular expression metacharacters as text" do
+      assert Diff.diff("Foo[Bar.Baz", "Foo[Bar.Qux") == {"Baz", "Qux"}
     end
   end
 end
