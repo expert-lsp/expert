@@ -104,6 +104,11 @@ defmodule Forge.Document.StoreTest do
       assert Document.to_string(doc) == "hello"
     end
 
+    test "is listed among the open documents" do
+      assert [doc] = Document.Store.open_documents()
+      assert doc.uri == uri()
+    end
+
     test "can be closed" do
       assert :ok = Document.Store.close(uri())
       assert {:error, :not_open} = Document.Store.fetch(uri())
@@ -219,6 +224,11 @@ defmodule Forge.Document.StoreTest do
     test "is reported as temporary", ctx do
       assert {:ok, _doc} = Document.Store.open_temporary(ctx.uri, 100)
       assert Document.Store.temporary?(ctx.uri)
+    end
+
+    test "is not listed among the open documents", ctx do
+      assert {:ok, _doc} = Document.Store.open_temporary(ctx.uri, 100)
+      assert Document.Store.open_documents() == []
     end
 
     test "is no longer temporary once opened permanently", ctx do

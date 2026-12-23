@@ -8,6 +8,7 @@ defmodule Expert.Search.Indexer do
   alias Expert.Search.Indexer.ModuleRegistry
   alias Expert.Search.Indexer.Paths
   alias Expert.Search.Indexer.Quoted
+  alias Expert.Search.Indexer.Source
   alias Expert.Search.Indexer.Source.Reducer
   alias Expert.Search.Indexer.Sources
   alias Expert.Search.Store
@@ -65,6 +66,59 @@ defmodule Expert.Search.Indexer do
 
       %Ast.Analysis{} ->
         :error
+    end
+  end
+
+  # documents are indexed some time after they change, so we write the entries of
+  # the open ones from their current text
+  def update_open_documents(%Project{} = project) do
+    if Store.load_status(project) in [:stale, :ready] do
+      analyses =
+        for %Document{} = document <- Document.Store.open_documents(),
+            document.language_id in ["elixir", "elixir-script"],
+            Project.owns_path?(project, document.path),
+            {:ok, _document, %Ast.Analysis{valid?: true} = analysis} <-
+              [Document.Store.fetch(document.uri, :analysis)],
+            do: analysis
+
+      entries =
+        Enum.flat_map(analyses, fn analysis ->
+          imported_calls = built_imported_calls(analysis, project)
+          {:ok, entries} = Source.index_analysis(analysis, nil, project, imported_calls)
+          entries
+        end)
+
+      Store.apply_index_update(project, entries, Enum.map(analyses, & &1.document.path))
+    else
+      :ok
+    end
+  end
+
+  # imported calls are traced at the positions of the text that was compiled, so we
+  # only use them when every module was built after the document was saved
+  defp built_imported_calls(
+         %Ast.Analysis{document: %Document{dirty?: false} = document} = analysis,
+         project
+       ) do
+    with {:ok, %File.Stat{mtime: saved_at}} <- Expert.File.stat(document.path),
+         true <-
+           analysis
+           |> Reducer.defined_modules()
+           |> Enum.all?(&(built_at(project, &1) >= saved_at)) do
+      Reducer.built_imported_calls(analysis, project)
+    else
+      _ -> %{}
+    end
+  end
+
+  defp built_imported_calls(%Ast.Analysis{}, _project), do: %{}
+
+  defp built_at(project, module) do
+    with beam_path when is_binary(beam_path) <- ModuleRegistry.beam_path(project, module),
+         {:ok, %File.Stat{mtime: built_at}} <- Expert.File.stat(beam_path) do
+      built_at
+    else
+      _ -> 0
     end
   end
 
@@ -324,7 +378,7 @@ defmodule Expert.Search.Indexer do
 
   defp source_indexer(project, true) do
     fn path, source ->
-      Expert.Search.Indexer.Source.index(path, source, nil, project)
+      Source.index(path, source, nil, project)
     end
   end
 
