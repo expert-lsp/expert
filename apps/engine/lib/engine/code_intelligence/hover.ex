@@ -7,6 +7,7 @@ defmodule Engine.CodeIntelligence.Hover do
   alias Forge.Document
   alias Forge.Document.Position
   alias Forge.Document.Range
+  alias Forge.Markdown
 
   @spec hover(Document.t(), Position.t()) :: {:ok, String.t(), Range.t()} | {:error, term()}
   def hover(%Document{} = document, %Position{} = position) do
@@ -35,75 +36,216 @@ defmodule Engine.CodeIntelligence.Hover do
   defp format_docs(docs) do
     docs
     |> Enum.map(&format_doc/1)
-    |> Enum.reject(&is_nil/1)
-    |> Enum.join("\n\n---\n\n")
+    |> Markdown.join_sections(Markdown.separator())
   end
 
-  defp format_doc(%{kind: :module, module: mod, docs: docs}) do
-    header = "```elixir\n#{inspect(mod)}\n```"
-    join_parts([header, docs])
+  defp format_doc(%{kind: :module, module: mod, metadata: metadata, docs: docs}) do
+    header = mod |> header(:module) |> String.trim() |> Markdown.code_block()
+
+    [
+      header,
+      metadata(metadata, :module),
+      doc_content(docs)
+    ]
+    |> Markdown.join_sections(Markdown.separator())
   end
 
   defp format_doc(%{
          kind: kind,
          module: mod,
          function: fun,
+         arity: _arity,
          args: args,
+         metadata: metadata,
          specs: specs,
          docs: docs
        })
        when kind in [:function, :macro] do
-    prefix = if kind == :macro, do: "(macro) ", else: ""
-    signature = "#{prefix}#{inspect(mod)}.#{fun}(#{Enum.join(args, ", ")})"
+    header = {mod, fun, args} |> header(kind) |> String.trim() |> Markdown.code_block()
 
-    specs_text =
-      case specs do
-        [] -> ""
-        _ -> Enum.join(specs, "\n")
-      end
+    defs =
+      specs
+      |> defs()
+      |> String.trim()
+      |> Markdown.code_block()
 
-    header =
-      [signature, specs_text]
-      |> Enum.reject(&(&1 == ""))
-      |> Enum.join("\n")
-
-    header_block = "```elixir\n#{header}\n```"
-    join_parts([header_block, docs])
+    [
+      header,
+      metadata(metadata, kind),
+      defs,
+      doc_content(docs)
+    ]
+    |> Markdown.join_sections(Markdown.separator())
   end
 
-  defp format_doc(%{kind: :type, module: mod, type: type, spec: spec, docs: docs}) do
-    header_text = if mod, do: "#{inspect(mod)}.#{type}", else: "#{type}"
+  defp format_doc(%{
+         kind: :type,
+         module: mod,
+         type: type,
+         arity: _arity,
+         args: args,
+         metadata: metadata,
+         spec: spec,
+         docs: docs
+       }) do
+    header = {mod, type, args} |> header(:type) |> String.trim() |> Markdown.code_block()
 
-    header =
-      [header_text, spec]
-      |> Enum.reject(&is_nil/1)
-      |> Enum.join("\n")
+    defs =
+      spec
+      |> defs()
+      |> String.trim()
+      |> Markdown.code_block()
 
-    header_block = "```elixir\n#{header}\n```"
-    join_parts([header_block, docs])
+    [
+      header,
+      metadata(metadata, :type),
+      defs,
+      doc_content(docs)
+    ]
+    |> Markdown.join_sections(Markdown.separator())
   end
 
-  defp format_doc(%{kind: :variable, name: name}) do
-    "```elixir\n#{name}\n```"
+  defp format_doc(%{kind: :variable, name: name, type: _type}) do
+    header = name |> header(:variable) |> String.trim() |> Markdown.code_block()
+
+    [header, kind(:variable)]
+    |> Markdown.join_sections(Markdown.separator())
   end
 
   defp format_doc(%{kind: :attribute, name: name, docs: docs}) do
-    header = "```elixir\n@#{name}\n```"
-    join_parts([header, docs])
+    header = name |> header(:attribute) |> String.trim() |> Markdown.code_block()
+
+    [
+      header,
+      kind(:attribute),
+      doc_content(docs)
+    ]
+    |> Markdown.join_sections(Markdown.separator())
   end
 
   defp format_doc(%{kind: :keyword, name: name, docs: docs}) do
-    header = "```elixir\n#{name}\n```"
-    join_parts([header, docs])
+    header = name |> header(:keyword) |> String.trim() |> Markdown.code_block()
+
+    [
+      header,
+      kind(:keyword),
+      doc_content(docs)
+    ]
+    |> Markdown.join_sections(Markdown.separator())
   end
 
   defp format_doc(_), do: nil
 
-  defp join_parts(parts) do
-    parts
-    |> Enum.reject(&(is_nil(&1) or &1 == ""))
-    |> Enum.join("\n\n")
+  @one_line_header_cutoff 50
+
+  defp header(mod, :module), do: inspect(mod)
+
+  defp header({mod, name, args}, kind) when kind in [:function, :macro, :type] do
+    signature = "#{name}(#{Enum.join(args, ", ")})"
+    mod = inspect(mod)
+
+    case {mod, last_module_name(mod)} do
+      {"nil", _} ->
+        signature
+
+      {module_name, module_name} ->
+        "#{module_name}.#{signature}"
+
+      {module_name, last_module_name} ->
+        one_line_header = "#{module_name}.#{signature}"
+
+        if String.length(one_line_header) >= @one_line_header_cutoff do
+          "#{module_name}\n\n#{last_module_name}.#{signature}"
+        else
+          one_line_header
+        end
+    end
   end
+
+  defp header(name, kind) when kind in [:variable, :keyword], do: name
+  defp header(name, :attribute), do: "@#{name}"
+  defp header(_name, _kind), do: ""
+
+  defp last_module_name(module_name) do
+    module_name
+    |> String.split(".")
+    |> List.last()
+  end
+
+  defp metadata(metadata, kind) do
+    kind_signature =
+      [kind(metadata, kind), doc_since(metadata)]
+      |> Markdown.join_sections(" ")
+
+    [
+      kind_signature,
+      doc_deprecated(metadata, kind),
+      behaviours(metadata)
+    ]
+    |> Markdown.join_sections()
+  end
+
+  defp kind(:attribute), do: "**Kind:** _module attribute_"
+  defp kind(:keyword), do: "**Kind:** _reserved keyword_"
+  defp kind(kind), do: "**Kind:** _#{kind}_"
+
+  defp kind(metadata, kind) do
+    cond do
+      protocol?(metadata) -> "**Kind:** _protocol_"
+      exception?(metadata) -> "**Kind:** _exception_"
+      metadata[:guard] -> "**Kind:** _guard_"
+      true -> "**Kind:** _#{kind}_"
+    end
+  end
+
+  defp doc_content(s) when is_binary(s), do: String.trim(s)
+  defp doc_content(_), do: nil
+
+  defp doc_since(%{since: nil}), do: ""
+  defp doc_since(%{since: ""}), do: ""
+  defp doc_since(%{since: version}), do: "(_since_ `#{version}`)"
+  defp doc_since(_metadata), do: ""
+
+  defp doc_deprecated(metadata, kind) do
+    cond do
+      metadata[:deprecated] && protocol?(metadata) ->
+        "**This protocol is deprecated. #{metadata[:deprecated]}.**"
+
+      metadata[:deprecated] && exception?(metadata) ->
+        "**This exception is deprecated. #{metadata[:deprecated]}.**"
+
+      metadata[:deprecated] && metadata[:guard] ->
+        "**This guard is deprecated. #{metadata[:deprecated]}.**"
+
+      metadata[:deprecated] ->
+        "**This #{kind} is deprecated. #{metadata[:deprecated]}.**"
+
+      true ->
+        ""
+    end
+  end
+
+  defp behaviours(metadata) do
+    with [_ | _] = behaviours <- metadata[:behaviours],
+         [_ | _] = names <- behaviour_names(behaviours) do
+      "**Implements:** #{Enum.join(names, ", ")}"
+    else
+      _ -> ""
+    end
+  end
+
+  defp behaviour_names(behaviours) do
+    for behaviour <- behaviours, behaviour not in [Protocol, Exception] do
+      "`#{inspect(behaviour)}`"
+    end
+  end
+
+  defp defs(specs) when is_list(specs), do: Enum.join(specs, "\n")
+  defp defs(spec) when is_binary(spec), do: spec
+  defp defs(_), do: ""
+
+  defp protocol?(metadata), do: Protocol in Map.get(metadata, :behaviours, [])
+  defp exception?(metadata), do: Exception in Map.get(metadata, :behaviours, [])
 
   defp to_lsp_range(document, %{begin: {start_line, start_col}, end: {end_line, end_col}}) do
     Range.new(

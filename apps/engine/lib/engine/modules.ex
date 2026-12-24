@@ -7,7 +7,21 @@ defmodule Engine.Modules do
   alias Engine.Module.Loader
 
   @typedoc "Module documentation record as defined by EEP-48"
-  @type docs_v1 :: tuple()
+  @type docs_v1 ::
+          {:docs_v1, anno :: :erl_anno.anno(), beam_language :: atom(), format :: String.t(),
+           module_doc :: doc_content(), metadata :: map(), docs :: [entry()]}
+
+  @typedoc "Documentation entry for entities inside a module as defined by EEP-48"
+  @type entry ::
+          {{kind :: :function | :macro | :callback | :macrocallback | :type, name :: atom(),
+            arity :: arity()}, anno :: :erl_anno.anno(), signature :: [String.t()],
+           doc :: doc_content(), metadata :: map()}
+
+  @typedoc "Written documentation for a module or its entities separated by language"
+  @type doc_content ::
+          %{optional(doc_language :: String.t()) => doc_value :: String.t()}
+          | :none
+          | :hidden
 
   @typedoc "A type, spec, or callback definition"
   @type definition ::
@@ -91,7 +105,7 @@ defmodule Engine.Modules do
         defs =
           for {{name, arity}, defs} <- specs,
               def <- defs do
-            quoted = Typespec.spec_to_quoted(name, def)
+            {name, arity, quoted} = def_to_quoted(name, arity, def)
             formatted = format_definition(quoted)
 
             {name, arity, formatted, quoted}
@@ -138,7 +152,7 @@ defmodule Engine.Modules do
         defs =
           for {{name, arity}, defs} <- callbacks,
               def <- defs do
-            quoted = Typespec.spec_to_quoted(name, def)
+            {name, arity, quoted} = def_to_quoted(name, arity, def)
             formatted = format_definition(quoted)
 
             {name, arity, formatted, quoted}
@@ -178,6 +192,31 @@ defmodule Engine.Modules do
     |> Code.quoted_to_algebra()
     |> Inspect.Algebra.format(60)
     |> IO.iodata_to_binary()
+  end
+
+  # Fetched macro/macrocallback typespec entries always have the
+  # `MACRO-` prefix and come with a higher arity than was defined
+  defp def_to_quoted(name, arity, def) do
+    case Atom.to_string(name) do
+      "MACRO-" <> macro_name ->
+        name = String.to_existing_atom(macro_name)
+        quoted = name |> Typespec.spec_to_quoted(def) |> remove_first_arg()
+
+        {name, arity - 1, quoted}
+
+      _ ->
+        {name, arity, Typespec.spec_to_quoted(name, def)}
+    end
+  end
+
+  # Remove the first `term()` argument that the raw
+  # definitions of macros/macrocallbacks always include.
+  defp remove_first_arg({:when, def_pos, [def | guard_defs]}) do
+    {:when, def_pos, [remove_first_arg(def) | guard_defs]}
+  end
+
+  defp remove_first_arg({:"::", def_pos, [{name, sig_pos, [_term | sig_args]} | def_return]}) do
+    {:"::", def_pos, [{name, sig_pos, sig_args} | def_return]}
   end
 
   @doc """
