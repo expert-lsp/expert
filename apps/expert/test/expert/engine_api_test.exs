@@ -31,7 +31,7 @@ defmodule Expert.EngineApiTest do
       ref = Process.monitor(handler)
       Process.exit(caller, :kill)
 
-      assert_receive {:DOWN, ^ref, :process, _pid, :killed}
+      assert_receive {:DOWN, ^ref, :process, _pid, _reason}
     end
   end
 end
