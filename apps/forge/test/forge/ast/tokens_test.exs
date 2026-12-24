@@ -223,6 +223,17 @@ defmodule Forge.Ast.TokensTest do
              ]
     end
 
+    test "handles interpolations starting with sigils and anonymous functions" do
+      for code <- ["~s(a)", "~SIGIL(a)", "~r/a/i", "fn -> :a end"] do
+        {position, document} = pop_cursor("\"foo\#{#{code}}\"|", as: :document)
+
+        assert [
+                 {:interpolated_string,
+                  [{:literal, "foo", _}, {:interpolation, [_ | _], {{1, 7}, _}}], {1, 1}}
+               ] = Enum.to_list(Tokens.prefix_stream(document, position))
+      end
+    end
+
     test "handles interpolations starting with parentheses" do
       text = ~S'"foo#{(a && b)}"|'
 

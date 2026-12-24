@@ -1,5 +1,6 @@
 defmodule Engine.CodeIntelligence.Definition do
   alias ElixirSense.Core.Introspection
+  alias ElixirSense.Providers.Definition.Locator
   alias ElixirSense.Providers.Location, as: ElixirSenseLocation
   alias Engine.CodeIntelligence.Definition.ArityFallback
   alias Engine.CodeIntelligence.Entity
@@ -149,10 +150,18 @@ defmodule Engine.CodeIntelligence.Definition do
   end
 
   defp elixir_sense_definition(%Analysis{} = analysis, %Position{} = position) do
-    analysis.document
-    |> Document.to_string()
-    |> ElixirSense.definition(position.line, position.character)
-    |> parse_location(analysis.document)
+    location =
+      case Entity.sigil_lookup(analysis, position) do
+        {:ok, context, env, metadata} ->
+          Locator.find(context, env, metadata)
+
+        :error ->
+          analysis.document
+          |> Document.to_string()
+          |> ElixirSense.definition(position.line, position.character)
+      end
+
+    parse_location(location, analysis.document)
   end
 
   defp elixir_sense_definitions_for_other_arities(

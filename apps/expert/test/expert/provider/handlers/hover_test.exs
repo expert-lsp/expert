@@ -1202,6 +1202,60 @@ defmodule Expert.Provider.Handlers.HoverTest do
       end)
     end
 
+    test "returns a result for a multi-letter sigil that is not compiled", %{project: project} do
+      hovered = ~Q[
+        defmodule SIGIL do
+          @moduledoc "The module"
+        end
+        defmodule SigilHover do
+          @doc "The sigil"
+          def sigil_SIGIL(string, _opts), do: string
+
+          def foo do
+            ~|SIGIL(hello #{String})
+          end
+        end
+      ]
+
+      for hovered <- [
+            hovered,
+            String.replace(hovered, "~|SIGIL", "~SIG|IL"),
+            hovered <> "\ndef broken("
+          ] do
+        assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
+
+        assert result.contents.value =~ "SigilHover.sigil_SIGIL(string, _opts)"
+        assert result.contents.value =~ "The sigil"
+
+        assert ~S"«~SIGIL»(hello #{String})" =
+                 hovered |> strip_cursor() |> decorate(result.range) |> String.trim()
+      end
+    end
+
+    test "returns a result for a sigil added after the module was compiled", %{project: project} do
+      compiled = ~q[
+        defmodule SigilHover do
+        end
+      ]
+
+      hovered = ~q[
+        defmodule SigilHover do
+          @doc "The sigil"
+          def sigil_SIGIL(string, _opts), do: string
+
+          def foo, do: ~|SIGIL(hello)
+        end
+      ]
+
+      with_compiled_in(project, compiled, fn ->
+        with_indexed(project, strip_cursor(hovered), fn ->
+          assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
+          assert result.contents.value =~ "SigilHover.sigil_SIGIL(string, _opts)"
+          assert result.contents.value =~ "The sigil"
+        end)
+      end)
+    end
+
     test "does not recognise multi-letter sigil as a module of the same name", %{project: project} do
       hovered = ~Q[
         defmodule SIGIL do

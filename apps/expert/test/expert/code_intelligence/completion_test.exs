@@ -142,6 +142,24 @@ defmodule Expert.CodeIntelligence.CompletionTest do
       assert [] = complete(project, ~S/~SIGIL[ IO.in|]/)
     end
 
+    test "returns no completions for the name of a multi-letter sigil", %{project: project} do
+      assert [] = complete(project, "~IO|")
+      assert [] = complete(project, "foo(~IO|")
+    end
+
+    test "returns completions after an operator that ends with a tilde", %{project: project} do
+      assert [%{label: "IO"} | _] = complete(project, "foo =~IO|")
+    end
+
+    test "returns completions after a sigil inside interpolation", %{project: project} do
+      source = ~q[
+        "#{~s(hello)}"
+        IO|
+      ]
+
+      assert [%{label: "IO"} | _] = complete(project, source)
+    end
+
     test "returns completions inside HEEx templates", %{project: project} do
       source = ~q[
         defmodule MyComponent do
