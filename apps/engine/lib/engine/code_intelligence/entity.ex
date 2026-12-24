@@ -1,4 +1,7 @@
 defmodule Engine.CodeIntelligence.Entity do
+  alias ElixirSense.Core.Metadata
+  alias ElixirSense.Core.Parser
+  alias ElixirSense.Core.State
   alias Forge.Ast
   alias Forge.Ast.Analysis
   alias Forge.Ast.Detection
@@ -54,6 +57,25 @@ defmodule Engine.CodeIntelligence.Entity do
 
       {:error, _} = error ->
         error
+    end
+  end
+
+  @spec sigil_lookup(Analysis.t(), Position.t()) ::
+          {:ok, map(), State.Env.t(), Metadata.t()} | :error
+  def sigil_lookup(%Analysis{} = analysis, %Position{} = position) do
+    analysis = Ast.reanalyze_to(analysis, position)
+
+    case Ast.surround_context(analysis, position) do
+      {:ok, %{context: {:sigil, _}} = context} ->
+        cursor = {position.line, position.character}
+        source = Document.to_string(analysis.document)
+        metadata = Parser.parse_string(source, true, false, cursor)
+        env = Metadata.get_cursor_env(metadata, cursor, {context.begin, context.end})
+
+        {:ok, context, env, metadata}
+
+      _ ->
+        :error
     end
   end
 
