@@ -9,7 +9,9 @@
   overrides ? (x: y: { }),
   overrideFenixOverlay ? null,
   rustlerPrecompiledOverrides ? { },
+  stdenv,
   pkg-config,
+  sqlite,
   vips,
   writeText,
 }:
@@ -55,17 +57,17 @@ let
             (extendedPkgs.makeRustPlatform {
               inherit (fenix) cargo rustc;
             }).buildRustPackage
-            {
-              inherit env buildInputs;
-              pname = "${old.beamModuleName}-native";
-              version = old.version;
-              src = nativeDir;
-              cargoLock = {
-                lockFile = "${nativeDir}/Cargo.lock";
-              };
-              nativeBuildInputs = [ extendedPkgs.cmake ] ++ nativeBuildInputs;
-              doCheck = false;
-            }
+              {
+                inherit env buildInputs;
+                pname = "${old.beamModuleName}-native";
+                version = old.version;
+                src = nativeDir;
+                cargoLock = {
+                  lockFile = "${nativeDir}/Cargo.lock";
+                };
+                nativeBuildInputs = [ extendedPkgs.cmake ] ++ nativeBuildInputs;
+                doCheck = false;
+              }
           ).overrideAttrs
             rustlerPrecompiledOverrides.${old.beamModuleName} or { };
 
@@ -85,6 +87,7 @@ let
             then
               dest="''${dest%.dylib}.so"
             fi
+            dest="''${dest#lib}"
             ln -s "$lib" "priv/native/$dest"
           done
         '';
@@ -244,7 +247,7 @@ let
 
       logger_backends =
         let
-          version = "1.0.0";
+          version = "1.0.1";
           drv = buildMix {
             inherit version;
             name = "logger_backends";
@@ -253,7 +256,7 @@ let
             src = fetchHex {
               inherit version;
               pkg = "logger_backends";
-              sha256 = "1faceb3e7ec3ef66a8f5746c5afd020e63996df6fd4eb8cdb789e5665ae6c9ce";
+              sha256 = "d7903244fe8d84eeb3d3d42f8d7de080fd0409b613040df54c78b3591672d652";
             };
           };
         in
@@ -261,7 +264,7 @@ let
 
       nimble_options =
         let
-          version = "1.1.1";
+          version = "1.2.0";
           drv = buildMix {
             inherit version;
             name = "nimble_options";
@@ -270,7 +273,7 @@ let
             src = fetchHex {
               inherit version;
               pkg = "nimble_options";
-              sha256 = "821b2470ca9442c4b6984882fe9bb0389371b8ddec4d45a9504f00a66f650b44";
+              sha256 = "3a784a75ef9e407619c8c9e98239b1acd29216deb737044a8c1063e2671ce6d9";
             };
           };
         in
@@ -333,7 +336,7 @@ let
 
       telemetry =
         let
-          version = "1.3.0";
+          version = "1.4.3";
           drv = buildRebar3 {
             inherit version;
             name = "telemetry";
@@ -341,7 +344,7 @@ let
             src = fetchHex {
               inherit version;
               pkg = "telemetry";
-              sha256 = "7015fc8919dbe63764f4b4b87a95b7c0996bd539e0d499be6ec9d7f3875b79e6";
+              sha256 = "17a63581cf2e832a238287f5fe6811e8ca1f333249f1376ad653164a3c4770d4";
             };
           };
         in

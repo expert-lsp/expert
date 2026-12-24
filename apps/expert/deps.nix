@@ -9,7 +9,9 @@
   overrides ? (x: y: { }),
   overrideFenixOverlay ? null,
   rustlerPrecompiledOverrides ? { },
+  stdenv,
   pkg-config,
+  sqlite,
   vips,
   writeText,
 }:
@@ -55,17 +57,17 @@ let
             (extendedPkgs.makeRustPlatform {
               inherit (fenix) cargo rustc;
             }).buildRustPackage
-            {
-              inherit env buildInputs;
-              pname = "${old.beamModuleName}-native";
-              version = old.version;
-              src = nativeDir;
-              cargoLock = {
-                lockFile = "${nativeDir}/Cargo.lock";
-              };
-              nativeBuildInputs = [ extendedPkgs.cmake ] ++ nativeBuildInputs;
-              doCheck = false;
-            }
+              {
+                inherit env buildInputs;
+                pname = "${old.beamModuleName}-native";
+                version = old.version;
+                src = nativeDir;
+                cargoLock = {
+                  lockFile = "${nativeDir}/Cargo.lock";
+                };
+                nativeBuildInputs = [ extendedPkgs.cmake ] ++ nativeBuildInputs;
+                doCheck = false;
+              }
           ).overrideAttrs
             rustlerPrecompiledOverrides.${old.beamModuleName} or { };
 
@@ -85,6 +87,7 @@ let
             then
               dest="''${dest%.dylib}.so"
             fi
+            dest="''${dest#lib}"
             ln -s "$lib" "priv/native/$dest"
           done
         '';
@@ -247,7 +250,7 @@ let
 
       db_connection =
         let
-          version = "2.10.1";
+          version = "2.10.3";
           drv = buildMix {
             inherit version;
             name = "db_connection";
@@ -256,7 +259,7 @@ let
             src = fetchHex {
               inherit version;
               pkg = "db_connection";
-              sha256 = "18ed94c6e627b4bf452dbd4df61b69a35a1e768525140bc1917b7a685026a6a3";
+              sha256 = "ff441940bfd9ef5cced632e0e36d4ac823abeb9cae2767203fb9b4ccd1bd83cb";
             };
 
             beamDeps = [
@@ -268,7 +271,7 @@ let
 
       elixir_make =
         let
-          version = "0.9.0";
+          version = "0.10.1";
           drv = buildMix {
             inherit version;
             name = "elixir_make";
@@ -277,7 +280,7 @@ let
             src = fetchHex {
               inherit version;
               pkg = "elixir_make";
-              sha256 = "db23d4fd8b757462ad02f8aa73431a426fe6671c80b200d9710caf3d1dd0ffdb";
+              sha256 = "ce1eaa234bc87f0279718e793fd6f8ad35b4e8ee8d412329e3879eee8d40adba";
             };
           };
         in
@@ -285,16 +288,22 @@ let
 
       exqlite =
         let
-          version = "0.36.0";
+          version = "0.44.0";
           drv = buildMix {
             inherit version;
             name = "exqlite";
             appConfigPath = ./config;
 
+            env.EXQLITE_USE_SYSTEM = "1";
+
+            buildInputs = [
+              sqlite
+            ];
+
             src = fetchHex {
               inherit version;
               pkg = "exqlite";
-              sha256 = "cbeca3ce781f9ff07cfa9a87486f3ebd512a143ad6a14ed5c9fca21fe0bf3ae7";
+              sha256 = "022abd2dd731eb0f766f3b4bb717dc7d9212a132f8ecee736fb0afa6725b563f";
             };
 
             beamDeps = [
@@ -308,7 +317,7 @@ let
 
       finch =
         let
-          version = "0.23.0";
+          version = "0.25.0";
           drv = buildMix {
             inherit version;
             name = "finch";
@@ -317,7 +326,7 @@ let
             src = fetchHex {
               inherit version;
               pkg = "finch";
-              sha256 = "80e58d3f936f57e3fdf404f83a3642897ae6d9fb642934e46da4d8fe761b99d5";
+              sha256 = "9fd9a2c47a9033f4d70fad6e7d656948c08bc6652699de20e609a5917c0bb0a5";
             };
 
             beamDeps = [
@@ -374,7 +383,7 @@ let
 
       hex_core =
         let
-          version = "0.20.1";
+          version = "0.22.0";
           drv = buildRebar3 {
             inherit version;
             name = "hex_core";
@@ -382,7 +391,7 @@ let
             src = fetchHex {
               inherit version;
               pkg = "hex_core";
-              sha256 = "d74aef5a0f8718e408ef8590df4bf8a7225403b1e134360a4e7dd421e0a2d7b4";
+              sha256 = "8a33ecb7bb9c79c071cfc690aac5a6837d1cdc6e832db794a186a690d8c43000";
             };
           };
         in
@@ -390,7 +399,7 @@ let
 
       hpax =
         let
-          version = "1.0.4";
+          version = "1.1.1";
           drv = buildMix {
             inherit version;
             name = "hpax";
@@ -399,7 +408,7 @@ let
             src = fetchHex {
               inherit version;
               pkg = "hpax";
-              sha256 = "afc7cb142ebcc2d01ce7816190b98ce5dd49e799111b24249f3443d730f377ca";
+              sha256 = "0eef23a72942a8959cd77f61ba681cf1f0a5c55082414d501a89cda411a86c78";
             };
           };
         in
@@ -424,7 +433,7 @@ let
 
       logger_backends =
         let
-          version = "1.0.0";
+          version = "1.0.1";
           drv = buildMix {
             inherit version;
             name = "logger_backends";
@@ -433,7 +442,7 @@ let
             src = fetchHex {
               inherit version;
               pkg = "logger_backends";
-              sha256 = "1faceb3e7ec3ef66a8f5746c5afd020e63996df6fd4eb8cdb789e5665ae6c9ce";
+              sha256 = "d7903244fe8d84eeb3d3d42f8d7de080fd0409b613040df54c78b3591672d652";
             };
           };
         in
@@ -458,7 +467,7 @@ let
 
       mint =
         let
-          version = "1.10.2";
+          version = "1.12.1";
           drv = buildMix {
             inherit version;
             name = "mint";
@@ -467,7 +476,7 @@ let
             src = fetchHex {
               inherit version;
               pkg = "mint";
-              sha256 = "3171931320e7abc6164093aa49e3b5f20dcd079b6dce4be23947dd1e42dbb68b";
+              sha256 = "8b988da21b966e2fc7dc7b0086909e23c571c499bf6225b5a6729e84e8e7f00c";
             };
 
             beamDeps = [
@@ -479,7 +488,7 @@ let
 
       nimble_options =
         let
-          version = "1.1.1";
+          version = "1.2.0";
           drv = buildMix {
             inherit version;
             name = "nimble_options";
@@ -488,7 +497,7 @@ let
             src = fetchHex {
               inherit version;
               pkg = "nimble_options";
-              sha256 = "821b2470ca9442c4b6984882fe9bb0389371b8ddec4d45a9504f00a66f650b44";
+              sha256 = "3a784a75ef9e407619c8c9e98239b1acd29216deb737044a8c1063e2671ce6d9";
             };
           };
         in
@@ -513,7 +522,7 @@ let
 
       nimble_pool =
         let
-          version = "1.1.0";
+          version = "1.2.0";
           drv = buildMix {
             inherit version;
             name = "nimble_pool";
@@ -522,7 +531,7 @@ let
             src = fetchHex {
               inherit version;
               pkg = "nimble_pool";
-              sha256 = "af2e4e6b34197db81f7aad230c1118eac993acc0dae6bc83bac0126d4ae0813a";
+              sha256 = "bc442e72578c21842589fa8e5886b6175fa5245fdbbad35fc08db277ac2b2c0d";
             };
           };
         in
@@ -551,7 +560,7 @@ let
 
       req =
         let
-          version = "0.7.1";
+          version = "0.7.5";
           drv = buildMix {
             inherit version;
             name = "req";
@@ -560,7 +569,7 @@ let
             src = fetchHex {
               inherit version;
               pkg = "req";
-              sha256 = "254638b15ceb9a2624d15aff13bf7903ea2e95cd4b9c1aa18da1fb06e1086b50";
+              sha256 = "576853c4bf403faa3c1fa5d093e0759227083b78f8a6864c67d62c0a9c45514d";
             };
 
             beamDeps = [
@@ -629,7 +638,7 @@ let
 
       telemetry =
         let
-          version = "1.4.2";
+          version = "1.4.3";
           drv = buildRebar3 {
             inherit version;
             name = "telemetry";
@@ -637,7 +646,7 @@ let
             src = fetchHex {
               inherit version;
               pkg = "telemetry";
-              sha256 = "928f6495066506077862c0d1646609eed891a4326bee3126ba54b60af61febb1";
+              sha256 = "17a63581cf2e832a238287f5fe6811e8ca1f333249f1376ad653164a3c4770d4";
             };
           };
         in
