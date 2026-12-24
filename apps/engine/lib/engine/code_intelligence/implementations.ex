@@ -1,5 +1,7 @@
 defmodule Engine.CodeIntelligence.Implementations do
+  alias ElixirSense.Providers.Implementation.Locator
   alias ElixirSense.Providers.Location, as: ElixirSenseLocation
+  alias Engine.CodeIntelligence.Entity
   alias Forge.Ast
   alias Forge.Document
   alias Forge.Document.Location
@@ -10,8 +12,7 @@ defmodule Engine.CodeIntelligence.Implementations do
           {:ok, [Location.t()]} | {:error, String.t()}
   def implementations(%Document{} = document, %Position{} = position) do
     document
-    |> Document.to_string()
-    |> ElixirSense.implementations(position.line, position.character)
+    |> elixir_sense_implementations(position)
     |> Enum.reduce_while({:ok, []}, fn location, {:ok, locations} ->
       case from_elixir_sense_location(location, document) do
         {:ok, nil} -> {:cont, {:ok, locations}}
@@ -22,6 +23,21 @@ defmodule Engine.CodeIntelligence.Implementations do
     |> case do
       {:ok, locations} -> {:ok, Enum.reverse(locations)}
       error -> error
+    end
+  end
+
+  defp elixir_sense_implementations(document, position) do
+    document
+    |> Ast.analyze()
+    |> Entity.sigil_lookup(position)
+    |> case do
+      {:ok, context, env, metadata} ->
+        Locator.find(context, env, metadata)
+
+      :error ->
+        document
+        |> Document.to_string()
+        |> ElixirSense.implementations(position.line, position.character)
     end
   end
 

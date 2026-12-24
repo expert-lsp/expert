@@ -601,6 +601,49 @@ defmodule Expert.Engine.CodeIntelligence.DefinitionTest do
     end
   end
 
+  describe "definition/2 when looking for sigils" do
+    setup [:with_referenced_file]
+
+    test "find the definition of a multi-letter sigil that is not indexed", %{
+      project: project,
+      uri: uri,
+      subject_uri: subject_uri
+    } do
+      subject_module = ~q[
+        defmodule SIGIL do
+        end
+
+        defmodule MySigils do
+          def sigil_SIGIL(string, _modifiers), do: string
+
+          def greeting, do: ~SIG|IL(hello)
+        end
+      ]
+
+      assert {:ok, ^subject_uri, definition} = definition(project, subject_module, uri)
+      assert definition == "  def «sigil_SIGIL»(string, _modifiers), do: string"
+    end
+
+    test "find the definition of a multi-letter sigil when the file has a syntax error", %{
+      project: project,
+      uri: uri,
+      subject_uri: subject_uri
+    } do
+      subject_module = ~q[
+        defmodule MySigils do
+          def sigil_SIGIL(string, _modifiers), do: string
+
+          def greeting, do: ~SIG|IL(hello)
+
+          def broken(
+        end
+      ]
+
+      assert {:ok, ^subject_uri, definition} = definition(project, subject_module, uri)
+      assert definition =~ "sigil_SIGIL(string, _modifiers), do: string"
+    end
+  end
+
   describe "definition/2 within LiveView's ~H sigil" do
     setup [:with_referenced_file]
 

@@ -198,22 +198,16 @@ defmodule Expert.Search.Store.State do
          }
          | _
        ]} ->
-        {original_module, original_function, original_arity, true, true}
+        {original_module, original_function, original_arity}
 
       {:ok, [%Entry{type: {:function, :delegate}, metadata: %{original_mfa: original_mfa}} | _]} ->
         case Forge.Code.parse_mfa(original_mfa) do
-          {target_module, target_fun, target_arity} ->
-            {target_module, target_fun, target_arity, true, true}
-
-          nil ->
-            {module, function, arity, true, false}
+          {_module, _function, _arity} = target -> target
+          nil -> {module, function, arity}
         end
 
-      {:ok, [%Entry{type: {:function, _}} | _]} ->
-        {module, function, arity, true, false}
-
       _ ->
-        {module, function, arity, false, false}
+        {module, function, arity}
     end
   end
 

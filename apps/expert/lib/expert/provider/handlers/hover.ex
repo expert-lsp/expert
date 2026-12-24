@@ -133,8 +133,7 @@ defmodule Expert.Provider.Handlers.Hover do
   end
 
   defp hover_content({:call, module, fun, arity}, %Project{} = project) do
-    {target_module, target_fun, target_arity, indexed?, resolved_delegate?} =
-      resolve_call_target(project, module, fun, arity)
+    {target_module, target_fun, target_arity} = resolve_call_target(project, module, fun, arity)
 
     with {:ok, %Docs{} = module_docs} <- EngineApi.docs(project, target_module),
          {:ok, entries} <- Map.fetch(module_docs.functions_and_macros, target_fun) do
@@ -146,9 +145,6 @@ defmodule Expert.Provider.Handlers.Hover do
 
       {:ok, Markdown.join_sections(sections, Markdown.separator())}
     else
-      :error when indexed? and not resolved_delegate? ->
-        :error
-
       _ ->
         {:error, :not_found}
     end
