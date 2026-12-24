@@ -3,6 +3,9 @@ defmodule Engine.CodeIntelligence.Hover do
   Hover information with ElixirSense fallback.
   """
 
+  alias ElixirSense.Core.Introspection
+  alias ElixirSense.Providers.Hover.Docs
+  alias Engine.CodeIntelligence.Entity
   alias Forge.Ast.Analysis
   alias Forge.Document
   alias Forge.Document.Position
@@ -18,10 +21,7 @@ defmodule Engine.CodeIntelligence.Hover do
   defp elixir_sense_hover(%Analysis{} = analysis, %Position{} = position) do
     analysis = Engine.CodeIntelligence.Heex.maybe_normalize(analysis, position)
 
-    analysis.document
-    |> Document.to_string()
-    |> ElixirSense.docs(position.line, position.character)
-    |> case do
+    case elixir_sense_docs(analysis, position) do
       %{docs: docs, range: range} when docs != [] ->
         markdown = format_docs(docs)
         lsp_range = to_lsp_range(analysis.document, range)
@@ -29,6 +29,36 @@ defmodule Engine.CodeIntelligence.Hover do
 
       _ ->
         {:error, :no_doc}
+    end
+  end
+
+  defp elixir_sense_docs(%Analysis{} = analysis, %Position{} = position) do
+    case Entity.sigil_lookup(analysis, position) do
+      {:ok, context, env, metadata} ->
+        sigil_docs(context, env, metadata)
+
+      :error ->
+        analysis.document
+        |> Document.to_string()
+        |> ElixirSense.docs(position.line, position.character)
+    end
+  end
+
+  defp sigil_docs(%{context: {:sigil, name}} = context, env, metadata) do
+    case Introspection.actual_mod_fun(
+           {nil, :"sigil_#{name}"},
+           env,
+           metadata.mods_funs_to_positions,
+           metadata.types,
+           context.begin,
+           false
+         ) do
+      {module, function, true, kind} ->
+        docs = Docs.get_all_docs({module, function, 2}, metadata, env, kind)
+        %{docs: docs, range: Map.take(context, [:begin, :end])}
+
+      _ ->
+        nil
     end
   end
 

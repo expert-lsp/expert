@@ -156,7 +156,8 @@ defmodule Expert.CodeIntelligence.Completion do
   end
 
   defp should_emit_completions?(%Env{} = env) do
-    if inside_comment?(env) or inside_string?(env) or inside_sigil?(env) do
+    if inside_comment?(env) or inside_string?(env) or inside_sigil?(env) or
+         multi_letter_sigil_name?(env) do
       false
     else
       always_emit_completions?() or has_meaningful_completions?(env)
@@ -187,6 +188,10 @@ defmodule Expert.CodeIntelligence.Completion do
       _ ->
         true
     end
+  end
+
+  defp multi_letter_sigil_name?(env) do
+    env.prefix =~ ~r/(^|[^<=~])~[A-Z][A-Z0-9]+$/
   end
 
   defp inside_comment?(env) do
