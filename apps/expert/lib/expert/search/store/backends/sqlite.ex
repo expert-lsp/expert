@@ -603,14 +603,18 @@ defmodule Expert.Search.Store.Backends.Sqlite do
   end
 
   defp defs_constraint(:all), do: {[], []}
-  defp defs_constraint({:subject, key}), do: defs_constraint({:subjects, [key]})
-
   # Functions are stored as a module and a name and everything else whole. A
   # subject doesn't say which it is, so we look for both.
+  defp defs_constraint({:subject, key}) do
+    {module, name} = split_subject(key)
+
+    {["(module_id, name_id) IN (VALUES (#{@name_id}, #{@name_id}), (#{@name_id}, #{@name_id}))"],
+     [module, name, "", key]}
+  end
+
   defp defs_constraint({:subjects, keys}) do
     pairs = Enum.flat_map(keys, &[split_subject(&1), {"", &1}])
-    values = Enum.map_join(pairs, ", ", fn _pair -> "(#{@name_id}, #{@name_id})" end)
-    {["(module_id, name_id) IN (VALUES #{values})"], Enum.flat_map(pairs, &Tuple.to_list/1)}
+    {[in_pairs(pairs)], Enum.flat_map(pairs, &Tuple.to_list/1)}
   end
 
   defp defs_constraint({:prefix, prefix}), do: prefix_constraint(prefix)
@@ -651,11 +655,10 @@ defmodule Expert.Search.Store.Backends.Sqlite do
 
   defp refs_constraint({:subjects, keys}) do
     pairs = Enum.map(keys, &split_subject/1)
-    values = Enum.map_join(pairs, ", ", fn _pair -> "(#{@name_id}, #{@name_id})" end)
     modules = Enum.map(keys, &(&1 <> "."))
 
     {[
-       "((module_id, name_id) IN (VALUES #{values}) OR module_id IN (SELECT id FROM names WHERE text IN (#{placeholders(modules)})))"
+       "(#{in_pairs(pairs)} OR module_id IN (SELECT id FROM names WHERE text IN (#{placeholders(modules)})))"
      ], Enum.flat_map(pairs, &Tuple.to_list/1) ++ modules}
   end
 
@@ -682,6 +685,17 @@ defmodule Expert.Search.Store.Backends.Sqlite do
       |> Enum.unzip()
 
     {["(" <> Enum.map_join(clauses, " OR ", &"(#{&1})") <> ")"], Enum.concat(args)}
+  end
+
+  defp in_pairs(pairs) do
+    """
+    (module_id, name_id) IN (
+      SELECT modules.id, names.id
+      FROM (VALUES #{row_placeholders(pairs, 2)}) AS pairs
+      JOIN names AS modules ON modules.text = pairs.column1
+      JOIN names ON names.text = pairs.column2
+    )
+    """
   end
 
   defp paths_constraint(paths),
