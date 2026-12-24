@@ -70,7 +70,7 @@ defmodule Expert.Provider.Handlers.CodeFoldingTest do
              range(7, 14),
              range(0, 15),
              range(9, 11),
-             range(1, 3),
+             comment_range(1, 3),
              comment_range(5, 6)
            ]
   end
@@ -392,7 +392,7 @@ defmodule Expert.Provider.Handlers.CodeFoldingTest do
       ranges = fold(source)
 
       assert range(0, 4) in ranges
-      assert range(1, 3) in ranges
+      assert comment_range(1, 3) in ranges
     end
 
     test "folds a multi-line @doc heredoc" do
@@ -406,7 +406,59 @@ defmodule Expert.Provider.Handlers.CodeFoldingTest do
       end
       """
 
-      assert range(1, 3) in fold(source)
+      assert comment_range(1, 3) in fold(source)
+    end
+
+    test "folds a multi-line @typedoc heredoc" do
+      source = """
+      defmodule Foo do
+        @typedoc \"\"\"
+        Type doc.
+        More content.
+        \"\"\"
+        @type t :: atom()
+      end
+      """
+
+      assert comment_range(1, 3) in fold(source)
+    end
+
+    test "folds an interpolated @doc heredoc" do
+      source = ~S'''
+      @doc """
+      Function doc.
+      #{content}
+      """
+      '''
+
+      assert fold(source) == [comment_range(0, 2)]
+    end
+
+    test "folds a @doc sigil" do
+      source = ~S'''
+      @doc ~S"""
+      Function doc.
+      More content.
+      """
+      '''
+
+      assert fold(source) == [comment_range(0, 2)]
+    end
+
+    test "folds a @doc built from several strings" do
+      source = ~S'''
+      @doc "Function doc." <>
+             """
+             More content.
+             """
+      '''
+
+      assert fold(source) == [comment_range(0, 2)]
+    end
+
+    test "does not fold a single-line @doc" do
+      assert fold("@doc \"Function doc.\"\n") == []
+      assert fold("@doc false\n") == []
     end
 
     test "folds an inline heredoc string" do
