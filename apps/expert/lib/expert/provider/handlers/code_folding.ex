@@ -37,8 +37,13 @@ defmodule Expert.Provider.Handlers.CodeFolding do
 
   defp ranges_from(document, ast, comments) do
     {_, {blocks, strings}} =
-      Macro.prewalk(ast, {[], []}, fn node, {blocks, strings} ->
-        {node, {collect_block_range(node, blocks), collect_string_range(node, strings)}}
+      Macro.prewalk(ast, {[], []}, fn
+        {:@, _, [{name, _, [_]}]} = node, {blocks, strings}
+        when name in [:doc, :moduledoc, :typedoc] ->
+          {nil, {blocks, collect_node_range(node, FoldingRangeKind.comment(), strings)}}
+
+        node, {blocks, strings} ->
+          {node, {collect_block_range(node, blocks), collect_string_range(node, strings)}}
       end)
 
     block_ranges =
@@ -174,15 +179,8 @@ defmodule Expert.Provider.Handlers.CodeFolding do
        do: collect_string(meta, str, acc)
 
   defp collect_string_range({{:., _, [List, :to_charlist]}, meta, _args} = node, acc)
-       when is_list(meta) do
-    case Sourceror.get_range(node) do
-      %{start: start_position, end: end_position} ->
-        prepend_string_range(start_position[:line], end_position[:line], acc)
-
-      nil ->
-        acc
-    end
-  end
+       when is_list(meta),
+       do: collect_node_range(node, nil, acc)
 
   defp collect_string_range({sigil, meta, [{:<<>>, _, [str]}, _mods]}, acc)
        when is_atom(sigil) and is_binary(str) and is_list(meta) do
@@ -194,6 +192,16 @@ defmodule Expert.Provider.Handlers.CodeFolding do
   end
 
   defp collect_string_range(_node, acc), do: acc
+
+  defp collect_node_range(node, kind, acc) do
+    case Sourceror.get_range(node) do
+      %{start: start_position, end: end_position} ->
+        prepend_string_range(start_position[:line], end_position[:line], kind, acc)
+
+      nil ->
+        acc
+    end
+  end
 
   defp collect_string(meta, str, acc) do
     start_line = Keyword.get(meta, :line)
@@ -207,22 +215,22 @@ defmodule Expert.Provider.Handlers.CodeFolding do
           acc
 
         delimiter in ["\"\"\"", "'''"] ->
-          prepend_string_range(start_line, start_line + newlines + 1, acc)
+          prepend_string_range(start_line, start_line + newlines + 1, nil, acc)
 
         true ->
-          prepend_string_range(start_line, start_line + newlines, acc)
+          prepend_string_range(start_line, start_line + newlines, nil, acc)
       end
     else
       acc
     end
   end
 
-  defp prepend_string_range(open_line, close_line, acc) do
+  defp prepend_string_range(open_line, close_line, kind, acc) do
     start_line = open_line - 1
     end_line = close_line - 2
 
     if end_line > start_line do
-      [%Structures.FoldingRange{start_line: start_line, end_line: end_line} | acc]
+      [%Structures.FoldingRange{start_line: start_line, end_line: end_line, kind: kind} | acc]
     else
       acc
     end
