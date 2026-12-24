@@ -808,6 +808,21 @@ defmodule Expert.CodeIntelligence.Completion.Translations.MacroTest do
       assert apply_completion(completion) =~ "Macros.macro_add(${1:a}, ${2:b})"
     end
 
+    test "shows the summary of a macro", %{project: project} do
+      source = ~q[
+        require Integer
+
+        Integer.is_od|
+      ]
+
+      assert {:ok, completion} =
+               project
+               |> complete(source)
+               |> fetch_completion(kind: CompletionItemKind.function())
+
+      assert completion.documentation.value =~ "Determines if `integer` is odd."
+    end
+
     test "completes imported macros in locals_without_parens with a specific arity",
          %{project: project} do
       source = ~q[

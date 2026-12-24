@@ -287,7 +287,9 @@ defmodule Expert.Search.Indexer.Analysis.Imports do
 
   defp function_and_arities_for_module(module, :sigils, exports) do
     ProcessCache.trans({module, :info, :sigils}, fn ->
-      for {name, arity} <- exports.functions, sigil?(name, arity), do: {name, arity}
+      for {name, arity} <- exports.functions ++ exports.macros,
+          sigil?(name, arity),
+          do: {name, arity}
     end)
   end
 
@@ -295,9 +297,7 @@ defmodule Expert.Search.Indexer.Analysis.Imports do
     ProcessCache.trans({module, :info, type}, fn ->
       exports
       |> Map.fetch!(type)
-      |> Enum.reject(fn {name, arity} ->
-        String.starts_with?(name, "_") or sigil?(name, arity)
-      end)
+      |> Enum.reject(fn {name, _arity} -> String.starts_with?(name, "_") end)
     end)
   end
 
