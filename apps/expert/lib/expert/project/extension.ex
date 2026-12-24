@@ -190,14 +190,19 @@ defmodule Expert.Project.Extension do
   end
 
   # The handlers of an earlier build can finish last, and only the latest results matter.
-  defp report(%State{reported: reported} = state, {:did_compile, started}, handler, diagnostics)
-       when started >= reported do
+  defp report(
+         %State{reported: reported} = state,
+         {:did_compile, build, started},
+         handler,
+         diagnostics
+       )
+       when build >= reported do
     if diagnostics do
       diagnostics = Map.reject(diagnostics, fn {uri, _diagnostics} -> changed?(uri, started) end)
       replace_compile_diagnostics(state, handler, diagnostics)
     end
 
-    %State{state | reported: started}
+    %State{state | reported: build}
   end
 
   defp report(%State{} = state, {_facet, %Document{uri: uri} = document}, handler, diagnostics)
@@ -263,7 +268,8 @@ defmodule Expert.Project.Extension do
         storage_path: storage_path
       })
 
-    call(state, {:did_compile, System.os_time()}, compile_handlers(state), request)
+    build = System.unique_integer([:monotonic, :positive])
+    call(state, {:did_compile, build, System.os_time()}, compile_handlers(state), request)
   end
 
   defp compile_handlers(%State{config: config}) do
@@ -344,7 +350,7 @@ defmodule Expert.Project.Extension do
     for %{"handler" => {module, function, 1}} <- registrations, do: {module, function}
   end
 
-  defp diagnostics({:did_compile, _started}, %{diagnostics: diagnostics}, app) do
+  defp diagnostics({:did_compile, _build, _started}, %{diagnostics: diagnostics}, app) do
     for {path, diagnostics} <- Enum.group_by(diagnostics, & &1.path),
         {:ok, text} <- [File.read(path)],
         into: %{} do
