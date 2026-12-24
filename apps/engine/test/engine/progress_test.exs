@@ -10,7 +10,7 @@ defmodule Engine.ProgressTest do
 
     # Mock erpc_call for begin and report
     patch(Dispatch, :erpc_call, fn
-      Expert.Progress, :begin, [title, opts] ->
+      Expert.Progress, :begin, [title, [{:owner, ^test_pid} | opts]] ->
         token = System.unique_integer([:positive])
         send(test_pid, {:begin, token, title, opts})
         {:ok, token}

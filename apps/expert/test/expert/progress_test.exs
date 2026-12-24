@@ -28,6 +28,8 @@ defmodule Expert.ProgressTest do
 
     on_exit(fn -> Process.exit(lsp, :kill) end)
 
+    start_supervised!(Progress)
+
     :ok
   end
 
@@ -105,6 +107,60 @@ defmodule Expert.ProgressTest do
       assert %Structures.WorkDoneProgressEnd{} = params.value
       assert params.value.message == "Done!"
       assert params.value.kind == "end"
+    end
+  end
+
+  describe "the owner of a progress" do
+    test "ends the progress when it exits" do
+      test_pid = self()
+
+      owner =
+        spawn(fn ->
+          send(test_pid, Progress.begin("Indexing"))
+          Process.sleep(:infinity)
+        end)
+
+      assert_receive {:ok, token}
+      assert_receive {:notify, %Notifications.DollarProgress{params: %{value: %{kind: "begin"}}}}
+
+      Process.exit(owner, :kill)
+
+      assert_receive {:notify, %Notifications.DollarProgress{params: params}}
+      assert params.token == token
+      assert params.value.kind == "end"
+    end
+
+    test "is the process given as :owner" do
+      owner = spawn(fn -> Process.sleep(:infinity) end)
+
+      spawn(fn -> Progress.begin("Building", owner: owner) end)
+
+      assert_receive {:notify, %Notifications.DollarProgress{params: %{value: %{kind: "begin"}}}}
+      refute_receive {:notify, %Notifications.DollarProgress{params: %{value: %{kind: "end"}}}}
+
+      Process.exit(owner, :kill)
+
+      assert_receive {:notify, %Notifications.DollarProgress{params: %{value: %{kind: "end"}}}}
+    end
+
+    test "does not end a completed progress again" do
+      test_pid = self()
+
+      owner =
+        spawn(fn ->
+          {:ok, token} = Progress.begin("Indexing")
+          send(test_pid, Progress.complete(token))
+          Process.sleep(:infinity)
+        end)
+
+      assert_receive :ok
+      assert_receive {:notify, %Notifications.DollarProgress{params: %{value: %{kind: "end"}}}}
+
+      ref = Process.monitor(owner)
+      Process.exit(owner, :kill)
+
+      assert_receive {:DOWN, ^ref, :process, ^owner, :killed}
+      refute_receive {:notify, %Notifications.DollarProgress{params: %{value: %{kind: "end"}}}}
     end
   end
 

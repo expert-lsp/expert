@@ -103,6 +103,7 @@ defmodule Expert.EngineNode do
             {:error, reason} ->
               IO.puts("error starting node: #{inspect(reason)}")
               IO.puts("error starting node:\n #{inspect(reason)}")
+              System.halt(1)
           end
         end
 
@@ -274,14 +275,10 @@ defmodule Expert.EngineNode do
     GenServer.start_link(__MODULE__, state, name: name(project))
   end
 
-  @start_timeout 6_000
-
   defp start_node(project, paths, opts) do
-    timeout = Expert.Port.path_discovery_timeout() + @start_timeout + 500
-
     project
     |> name()
-    |> GenServer.call({:start, paths, opts}, timeout)
+    |> GenServer.call({:start, paths, opts}, :infinity)
   end
 
   @impl GenServer
@@ -293,7 +290,6 @@ defmodule Expert.EngineNode do
   @impl true
   def handle_call({:start, paths, opts}, from, %State{} = state) do
     :ok = :net_kernel.monitor_nodes(true, node_type: :all)
-    Process.send_after(self(), :maybe_start_timeout, @start_timeout)
 
     case State.start(state, paths, from, opts) do
       {:ok, state} ->
@@ -314,17 +310,6 @@ defmodule Expert.EngineNode do
   def handle_info({:nodeup, node, _}, %State{} = state) do
     state = State.on_nodeup(state, node)
     {:noreply, state}
-  end
-
-  @impl true
-  def handle_info(:maybe_start_timeout, %State{status: :started} = state) do
-    {:noreply, state}
-  end
-
-  @impl true
-  def handle_info(:maybe_start_timeout, %State{} = state) do
-    GenServer.reply(state.started_by, {:error, :start_timeout})
-    {:stop, :start_timeout, nil}
   end
 
   @impl true

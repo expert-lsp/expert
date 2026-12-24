@@ -49,6 +49,11 @@ defmodule Expert.Configuration.Support do
       :text_document,
       :signature_help
     ],
+    document_changes: [
+      :workspace,
+      :workspace_edit,
+      :document_changes
+    ],
     work_done_progress: [
       :window,
       :work_done_progress
@@ -71,6 +76,7 @@ defmodule Expert.Configuration.Support do
             deprecated: false,
             tags: false,
             signature_help: false,
+            document_changes: false,
             work_done_progress: false,
             show_message: false,
             workspace_configuration: false

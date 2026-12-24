@@ -12,6 +12,18 @@ defmodule Expert.CodeIntelligence.Completion.Translations.MacroTest do
       assert completion.label == "do/end block"
     end
 
+    test "do/end after a parenthesized call", %{project: project} do
+      assert [completion] = complete(project, "def my_thing() do|")
+      assert apply_completion(completion) == "def my_thing() do\n  $0\nend"
+      assert completion.label == "do/end block"
+    end
+
+    test "do/end after a parenthesized call when the last token is 'd'", %{project: project} do
+      assert [completion] = complete(project, "def my_thing() d|")
+      assert apply_completion(completion) == "def my_thing() do\n  $0\nend"
+      assert completion.label == "do/end block"
+    end
+
     test "do/end excluded when prefixed by an operator", %{project: project} do
       assert {:error, :not_found} =
                project
