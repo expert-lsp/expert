@@ -386,6 +386,33 @@ defmodule Engine.MixReloadTest do
     assert linted.settings == %{"lint" => [did_save: false], "credo" => false}
   end
 
+  if Version.match?(System.version(), ">= 1.18.0") do
+    test "a compile by another OS process reloads the changed module", %{root: root} do
+      path = write(root, "lib/example.ex", "defmodule SavedReload.Example do\nend")
+      context = start_project(root)
+      project = context.project
+      assert [] = initial_build(context)
+      EngineApi.register_listener(project, self(), [module_updated()])
+      File.write!(path, "defmodule SavedReload.Example do\n def added, do: :ok\nend")
+      build_path = Path.join(Project.versioned_build_path(project), "test")
+
+      port =
+        Expert.Port.open_elixir(project,
+          args: ["-S", "mix", "compile"],
+          env: [{"MIX_ENV", "test"}, {"MIX_BUILD_PATH", build_path}]
+        )
+
+      assert_receive {^port, {:exit_status, 0}}, 15_000
+      assert_receive module_updated(name: SavedReload.Example, functions: [added: 0])
+
+      assert EngineApi.call(project, Kernel, :function_exported?, [
+               SavedReload.Example,
+               :added,
+               0
+             ])
+    end
+  end
+
   defp open_dependent(root) do
     source = """
     defmodule Dependent do
