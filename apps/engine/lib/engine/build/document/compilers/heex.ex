@@ -47,6 +47,7 @@ defmodule Engine.Build.Document.Compilers.HEEx do
     opts = [
       source: source,
       file: document.path,
+      line: 1,
       caller: __ENV__,
       engine: Phoenix.LiveView.TagEngine,
       subengine: Phoenix.LiveView.Engine,
@@ -71,7 +72,8 @@ defmodule Engine.Build.Document.Compilers.HEEx do
        when error_struct in [
               SyntaxError,
               TokenMissingError,
-              Phoenix.LiveView.Tokenizer.ParseError
+              Phoenix.LiveView.Tokenizer.ParseError,
+              Phoenix.LiveView.TagEngine.Tokenizer.ParseError
             ] do
     position = {error.line, error.column}
     Diagnostic.new(document.uri, position, error.description, :error, "HEEx")
