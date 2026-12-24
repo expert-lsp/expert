@@ -90,7 +90,8 @@ defmodule Engine.BuildTest do
       {:ok, project} = with_project(:project_metadata)
 
       EngineApi.schedule_compile(project, true)
-      assert_receive module_updated(name: ProjectMetadata, functions: functions)
+      assert_receive project_compiled(status: :success), @project_compile_timeout
+      assert_received module_updated(name: ProjectMetadata, functions: functions)
 
       assert {:zero_arity, 0} in functions
       assert {:one_arity, 1} in functions
