@@ -273,6 +273,7 @@ defmodule Expert.Project.ExtensionsTest do
       })
 
       build(project, [mix_project(project)])
+      assert_receive {:open, _request}
       %{uri: uri} = document = open(project, "lib/edit.ex", "")
       assert_receive {:open, %{uri: ^uri}}
       Extensions.notify(project, :did_change, document)
