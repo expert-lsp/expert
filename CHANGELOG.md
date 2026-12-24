@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.2.7](https://github.com/expert-lsp/expert/compare/v0.2.6...v0.2.7) (2026-12-24)
+
+
+### Features
+
+* implement remaining folding ranges ([#1109](https://github.com/expert-lsp/expert/issues/1109)) ([6f7ec48](https://github.com/expert-lsp/expert/commit/6f7ec48db2ad9a230eac8ec2c7350bac6b3f926d))
+* **indexer:** skip gitignored files when indexing project sources ([#1088](https://github.com/expert-lsp/expert/issues/1088)) ([83b6f5d](https://github.com/expert-lsp/expert/commit/83b6f5d893af7cddd66aca02a93e2348a73131e8))
+* optional compilation ([#1089](https://github.com/expert-lsp/expert/issues/1089)) ([dafd162](https://github.com/expert-lsp/expert/commit/dafd162ce803421a6d5f3db1aa899e83a59f35d3))
+
+
+### Bug Fixes
+
+* adjust sigil detection ([#1092](https://github.com/expert-lsp/expert/issues/1092)) ([713c2ab](https://github.com/expert-lsp/expert/commit/713c2abe96e394e11631bf65d8298429af0e0fca))
+* completion on lines with multibyte characters ([#1075](https://github.com/expert-lsp/expert/issues/1075)) ([37861e5](https://github.com/expert-lsp/expert/commit/37861e5d34392dc6efdd9fb4bccc553dea89c733))
+* **deps:** bump dependencies and support LiveView 1.2 in the HEEx compiler ([#1099](https://github.com/expert-lsp/expert/issues/1099)) ([9fee8c5](https://github.com/expert-lsp/expert/commit/9fee8c52080f439775f863434b73e9aeacd0ce1f))
+* **expert:** don't force a recompile on an empty index ([#1078](https://github.com/expert-lsp/expert/issues/1078)) ([f862778](https://github.com/expert-lsp/expert/commit/f8627781758640876618ea7e9c9babe8d847e248))
+* **expert:** handle block keyword and capture argument contexts in completion ([#1093](https://github.com/expert-lsp/expert/issues/1093)) ([ba052a2](https://github.com/expert-lsp/expert/commit/ba052a258a2dc4b516538e1f54b5857752a22e83))
+* **expert:** stop rebuilding the whole index on every refresh ([#1086](https://github.com/expert-lsp/expert/issues/1086)) ([c86f17a](https://github.com/expert-lsp/expert/commit/c86f17a88a733b9b86ec27f89ac293b8e6873121))
+* remove timeout for engine boot ([#1095](https://github.com/expert-lsp/expert/issues/1095)) ([8fa9fdd](https://github.com/expert-lsp/expert/commit/8fa9fdddf24f5728ce2f166a3204dbacca46ff5f))
+* resolve multi-letter sigils without compiled beam files ([#1107](https://github.com/expert-lsp/expert/issues/1107)) ([e0b9ec1](https://github.com/expert-lsp/expert/commit/e0b9ec14fcda478a33fc88379c5ec295a5f8d302))
+* start no shell for launches without --stdio ([#1070](https://github.com/expert-lsp/expert/issues/1070)) ([ceda26e](https://github.com/expert-lsp/expert/commit/ceda26e56ef699eb6ede909ad2fd0ab380521050))
+* stop changing user deps files ([#1083](https://github.com/expert-lsp/expert/issues/1083)) ([df7a69e](https://github.com/expert-lsp/expert/commit/df7a69e848113a2453a8bcc0f4367f1a779d08aa))
+
+
+### Performance Improvements
+
+* **expert:** leave unread clauses encoded when reading debug info ([#1071](https://github.com/expert-lsp/expert/issues/1071)) ([d2bc1ec](https://github.com/expert-lsp/expert/commit/d2bc1ec3a5ed641f416e65ff9532ac901e94f4d0))
+* **expert:** use SQLite instead of fuzzy ([#1090](https://github.com/expert-lsp/expert/issues/1090)) ([b665ddf](https://github.com/expert-lsp/expert/commit/b665ddfa7950a0de35ced5d2b2c9b294bb0ec8e3))
+* improve completion performance in large files ([#1058](https://github.com/expert-lsp/expert/issues/1058)) ([9ccf498](https://github.com/expert-lsp/expert/commit/9ccf49869b4f012770fc7a09029296be2cd21658))
+* **indexer:** optimize path containment and excluded directory filtering ([#1087](https://github.com/expert-lsp/expert/issues/1087)) ([2b223a8](https://github.com/expert-lsp/expert/commit/2b223a83dc2100b7bf587e168b69d09a7a8d2a17))
+* warmup index before the engine starts ([#1079](https://github.com/expert-lsp/expert/issues/1079)) ([3bb6fd8](https://github.com/expert-lsp/expert/commit/3bb6fd8d2c1aba751b83279781f9035dded1b16e))
+
 ## [0.2.6](https://github.com/expert-lsp/expert/compare/v0.2.5...v0.2.6) (2026-12-08)
 
 
