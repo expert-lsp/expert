@@ -814,9 +814,9 @@ The result is one of:
   `:range` field is the range of the identifier, which defaults to the range
   of `:identifier`. Where `:identifier` is `nil`, the `:range` field is the
   only range.
-- `%{delegate: %{source: source}}` - the identifier resolves in the Elixir
-  `source`, at the same line and character, as in
-  [Delegating completion](#delegating-completion)
+- `%{delegate: %{source: source}}` - in a template, the code under the cursor
+  is Elixir code in `source`, at the same line and character. See
+  [Delegating to Elixir source](#delegating-to-elixir-source).
 - `nil` - no answer
 
 An entity is a map with these fields:
@@ -834,6 +834,31 @@ Modules and structs MUST NOT have `:name` or `:arity`.
 %{kind: :struct, module: MyApp.Accounts.User}
 %{kind: :type, module: MyApp.Accounts.User, name: :t, arity: 0}
 ```
+
+#### Delegating to Elixir source
+
+In a template, the code under the cursor is Elixir code inside another
+language. A delegation gives that code as Elixir source, under the rules of
+[Delegating completion](#delegating-completion) for positions. The cursor is
+then also read in the source, as in any Elixir source:
+
+- The identifier resolves in the source, with the resolve handlers of its
+  calls.
+- The hovers, the definitions, and the signatures at the cursor include those
+  of the source: the results of the handlers of its calls, and the
+  documentation of their entries.
+
+With a handler that delegates the code of this template, hovering `where` shows
+"Filters the query.", the documentation of the entry in
+[Storage](#storage):
+
+```heex
+<p>{inspect(My.Query.from(User, where: true))}</p>
+```
+
+The requests of the handlers of the source have the source as `:source`. The
+source is not delegated again: after a delegation from one of its handlers,
+the identifier resolves as Elixir resolves it.
 
 ### References
 

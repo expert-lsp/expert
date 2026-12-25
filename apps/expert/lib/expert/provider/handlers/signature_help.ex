@@ -21,21 +21,23 @@ defmodule Expert.Provider.Handlers.SignatureHelp do
       ) do
     %Context{document: document, project: project} = context
 
-    elixir = EngineApi.signature_help(project, document, params.position)
-    integration = integration_signatures(project, document, params.position)
+    cursor = cursor(project, document, params.position)
 
-    {:ok, response(elixir, integration)}
+    {elixir_document, position} =
+      SemanticMetadata.delegated_source(cursor) || {document, params.position}
+
+    elixir = EngineApi.signature_help(project, elixir_document, position)
+
+    {:ok, response(elixir, SemanticMetadata.signature_help(cursor))}
   end
 
-  defp integration_signatures(project, document, position) do
+  defp cursor(project, document, position) do
     case Document.Store.fetch(document.uri, :analysis) do
       {:ok, _document, %Analysis{} = analysis} ->
-        project
-        |> SemanticMetadata.cursor(analysis, position)
-        |> SemanticMetadata.signature_help()
+        SemanticMetadata.cursor(project, analysis, position)
 
       _error ->
-        []
+        :error
     end
   end
 

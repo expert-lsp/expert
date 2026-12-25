@@ -16,9 +16,7 @@ defmodule Expert.Integrations.SemanticMetadata.Entity do
       {:entity, entity, range} ->
         {:ok, entity, range || Range.new(position, position)}
 
-      {:delegate, source} ->
-        {delegated, delegated_position} = Positions.delegated(analysis, source, position)
-
+      {:delegate, delegated, delegated_position} ->
         with {:ok, entity, range} <-
                EngineApi.resolve_entity(project, delegated, delegated_position),
              do:

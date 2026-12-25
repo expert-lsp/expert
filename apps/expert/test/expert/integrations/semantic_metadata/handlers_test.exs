@@ -554,6 +554,33 @@ defmodule Expert.Integrations.SemanticMetadata.HandlersTest do
 
       assert [{"Language hover", _range}] = hover(project, "na|me = 1")
     end
+
+    test "calls the resolve handlers of a call only to resolve it", %{project: project} do
+      call = unique_module("Call")
+
+      put_documents(project, [
+        query_document(
+          expert: %{facets: %{hover: [{call, :hover, 1}], resolve: [{call, :resolve, 1}]}}
+        )
+      ])
+
+      test_pid = self()
+
+      stub_handler_calls(fn
+        ^project, ^call, :hover, [_request] -> "Call hover"
+        ^project, ^call, :resolve, [_request] -> send(test_pid, :resolved)
+      end)
+
+      source = "My.Query.from(user in Account, where: coal|esce(user.name, 0))"
+
+      assert [{"Call hover", range}, {"Returns the first non-null value.", range}] =
+               hover(project, source)
+
+      refute_received :resolved
+
+      assert :ignore = resolve(project, source)
+      assert_received :resolved
+    end
   end
 
   describe "the sigil of a request" do
@@ -673,6 +700,141 @@ defmodule Expert.Integrations.SemanticMetadata.HandlersTest do
       end)
 
       assert :ignore = resolve(project, @source)
+    end
+  end
+
+  describe "the Elixir source that a resolve handler delegates to" do
+    @source ~S'x = ~H"<p>👍🏽{My.Query.from(user in Account, where: coal|esce(user.name, 0))}</p>"'
+
+    setup do
+      start_supervised!(Expert.Application.document_store_child_spec())
+      :ok
+    end
+
+    test "has the hovers of its calls at their range in the document", %{project: project} do
+      call = unique_module("Call")
+
+      put_documents(project, [
+        sigil_document(resolve: [{SigilHandler, :resolve, 1}]),
+        query_document(expert: %{facets: %{hover: [{call, :hover, 1}]}})
+      ])
+
+      stub_handler_calls(fn
+        _project, SigilHandler, :resolve, [request] -> delegate_code(request)
+        _project, ^call, :hover, [%{language_id: "elixir"}] -> "Call hover"
+      end)
+
+      assert [{"Call hover", range}, {"Returns the first non-null value.", range}] =
+               hover(project, @source)
+
+      assert {range.start.character, range.end.character} == {51, 59}
+    end
+
+    @tag :tmp_dir
+    test "has the definitions of its calls", %{project: project, tmp_dir: tmp_dir} do
+      call = unique_module("Call")
+      path = Path.join(tmp_dir, "api.ex")
+      File.write!(path, "defmodule My.Query.API do\n  def coalesce(a, b), do: a || b\nend\n")
+
+      put_documents(project, [
+        sigil_document(resolve: [{SigilHandler, :resolve, 1}]),
+        query_document(expert: %{facets: %{definition: [{call, :definition, 1}]}})
+      ])
+
+      range = %{start: %{line: 2, character: 7}, end: %{line: 2, character: 15}}
+
+      stub_handler_calls(fn
+        _project, SigilHandler, :resolve, [request] -> delegate_code(request)
+        _project, ^call, :definition, [_request] -> [%{path: path, range: range}]
+      end)
+
+      assert [%Location{} = location] = definition(project, @source)
+      assert Location.uri(location) == Document.Path.ensure_uri(path)
+    end
+
+    test "resolves with the handlers of its calls at their range in the document", %{
+      project: project
+    } do
+      call = unique_module("Call")
+      entity = %{kind: :function, module: My.Query.API, name: :coalesce, arity: 2}
+
+      put_documents(project, [
+        sigil_document(resolve: [{SigilHandler, :resolve, 1}]),
+        query_document(expert: %{facets: %{resolve: [{call, :resolve, 1}]}})
+      ])
+
+      stub_handler_calls(fn
+        _project, SigilHandler, :resolve, [request] -> delegate_code(request)
+        _project, ^call, :resolve, [_request] -> %{entity: entity}
+      end)
+
+      assert {:entity, {:call, My.Query.API, :coalesce, 2}, range} = resolve(project, @source)
+      assert {range.start.character, range.end.character} == {51, 59}
+    end
+
+    test "has the signatures of its calls", %{project: project} do
+      call = unique_module("Call")
+
+      put_documents(project, [
+        sigil_document(resolve: [{SigilHandler, :resolve, 1}]),
+        query_document(expert: %{facets: %{signature_help: [{call, :signatures, 1}]}})
+      ])
+
+      stub_handler_calls(fn
+        _project, SigilHandler, :resolve, [request] -> delegate_code(request)
+        _project, ^call, :signatures, [_request] -> [%{label: "coalesce(value, fallback)"}]
+      end)
+
+      assert [%{label: "coalesce(value, fallback)"}] = signature_help(project, @source)
+    end
+
+    test "is left to Elixir where no handler of its calls resolves", %{project: project} do
+      put_documents(project, [sigil_document(resolve: [{SigilHandler, :resolve, 1}])])
+
+      stub_handler_calls(fn _project, SigilHandler, :resolve, [request] ->
+        delegate_code(request)
+      end)
+
+      assert {:delegate, %Ast.Analysis{document: delegated}, position} = resolve(project, @source)
+      refute Document.to_string(delegated) =~ "~H"
+      assert position.character == 56
+    end
+
+    test "is the document that Elixir reads signatures from", %{project: project} do
+      put_documents(project, [sigil_document(resolve: [{SigilHandler, :resolve, 1}])])
+
+      stub_handler_calls(fn _project, SigilHandler, :resolve, [request] ->
+        delegate_code(request)
+      end)
+
+      assert {%Document{} = delegated, position} = delegated_source(project, @source)
+      refute Document.to_string(delegated) =~ "~H"
+      assert position.character == 56
+      assert nil == delegated_source(project, "My.Query.from(user in Account, where: |)")
+    end
+
+    test "is not delegated again", %{project: project} do
+      handler = unique_module("Delegating")
+      put_documents(project, [language_document("elixir", resolve: [{handler, :resolve, 1}])])
+
+      test_pid = self()
+
+      stub_handler_calls(fn _project, ^handler, :resolve, [request] ->
+        send(test_pid, :called)
+        %{delegate: %{source: request.source}}
+      end)
+
+      assert {:delegate, _delegated, _position} = resolve(project, "fo|o")
+
+      assert_received :called
+      assert_received :called
+      refute_received :called
+    end
+
+    # Keeps the code of the template at its codepoint columns, as a handler of the sigil does.
+    defp delegate_code(%{source: source}) do
+      blank = &String.duplicate(" ", length(String.to_charlist(&1)))
+      %{delegate: %{source: String.replace(source, [~S(~H"<p>👍🏽{), ~S(}</p>")], blank)}}
     end
   end
 
