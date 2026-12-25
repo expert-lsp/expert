@@ -58,8 +58,7 @@ defmodule Expert.Search.Indexer.Source.Reducer do
 
   def built_imported_calls(%Analysis{} = analysis, project) do
     for module <- defined_modules(analysis),
-        {file, calls} <- [ModuleRegistry.imported_calls(project, module)],
-        file == analysis.document.path,
+        calls = ModuleRegistry.imported_calls(project, module, analysis.document.path),
         into: %{},
         do: {module, calls}
   end

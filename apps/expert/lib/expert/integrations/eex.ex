@@ -12,19 +12,28 @@ defmodule Expert.Integrations.EEx do
       scopes: %{
         eex: %{
           entries: [],
-          handlers: [{"completion", {__MODULE__, :complete}}]
+          handlers: [
+            {"completion", {__MODULE__, :complete}},
+            {"resolve", {__MODULE__, :resolve}}
+          ]
         }
       }
     }
   end
 
-  def complete(%{source: source, position: position}) do
+  def complete(request) do
+    with nil <- delegate(request), do: %{mode: :override, items: [], incomplete?: false}
+  end
+
+  def resolve(request), do: delegate(request)
+
+  defp delegate(%{source: source, position: position}) do
     with {:ok, events} <- scan(source),
          {masked, spans} = mask(source, events),
          true <- Enum.any?(spans, &within?(position, &1)) do
       %{delegate: %{source: masked}}
     else
-      _ -> %{mode: :override, items: [], incomplete?: false}
+      _ -> nil
     end
   end
 

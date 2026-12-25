@@ -730,6 +730,17 @@ defmodule Expert.Integrations.SemanticMetadata.HandlersTest do
       assert {range.start.character, range.end.character} == {51, 59}
     end
 
+    test "is read where Elixir reads a comment or a string", %{project: project} do
+      put_documents(project, [query_document()])
+      tag = "<%= My.Query.from(user in Account, where: coal|esce(user.name, 0)) %>"
+
+      assert [{"Returns the first non-null value.", _range}] =
+               hover(project, "# Heading " <> tag, document: file_uri(project, "lib/page.eex"))
+
+      assert [{"Returns the first non-null value.", _range}] =
+               hover(project, "\"" <> tag <> "\"", document: file_uri(project, "lib/page.eex"))
+    end
+
     @tag :tmp_dir
     test "has the definitions of its calls", %{project: project, tmp_dir: tmp_dir} do
       call = unique_module("Call")
@@ -813,6 +824,16 @@ defmodule Expert.Integrations.SemanticMetadata.HandlersTest do
       assert nil == delegated_source(project, "My.Query.from(user in Account, where: |)")
     end
 
+    test "is the code of the tags of an EEx template", %{project: project} do
+      put_documents(project, [query_document()])
+      source = "<p>é</p><%= My.Query.from(user in Account, where: coal|esce(user.name, 0)) %>"
+
+      assert [{"Returns the first non-null value.", range}] =
+               hover(project, source, document: file_uri(project, "lib/page.eex"))
+
+      assert {range.start.character, range.end.character} == {51, 59}
+    end
+
     test "is not delegated again", %{project: project} do
       handler = unique_module("Delegating")
       put_documents(project, [language_document("elixir", resolve: [{handler, :resolve, 1}])])
@@ -835,6 +856,62 @@ defmodule Expert.Integrations.SemanticMetadata.HandlersTest do
     defp delegate_code(%{source: source}) do
       blank = &String.duplicate(" ", length(String.to_charlist(&1)))
       %{delegate: %{source: String.replace(source, [~S(~H"<p>👍🏽{), ~S(}</p>")], blank)}}
+    end
+  end
+
+  describe "a document that a module defines a function from" do
+    setup %{project: project, tmp_dir: tmp_dir} do
+      template = Path.join(tmp_dir, "hello.eex")
+
+      source_path = Path.join(tmp_dir, "mailer.ex")
+
+      metadata = %{
+        "module" => "Elixir.My.Mailer",
+        "beam_path" => Path.join(tmp_dir, "Elixir.My.Mailer.beam"),
+        "attributes" => [{"external_resource", template}],
+        "definitions" => [{{"hello", 1}, "def", [{"line", 5}, {"file", {template, 0}}], ""}]
+      }
+
+      environment = %{
+        aliases: %{["Query"] => "Elixir.My.Query", ["String"] => "Elixir.My.Query"},
+        imports: [{"Elixir.String", "upcase", 1}],
+        function: {"hello", 1}
+      }
+
+      File.write!(
+        Path.join(tmp_dir, "Elixir.My.Mailer.expert_info"),
+        :erlang.term_to_binary(%{
+          Forge.Path.normalize(source_path) => %{calls: [], environments: []},
+          Forge.Path.normalize(template) => %{calls: [], environments: [environment]}
+        })
+      )
+
+      Store.insert(project, Indexer.index(project, "", [], metadata, source_path))
+
+      {:ok, template: Document.Path.to_uri(template), environment: environment}
+    end
+
+    @tag :tmp_dir
+    test "sends the module, the function and the environment that the compiler read it in", %{
+      project: project,
+      template: template,
+      environment: environment
+    } do
+      handler = unique_module("Template")
+      put_documents(project, [language_document("eex", hover: [{handler, :hover, 1}])])
+      test_pid = self()
+
+      stub_handler_calls(fn _project, ^handler, :hover, [request] ->
+        send(test_pid, {:request, request})
+        nil
+      end)
+
+      assert [] = hover(project, "<p>|</p>", document: template)
+      assert_received {:request, request}
+      assert request.environments == [Map.put(environment, :module, "Elixir.My.Mailer")]
+
+      assert [] = hover(project, "<p>|</p>", document: file_uri(project, "lib/other.eex"))
+      assert_received {:request, %{environments: []}}
     end
   end
 
@@ -949,6 +1026,110 @@ defmodule Expert.Integrations.SemanticMetadata.HandlersTest do
 
       assert [] = SemanticMetadata.references(project, {:module, MyWeb.Page})
       refute_received :called
+    end
+
+    test "sends handlers the files that modules define functions from and the open ones", %{
+      project: project
+    } do
+      path = file_path(project, "page.html.heex")
+      File.write!(path, "<p>{MyWeb.Page.title()}</p>\n")
+      handler = unique_module("TemplateReferences")
+
+      put_documents(project, [
+        %{
+          contexts: [%{language_id: "phoenix-heex", scope: :markup}],
+          scopes: %{markup: %{entries: []}},
+          data: [expert: %{facets: %{references: [{handler, :references, 1}]}}]
+        }
+      ])
+
+      environment = %{
+        module: "Elixir.MyWeb.PageHTML",
+        function: {"page", 1},
+        aliases: %{},
+        imports: []
+      }
+
+      Store.insert(project, [
+        Forge.Search.Indexer.Entry.integration(
+          file_path(project, "page_html.ex"),
+          "semantic",
+          :environment,
+          Forge.Path.normalize(path),
+          environment
+        )
+      ])
+
+      test_pid = self()
+
+      stub_handler_calls(fn ^project, ^handler, :references, [request] ->
+        send(test_pid, {:request, request})
+        range = %{start: %{line: 1, character: 5}, end: %{line: 1, character: 15}}
+
+        for file <- request.files,
+            file.source =~ "MyWeb.Page",
+            do: %{path: file.path, range: range}
+      end)
+
+      assert [%Location{range: range} = location] =
+               SemanticMetadata.references(project, {:module, MyWeb.Page})
+
+      assert Location.uri(location) == Document.Path.ensure_uri(path)
+      assert {range.start.character, range.end.character} == {5, 15}
+
+      assert_received {:request, %{entity: %{kind: :module, module: MyWeb.Page}, files: [file]}}
+
+      assert %{language_id: "phoenix-heex", sigils: [], environments: [^environment]} = file
+      assert Forge.Path.normalize(file.path) == Forge.Path.normalize(path)
+      assert file.source == "<p>{MyWeb.Page.title()}</p>\n"
+      refute Map.has_key?(file, :calls)
+
+      uri = Document.Path.ensure_uri(path)
+      Document.Store.open(uri, "edited", 2, "phoenix-heex")
+      assert [] == SemanticMetadata.references(project, {:module, MyWeb.Page})
+      assert_received {:request, %{files: [%{source: "edited"}]}}
+      Document.Store.close(uri)
+      File.rm!(path)
+      assert [] == SemanticMetadata.references(project, {:module, MyWeb.Page})
+      refute_received {:request, _}
+    end
+
+    test "sends handlers the sigils of their contexts with the environment at each", %{
+      project: project
+    } do
+      path = file_path(project, "card.ex")
+      source = "defmodule Card do\n  import Foo\n  def card(assigns), do: ~H\"<.x />\"\nend\n"
+      File.write!(path, source)
+      index_source(project, path, source)
+      handler = unique_module("SigilReferences")
+
+      put_documents(project, [
+        Map.put(sigil_document([]), :data,
+          expert: %{facets: %{references: [{handler, :references, 1}]}}
+        )
+      ])
+
+      patch(EngineApi, :cursor_env, fn _project, _document, _position ->
+        %{module: "Elixir.Card", aliases: %{}, imports: []}
+      end)
+
+      test_pid = self()
+
+      stub_handler_calls(fn ^project, ^handler, :references, [request] ->
+        send(test_pid, {:request, request})
+        []
+      end)
+
+      assert [] = SemanticMetadata.references(project, {:module, MyWeb.Page})
+
+      assert_received {:request,
+                       %{files: [%{path: request_path, language_id: "elixir", sigils: [sigil]}]}}
+
+      assert Forge.Path.normalize(request_path) == Forge.Path.normalize(path)
+      assert sigil.name == "H"
+      assert {sigil.content.start.line, sigil.content.start.character} == {3, 29}
+
+      assert sigil.environment == %{module: "Elixir.Card", aliases: %{}, imports: []}
     end
 
     test "calls no handler without a document that registers one", %{project: project} do
@@ -1132,6 +1313,14 @@ defmodule Expert.Integrations.SemanticMetadata.HandlersTest do
 
       source =
         "<% import My.Query, only: [from: 2] %>\n<% # users %><%= from user in User, where: coal| %>"
+
+      assert [%CompletionItem{label: "coalesce(arg1, arg2)"}] =
+               CompletionCase.complete(project, source, path: "lib/query.eex")
+    end
+
+    test "completes the EEx tag on a line that Elixir reads as a comment", %{project: project} do
+      put_documents(project, [query_document([])])
+      source = "# users <%= My.Query.from(user in User, where: coal| %>"
 
       assert [%CompletionItem{label: "coalesce(arg1, arg2)"}] =
                CompletionCase.complete(project, source, path: "lib/query.eex")

@@ -229,8 +229,8 @@ defmodule Expert.Search.Indexer.SourceTest do
     calls = [{3, 5, "Elixir.SourceTest.Helpers", "helper", 1}]
 
     File.write!(
-      Path.join(tmp_dir, "Elixir.SourceTest.Caller.imported_calls"),
-      :erlang.term_to_binary({path, calls})
+      Path.join(tmp_dir, "Elixir.SourceTest.Caller.expert_info"),
+      :erlang.term_to_binary(%{Forge.Path.normalize(path) => %{calls: calls, environments: []}})
     )
 
     beam_path = Path.join(tmp_dir, "Elixir.SourceTest.Caller.beam")

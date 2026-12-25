@@ -8,6 +8,7 @@ defmodule Expert.Integrations.SemanticMetadata do
   alias Expert.Integrations.SemanticMetadata.Handlers
   alias Expert.Integrations.SemanticMetadata.Indexer
   alias Expert.Integrations.SemanticMetadata.Positions
+  alias Expert.Integrations.SemanticMetadata.Source
   alias Expert.Search.Store
   alias Expert.Search.Subject
   alias Forge.Ast
@@ -91,7 +92,7 @@ defmodule Expert.Integrations.SemanticMetadata do
   defp cursor_at(project, analysis, position) do
     with {:ok, [_ | _] = documents, cursor_path} <- documents_at(project, analysis, position),
          {:ok, env} <- Env.new(project, analysis, position),
-         false <- Env.in_context?(env, :comment) or Env.in_context?(env, :string),
+         false <- CursorScope.in_context?(env, [:comment, :string]),
          [_ | _] = scopes <- CursorScope.at(env, cursor_path, documents) do
       {identifier, range} = identifier_at(env)
 
@@ -163,7 +164,7 @@ defmodule Expert.Integrations.SemanticMetadata do
       calls = context_calls(project, documents)
 
       for document <- documents,
-          [_ | _] = files <- [calls_of(calls, document)],
+          [_ | _] = files <- [files(project, document, calls)],
           handlers = Handlers.document_handlers(document, :references),
           location <- Handlers.references(handlers, project, entity, files),
           do: location
@@ -197,6 +198,14 @@ defmodule Expert.Integrations.SemanticMetadata do
       {:ok, entries} -> Enum.group_by(entries, &Map.fetch!(subjects, &1.subject))
       _error -> %{}
     end
+  end
+
+  # A file can match a call and a sigil, so we merge its two entries.
+  defp files(project, document, calls) do
+    (calls_of(calls, document) ++ Source.files(project, document))
+    |> Enum.group_by(& &1.path)
+    |> Enum.sort()
+    |> Enum.map(fn {_path, entries} -> Enum.reduce(entries, &Map.merge/2) end)
   end
 
   defp calls_of(calls, document) do

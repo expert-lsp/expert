@@ -84,10 +84,18 @@ defmodule Expert.Search.Indexer.ModuleRegistryTest do
     file = Forge.Path.native("/lib/example.ex")
     beam_path = Path.join(tmp_dir, "Elixir.Example.beam")
 
-    File.write!(
-      Path.join(tmp_dir, "Elixir.Example.imported_calls"),
-      :erlang.term_to_binary({file, [{3, 5, "Elixir.Built", "called", 1}]})
-    )
+    template = Path.join(tmp_dir, "example.eex")
+    calls = [{3, 5, "Elixir.Built", "called", 1}]
+
+    info = %{
+      Forge.Path.normalize(file) => %{calls: calls, environments: []},
+      Forge.Path.normalize(template) => %{
+        calls: [{1, 1, "Elixir.Built", "other", 1}],
+        environments: []
+      }
+    }
+
+    File.write!(Path.join(tmp_dir, "Elixir.Example.expert_info"), :erlang.term_to_binary(info))
 
     ModuleRegistry.put(project, "Elixir.Example", beam_path, :example, [{"run", 0}])
 
@@ -99,11 +107,36 @@ defmodule Expert.Search.Indexer.ModuleRegistryTest do
       []
     )
 
-    assert {^file, %{{3, 5} => {"Elixir.Built", "called", 1}}} =
-             ModuleRegistry.imported_calls(project, Example)
+    assert ModuleRegistry.imported_calls(project, Example, file) ==
+             %{{3, 5} => {"Elixir.Built", "called", 1}}
 
-    assert ModuleRegistry.imported_calls(project, Untraced) == nil
-    assert ModuleRegistry.imported_calls(project, Unknown) == nil
+    assert ModuleRegistry.imported_calls(project, Example, template) ==
+             %{{1, 1} => {"Elixir.Built", "other", 1}}
+
+    assert ModuleRegistry.imported_calls(project, Example, Path.join(tmp_dir, "other.ex")) == nil
+
+    assert ModuleRegistry.imported_calls(project, Untraced, file) == nil
+    assert ModuleRegistry.imported_calls(project, Unknown, file) == nil
+  end
+
+  test "reads the environments of the files a module compiled code from", %{tmp_dir: tmp_dir} do
+    environment = %{aliases: %{}, imports: [{"Elixir.Built", "called", 1}], function: {"run", 1}}
+    hello = Forge.Path.normalize(Path.join(tmp_dir, "hello.eex"))
+    welcome = Forge.Path.normalize(Path.join(tmp_dir, "welcome.eex"))
+    again = %{environment | function: {"again", 1}}
+
+    info = %{
+      Forge.Path.normalize(Path.join(tmp_dir, "example.ex")) => %{calls: [], environments: []},
+      hello => %{calls: [], environments: [environment, again]},
+      welcome => %{calls: [], environments: [environment]}
+    }
+
+    File.write!(Path.join(tmp_dir, "Elixir.Example.expert_info"), :erlang.term_to_binary(info))
+
+    assert Enum.sort(ModuleRegistry.environments(Path.join(tmp_dir, "Elixir.Example.beam"))) ==
+             [{hello, again}, {hello, environment}, {welcome, environment}]
+
+    assert ModuleRegistry.environments(Path.join(tmp_dir, "Elixir.Untraced.beam")) == []
   end
 
   test "loads stored modules without creating their atoms", %{project: project} do

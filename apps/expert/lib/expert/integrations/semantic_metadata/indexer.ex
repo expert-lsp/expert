@@ -3,6 +3,7 @@ defmodule Expert.Integrations.SemanticMetadata.Indexer do
 
   alias Expert.Search.Indexer.BeamFile
   alias Expert.Search.Indexer.ETF
+  alias Expert.Search.Indexer.ModuleRegistry
   alias Forge.Search.Indexer.Entry
 
   @provider "semantic"
@@ -17,10 +18,30 @@ defmodule Expert.Integrations.SemanticMetadata.Indexer do
   def index(_project, beam, _exports, metadata, source_path) do
     module = Map.fetch!(metadata, "module")
 
-    for {document, index} <- Enum.with_index(documents(beam, metadata)),
-        entry <- entries(source_path, "#{module}/#{index}", document),
-        do: entry
+    documents =
+      for {document, index} <- Enum.with_index(documents(beam, metadata)),
+          entry <- entries(source_path, "#{module}/#{index}", document),
+          do: entry
+
+    environments =
+      for beam_path when is_binary(beam_path) <- [metadata["beam_path"]],
+          {path, env} <- ModuleRegistry.environments(beam_path),
+          do:
+            Entry.integration(
+              source_path,
+              @provider,
+              :environment,
+              path,
+              Map.put(env, :module, module)
+            )
+
+    documents ++ environments
   end
+
+  def environment_subject_prefix, do: Entry.integration_subject_prefix(@provider, :environment)
+
+  def environment_subject(path),
+    do: Entry.integration_subject(@provider, :environment, Forge.Path.normalize(path))
 
   def entries(source_path, key, document) do
     lookups =

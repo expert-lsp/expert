@@ -519,6 +519,11 @@ defmodule Expert.Search.Store.Backends.Sqlite do
     end)
   end
 
+  # A sigil can be imported from any module, so its uses are found by name alone.
+  def do_find_by_subject(%State{} = state, {:name, name}, type, :reference) do
+    find(state, {:name, name}, type, :reference)
+  end
+
   def do_find_by_subject(%State{} = state, subject, type, subtype) do
     selector = if subject == :_, do: :all, else: {:subject, subject_key(subject)}
     find(state, selector, type, subtype)
@@ -646,6 +651,7 @@ defmodule Expert.Search.Store.Backends.Sqlite do
   defp refs_type_constraint(clauses, args, type), do: add_type_constraint(clauses, args, type)
 
   defp refs_constraint(:all), do: {[], []}
+  defp refs_constraint({:name, name}), do: {["name_id = #{@name_id}"], [name]}
 
   defp refs_constraint({:subject, key}) do
     {module, name} = split_subject(key)
@@ -725,6 +731,7 @@ defmodule Expert.Search.Store.Backends.Sqlite do
   end
 
   defp selector_matcher(:all), do: fn _entry -> true end
+  defp selector_matcher({:name, _name}), do: fn _entry -> true end
   defp selector_matcher({:paths, _paths}), do: fn _entry -> true end
   defp selector_matcher({:subject, key}), do: &(subject_key(&1.subject) == key)
   defp selector_matcher({:prefix, key}), do: &String.starts_with?(subject_key(&1.subject), key)
@@ -1104,6 +1111,7 @@ defmodule Expert.Search.Store.Backends.Sqlite do
     "defs_file_block_idx ON defs (file_id, block_id, id)",
     "defs_type_idx ON defs (type_id)",
     "refs_subject_idx ON refs (module_id, name_id, type_id)",
+    "refs_name_idx ON refs (name_id)",
     "refs_file_idx ON refs (file_id)",
     "integrations_subject_idx ON integrations (subject)",
     "integrations_file_idx ON integrations (file_id)"

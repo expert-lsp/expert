@@ -22,7 +22,7 @@ defmodule Expert.Integrations.SemanticMetadata.Completion do
   @kinds Map.new(Candidate.Generic.kinds(), &{Atom.to_string(&1), &1})
 
   def complete(%Env{} = env) do
-    with false <- Env.in_context?(env, :comment),
+    with false <- CursorScope.in_context?(env, [:comment]),
          {:ok, [_ | _] = documents, cursor_path} <-
            SemanticMetadata.documents_at(env.project, env.analysis, env.position),
          [_ | _] = scopes <- CursorScope.at(env, cursor_path, documents) do

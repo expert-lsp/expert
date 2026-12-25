@@ -56,6 +56,13 @@ defmodule Expert.Integrations.SemanticMetadata.CursorScope do
          do: call_scopes(documents, cursor_path, env)
   end
 
+  # `# Heading <%= x %>` in an .eex is not a comment, so only Elixir documents are checked.
+  def in_context?(%Env{document: %{language_id: language_id}} = env, contexts)
+      when language_id in @elixir_language_ids,
+      do: Enum.any?(contexts, &Env.in_context?(env, &1))
+
+  def in_context?(%Env{}, _contexts), do: false
+
   # Several documents can have the same entry, so we keep the first one with docs.
   def entries(scopes) do
     entries = Enum.flat_map(scopes, & &1.entries)
@@ -83,6 +90,19 @@ defmodule Expert.Integrations.SemanticMetadata.CursorScope do
 
   def call_names(cursor_path) do
     for %{call: {form, _, _}} <- call_descriptors(cursor_path), uniq: true, do: call_name(form)
+  end
+
+  def sigils(_analysis, []), do: []
+
+  def sigils(%Analysis{} = analysis, names) do
+    lines = analysis.document |> Document.to_string() |> String.split(["\r\n", "\n"])
+
+    for ast <- sigil_asts(analysis),
+        node <- Macro.prewalker(ast),
+        %{name: name} = sigil <- [sigil(node, lines)],
+        name in names,
+        uniq: true,
+        do: sigil
   end
 
   defp language_scopes(documents, %Env{} = env) do
