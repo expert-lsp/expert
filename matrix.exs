@@ -11,14 +11,26 @@ versions = [
   %{elixir: "1.16", otp: "26", os: "ubuntu-latest"}
 ]
 
+windows_partitions = 4
+
+expert_windows_matrix =
+  for partition <- 1..windows_partitions do
+    %{
+      elixir: "1.20.0",
+      otp: "29.0.1",
+      project: "expert",
+      os: "windows-2022",
+      partition: partition,
+      partitions: windows_partitions
+    }
+  end
+
 expert_matrix =
-  [
-    %{elixir: "1.20.0", otp: "29.0.1", project: "expert", os: "ubuntu-latest"},
-    %{elixir: "1.20.0", otp: "29.0.1", project: "expert", os: "windows-2022"}
-    | for version <- tl(versions) do
-        Map.put(version, :project, "expert")
-      end
-  ]
+  [%{elixir: "1.20.0", otp: "29.0.1", project: "expert", os: "ubuntu-latest"}] ++
+    expert_windows_matrix ++
+    for version <- tl(versions) do
+      Map.put(version, :project, "expert")
+    end
 
 engine_matrix =
   for version <- versions do
