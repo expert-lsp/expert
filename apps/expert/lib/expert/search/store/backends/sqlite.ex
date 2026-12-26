@@ -480,7 +480,7 @@ defmodule Expert.Search.Store.Backends.Sqlite do
   def do_apply_index_update(%State{} = state, update, paths_to_clear)
       when is_function(update, 1) and is_list(paths_to_clear) do
     transaction(state, fn ->
-      with {:ok, deleted_ids} <- delete_entries_for_paths(state, paths_to_clear),
+      with {:ok, deleted_ids} <- delete_entries_for_paths(state, paths_to_clear, :all),
            :ok <- delete_path_rows(state, "structures", paths_to_clear),
            {:ok, result} <- update.(fn batches -> insert_batches(state, batches) end) do
         {:ok, deleted_ids, result}
@@ -499,9 +499,10 @@ defmodule Expert.Search.Store.Backends.Sqlite do
     end
   end
 
+  # An update comes from the source of its paths, so the rows of their beams stay.
   defp commit_index_update(%State{} = state, updated_entries, paths) do
     transaction(state, fn ->
-      with {:ok, deleted_ids} <- delete_entries_for_paths(state, paths),
+      with {:ok, deleted_ids} <- delete_entries_for_paths(state, paths, :source),
            :ok <- delete_path_rows(state, "structures", paths),
            :ok <- insert_batches(state, [encode_batch(updated_entries)]) do
         {:ok, deleted_ids}
@@ -511,7 +512,7 @@ defmodule Expert.Search.Store.Backends.Sqlite do
 
   def do_delete_by_path(%State{} = state, path) do
     transaction(state, fn ->
-      with {:ok, ids_to_delete} <- delete_entries_for_paths(state, [path]),
+      with {:ok, ids_to_delete} <- delete_entries_for_paths(state, [path], :all),
            :ok <- delete_path_rows(state, "structures", [path]) do
         {:ok, ids_to_delete}
       end
@@ -1626,21 +1627,21 @@ defmodule Expert.Search.Store.Backends.Sqlite do
     |> Enum.uniq()
   end
 
-  defp delete_entries_for_paths(%State{}, []), do: {:ok, []}
+  defp delete_entries_for_paths(%State{}, [], _origin), do: {:ok, []}
 
   # Each path is a bound variable, so many paths are cleared a chunk at a time.
-  defp delete_entries_for_paths(%State{} = state, paths) do
+  defp delete_entries_for_paths(%State{} = state, paths, origin) do
     paths
     |> Enum.chunk_every(@sqlite_variable_limit)
     |> Enum.reduce_while({:ok, []}, fn chunk, {:ok, deleted_ids} ->
-      case delete_entries_for_path_chunk(state, chunk) do
+      case delete_entries_for_path_chunk(state, chunk, origin) do
         {:ok, chunk_ids} -> {:cont, {:ok, chunk_ids ++ deleted_ids}}
         {:error, _} = error -> {:halt, error}
       end
     end)
   end
 
-  defp delete_entries_for_path_chunk(%State{} = state, paths) do
+  defp delete_entries_for_path_chunk(%State{} = state, paths, origin) do
     with {:ok, rows} <-
            query(
              state,
@@ -1656,13 +1657,7 @@ defmodule Expert.Search.Store.Backends.Sqlite do
            ),
          :ok <-
            exec(state, "DELETE FROM refs WHERE file_id IN (#{file_ids_of_paths(paths)})", paths),
-         :ok <-
-           exec(
-             state,
-             "DELETE FROM integrations WHERE file_id IN (#{file_ids_of_paths(paths)})",
-             paths
-           ),
-         :ok <- exec(state, "DELETE FROM files WHERE path IN (#{placeholders(paths)})", paths) do
+         :ok <- delete_beam_entries_for_path_chunk(state, paths, origin) do
       deleted_ids =
         rows
         |> Enum.map(fn [_entry_key, id] -> id end)
@@ -1670,6 +1665,18 @@ defmodule Expert.Search.Store.Backends.Sqlite do
 
       {:ok, deleted_ids}
     end
+  end
+
+  defp delete_beam_entries_for_path_chunk(%State{}, _paths, :source), do: :ok
+
+  defp delete_beam_entries_for_path_chunk(%State{} = state, paths, :all) do
+    with :ok <-
+           exec(
+             state,
+             "DELETE FROM integrations WHERE file_id IN (#{file_ids_of_paths(paths)})",
+             paths
+           ),
+         do: exec(state, "DELETE FROM files WHERE path IN (#{placeholders(paths)})", paths)
   end
 
   defp delete_def_blobs_for_rows(%State{}, []), do: :ok

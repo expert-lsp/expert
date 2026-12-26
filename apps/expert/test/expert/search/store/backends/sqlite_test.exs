@@ -2067,9 +2067,20 @@ defmodule Expert.Search.Store.Backends.SqliteTest do
       assert %{} = paths = Sqlite.path_to_ids(project)
       assert Map.has_key?(paths, entry.path)
 
-      assert {:ok, _deleted_ids} = Sqlite.apply_index_update(project, [], [entry.path])
+      update = fn _write_batch -> {:ok, :updated} end
+
+      assert {:ok, _deleted_ids, :updated} =
+               Sqlite.apply_index_update(project, update, [entry.path])
 
       assert [] == Sqlite.find_by_subject(project, entry.subject, :metadata, :integration)
+    end
+
+    test "stay when the source of their file is updated", %{project: project, entry: entry} do
+      assert :ok = Sqlite.replace_all(project, [entry])
+
+      assert {:ok, _deleted_ids} = Sqlite.apply_index_update(project, [], [entry.path])
+
+      assert [entry] == Sqlite.find_by_subject(project, entry.subject, :metadata, :integration)
     end
   end
 end

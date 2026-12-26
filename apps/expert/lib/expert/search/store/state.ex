@@ -257,11 +257,16 @@ defmodule Expert.Search.Store.State do
   end
 
   def update_nosync(%__MODULE__{} = state, path, entries) do
-    with {:ok, _deleted_ids} <-
-           state.backend.apply_index_update(state.project, entries, [path]) do
+    with {:ok, _deleted_ids} <- update_path(state, path, entries) do
       {:ok, %__MODULE__{state | loaded?: true, load_status: :ready}}
     end
   end
+
+  defp update_path(%__MODULE__{} = state, path, :deleted),
+    do: state.backend.delete_by_path(state.project, path)
+
+  defp update_path(%__MODULE__{} = state, path, entries),
+    do: state.backend.apply_index_update(state.project, entries, [path])
 
   def apply_index_update(
         %__MODULE__{} = state,

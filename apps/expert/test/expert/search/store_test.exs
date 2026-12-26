@@ -219,6 +219,46 @@ defmodule Expert.Search.StoreTest do
     assert {:ok, []} = Store.exact(project, Old.Module, subtype: :definition)
   end
 
+  test "updates keep the integration entries of the same path", %{project: project} do
+    path = Path.join(Forge.Project.root_path(project), "lib/file.ex")
+    integration = Entry.integration(path, "semantic", :file, "template", %{})
+
+    assert :ok =
+             Store.replace(project, [
+               definition(id: 1, subject: Old.Module, path: path),
+               integration
+             ])
+
+    assert :ok = Store.update(project, path, [definition(id: 2, subject: New.Module, path: path)])
+    send(Process.whereis(Store.name(project)), :flush_updates)
+
+    assert_eventually({:ok, [_entry]} = Store.exact(project, New.Module, subtype: :definition))
+
+    assert {:ok, [%Entry{subject: subject}]} =
+             Store.exact(project, integration.subject, type: :metadata, subtype: :integration)
+
+    assert subject == integration.subject
+  end
+
+  test "clears the integration entries of a deleted path", %{project: project} do
+    path = Path.join(Forge.Project.root_path(project), "lib/file.ex")
+    integration = Entry.integration(path, "semantic", :file, "template", %{})
+
+    assert :ok =
+             Store.replace(project, [
+               definition(id: 1, subject: Old.Module, path: path),
+               integration
+             ])
+
+    assert :ok = Store.clear(project, path)
+    send(Process.whereis(Store.name(project)), :flush_updates)
+
+    assert_eventually({:ok, []} = Store.exact(project, Old.Module, subtype: :definition))
+
+    assert {:ok, []} =
+             Store.exact(project, integration.subject, type: :metadata, subtype: :integration)
+  end
+
   test "flush update errors do not crash the store", %{project: project} do
     store = Process.whereis(Store.name(project))
     test_pid = self()
