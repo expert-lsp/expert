@@ -202,7 +202,7 @@ jobs:
 
   test:
     runs-on: ${{matrix.os}}
-    name: Test ${{ matrix.project }} on OTP ${{matrix.otp}} / Elixir ${{matrix.elixir}} / ${{matrix.os}}
+    name: Test ${{ matrix.project }} on OTP ${{matrix.otp}} / Elixir ${{matrix.elixir}} / ${{matrix.os}}${{ matrix.partition && format(' ({0}/{1})', matrix.partition, matrix.partitions) || '' }}
     needs: prep-matrix
     strategy:
       matrix: ${{ fromJson(needs.prep-matrix.outputs.matrix) }}
@@ -249,7 +249,9 @@ jobs:
       - name: Run tests
         env:
           PROJECT: ${{ matrix.project }}
-        run: just test "${PROJECT}" --warnings-as-errors
+          PARTITIONS: ${{ matrix.partitions || 1 }}
+          MIX_TEST_PARTITION: ${{ matrix.partition }}
+        run: just test "${PROJECT}" --warnings-as-errors --partitions "${PARTITIONS}"
 
   run-tests-failure-alert:
     runs-on: ubuntu-latest

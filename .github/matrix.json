@@ -112,7 +112,33 @@
       "os": "windows-2022",
       "otp": "29.0.1",
       "elixir": "1.20.0",
-      "project": "expert"
+      "partition": 1,
+      "project": "expert",
+      "partitions": 4
+    },
+    {
+      "os": "windows-2022",
+      "otp": "29.0.1",
+      "elixir": "1.20.0",
+      "partition": 2,
+      "project": "expert",
+      "partitions": 4
+    },
+    {
+      "os": "windows-2022",
+      "otp": "29.0.1",
+      "elixir": "1.20.0",
+      "partition": 3,
+      "project": "expert",
+      "partitions": 4
+    },
+    {
+      "os": "windows-2022",
+      "otp": "29.0.1",
+      "elixir": "1.20.0",
+      "partition": 4,
+      "project": "expert",
+      "partitions": 4
     },
     {
       "os": "ubuntu-latest",

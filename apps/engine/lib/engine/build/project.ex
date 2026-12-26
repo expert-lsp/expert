@@ -88,7 +88,7 @@ defmodule Engine.Build.Project do
   end
 
   def maybe_load_modules do
-    if Elixir.Features.lazy_loading?() do
+    if Elixir.Features.lazy_loading?() and load_modules?() do
       modules_to_load =
         for {mod, _, false} <- :code.all_available() do
           List.to_atom(mod)
@@ -97,6 +97,10 @@ defmodule Engine.Build.Project do
       Logger.info("Loading #{length(modules_to_load)} modules")
       Loader.load_all(modules_to_load)
     end
+  end
+
+  defp load_modules? do
+    Application.get_env(:engine, :load_modules_after_build?, true)
   end
 
   defp prepare_for_project_build(project, token) do
