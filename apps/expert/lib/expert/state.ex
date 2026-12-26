@@ -294,11 +294,18 @@ defmodule Expert.State do
     {:ok, nil, %__MODULE__{state | shutdown_received?: true}}
   end
 
+  @event_types %{
+    GenLSP.Enumerations.FileChangeType.created() => :created,
+    GenLSP.Enumerations.FileChangeType.changed() => :updated,
+    GenLSP.Enumerations.FileChangeType.deleted() => :deleted
+  }
+
   def apply(%__MODULE__{} = state, %Notifications.WorkspaceDidChangeWatchedFiles{params: params}) do
     for project <- Store.projects() do
       if EngineRuntime.available?(project) do
         for change <- params.changes, Path.extname(change.uri) != ".beam" do
-          params = filesystem_event(project: project, uri: change.uri, event_type: change.type)
+          event_type = Map.fetch!(@event_types, change.type)
+          params = filesystem_event(project: project, uri: change.uri, event_type: event_type)
           EngineApi.broadcast(project, params)
         end
       else
