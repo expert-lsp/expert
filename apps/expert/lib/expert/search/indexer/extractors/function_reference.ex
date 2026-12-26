@@ -24,13 +24,13 @@ defmodule Expert.Search.Indexer.Extractors.FunctionReference do
             [
               arg_list
             ]}
-         ]},
+         ] = arguments},
         %Reducer{} = reducer
       )
       when is_list(arg_list) and is_atom(function_name) do
-    reducer
-    |> entry(apply_meta, apply_meta, module, function_name, arg_list)
-    |> without_further_analysis()
+    with {:ok, entry} <- entry(reducer, apply_meta, apply_meta, module, function_name, arg_list) do
+      {:ok, entry, arguments}
+    end
   end
 
   # Dynamic call via Kernel.apply Kernel.apply(Module, :function, [1, 2])
@@ -40,13 +40,14 @@ defmodule Expert.Search.Indexer.Extractors.FunctionReference do
            {:__aliases__, _, module},
            {:__block__, _, [function_name]},
            {:__block__, _, [arg_list]}
-         ]},
+         ] = arguments},
         %Reducer{} = reducer
       )
       when is_list(arg_list) and is_atom(function_name) do
-    reducer
-    |> entry(start_metadata, apply_meta, module, function_name, arg_list)
-    |> without_further_analysis()
+    with {:ok, entry} <-
+           entry(reducer, start_metadata, apply_meta, module, function_name, arg_list) do
+      {:ok, entry, arguments}
+    end
   end
 
   # remote function OtherModule.foo(:arg), OtherModule.foo() or OtherModule.foo
@@ -146,7 +147,7 @@ defmodule Expert.Search.Indexer.Extractors.FunctionReference do
     {:ok, nil, new_pipe}
   end
 
-  def extract({:defdelegate, _, [_call, _]} = ast, %Reducer{} = reducer) do
+  def extract({:defdelegate, _, [_call, options]} = ast, %Reducer{} = reducer) do
     analysis = reducer.analysis
     position = Reducer.position(reducer)
 
@@ -164,7 +165,8 @@ defmodule Expert.Search.Indexer.Extractors.FunctionReference do
           Reducer.application(reducer, module)
         )
 
-      {:ok, %{entry | caller: Subject.mfa(caller_module, delegate.name, arity)}, []}
+      # we return the options so the module in to: gets its reference
+      {:ok, %{entry | caller: Subject.mfa(caller_module, delegate.name, arity)}, options}
     else
       _ ->
         :ignored

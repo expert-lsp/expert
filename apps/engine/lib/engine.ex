@@ -76,7 +76,7 @@ defmodule Engine do
 
   defdelegate prepare_rename(analysis, position), to: Engine.CodeMod.Rename, as: :prepare
 
-  defdelegate rename(analysis, position, new_name), to: Engine.CodeMod.Rename
+  defdelegate rename(analysis, position, new_name, rename_files?), to: Engine.CodeMod.Rename
 
   defdelegate entity_definition(entity, document), to: CodeIntelligence.Definition
 

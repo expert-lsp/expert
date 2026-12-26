@@ -82,8 +82,10 @@ defmodule Expert.Project.Reindex do
     end
 
     defp pending_entries(%__MODULE__{} = state) do
-      for {_uri, {document, imported_calls}} <- state.pending_documents do
-        {:ok, path, entries} = Search.Indexer.document(state.project, document, imported_calls)
+      for {uri, {document, imported_calls}} <- state.pending_documents,
+          Document.Store.open?(uri),
+          {:ok, path, entries} <-
+            [Search.Indexer.document(state.project, document, imported_calls)] do
         {path, entries}
       end
     end

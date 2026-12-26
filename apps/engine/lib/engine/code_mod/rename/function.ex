@@ -151,7 +151,8 @@ defmodule Engine.CodeMod.Rename.Function do
     end
   end
 
-  defp load_analysis(path) do
+  @spec load_analysis(Path.t()) :: {:ok, Analysis.t()} | :error
+  def load_analysis(path) do
     with {:ok, document} <- Document.Store.open_temporary(Document.Path.ensure_uri(path)),
          %Analysis{valid?: true} = analysis <- Ast.analyze(document) do
       {:ok, analysis}
@@ -197,7 +198,8 @@ defmodule Engine.CodeMod.Rename.Function do
     end
   end
 
-  defp client_version(%Document{uri: uri, version: version}) do
+  @spec client_version(Document.t()) :: Document.version() | nil
+  def client_version(%Document{uri: uri, version: version}) do
     if !Document.Store.temporary?(uri), do: version
   end
 

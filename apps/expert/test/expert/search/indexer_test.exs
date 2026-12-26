@@ -17,6 +17,7 @@ defmodule Expert.Search.IndexerTest do
   alias Expert.Search.Indexer.Source
   alias Expert.Search.Indexer.Sources
   alias Expert.Search.Store
+  alias Forge.Document
   alias Forge.Project
   alias Forge.Search.Indexer.Entry
 
@@ -1465,6 +1466,108 @@ end")
 
       assert updated_entry.path == file_path
       assert updated_entry.subject == Ephemeral
+    end
+  end
+
+  defp open_document_subjects(project) do
+    assert :ok = Indexer.update_open_documents(project)
+    for %Entry{subtype: :definition} = entry <- FakeBackend.entries(), do: entry.subject
+  end
+
+  defp open_document_references(project) do
+    assert :ok = Indexer.update_open_documents(project)
+    for %Entry{subtype: :reference} = entry <- FakeBackend.entries(), do: entry.subject
+  end
+
+  describe "update_open_documents/1" do
+    setup %{project: project} do
+      start_supervised!(Expert.Application.document_store_child_spec())
+      patch(Store, :load_status, :ready)
+
+      {:ok,
+       uri: Document.Path.ensure_uri(native_join([Project.root_path(project), "lib", "a.ex"]))}
+    end
+
+    test "stores the entries of the current text of an open document", %{
+      project: project,
+      uri: uri
+    } do
+      :ok = Document.Store.open(uri, "defmodule Before do\nend\n", 1)
+      assert open_document_subjects(project) == [Before]
+
+      :ok = Document.Store.close(uri)
+      :ok = Document.Store.open(uri, "defmodule After do\nend\n", 2)
+      assert open_document_subjects(project) == [After]
+    end
+
+    test "keeps the entries of an open document that cannot be parsed", %{
+      project: project,
+      uri: uri
+    } do
+      :ok = Document.Store.open(uri, "defmodule Before do\nend\n", 1)
+      assert open_document_subjects(project) == [Before]
+
+      :ok = Document.Store.close(uri)
+      :ok = Document.Store.open(uri, "defmodule Before do\n", 2)
+      assert open_document_subjects(project) == [Before]
+    end
+
+    test "leaves a build's imported calls out of a document changed since it was saved", %{
+      project: project,
+      uri: uri
+    } do
+      calls = %{{2, 16} => {"Elixir.Enum", "count", 1}}
+      patch(ModuleRegistry, :imported_calls, {Document.Path.ensure_path(uri), calls})
+      :ok = Document.Store.open(uri, "defmodule Consumer do\n  def run, do: count([])\nend\n", 1)
+      {:ok, document} = Document.Store.fetch(uri)
+      position = Document.Position.new(document, 3, 4)
+      edit = Document.Edit.new("\n", Document.Range.new(position, position))
+
+      :ok =
+        Document.Store.update(uri, &Document.apply_content_changes(&1, 2, [edit]))
+
+      refute "Enum.count/1" in open_document_references(project)
+    end
+
+    @tag :tmp_dir
+    test "reads a build's imported calls when the build is newer than the saved document", %{
+      project: project,
+      uri: uri,
+      tmp_dir: tmp_dir
+    } do
+      path = Document.Path.ensure_path(uri)
+      beam_path = Path.join(tmp_dir, "Elixir.Consumer.beam")
+      source = "defmodule Consumer do\n  def run, do: count([])\nend\n"
+      File.write!(path, source)
+      on_exit(fn -> File.rm!(path) end)
+      patch(ModuleRegistry, :beam_path, beam_path)
+      patch(ModuleRegistry, :imported_calls, {path, %{{2, 16} => {"Elixir.Enum", "count", 1}}})
+      :ok = Document.Store.open(uri, source, 1)
+
+      File.touch!(path, 1_000)
+      File.touch!(beam_path, 2_000)
+      assert "Enum.count/1" in open_document_references(project)
+
+      File.touch!(path, 3_000)
+      refute "Enum.count/1" in open_document_references(project)
+    end
+
+    test "stores nothing in an index that was never built", %{project: project, uri: uri} do
+      patch(Store, :load_status, :empty)
+      :ok = Document.Store.open(uri, "defmodule Before do\nend\n", 1)
+      assert open_document_subjects(project) == []
+    end
+
+    test "leaves out the documents of dependencies", %{project: project} do
+      path = native_join([Project.root_path(project), "deps", "dep", "lib", "dep.ex"])
+      :ok = Document.Store.open(Document.Path.ensure_uri(path), "defmodule Dep do\nend\n", 1)
+      assert open_document_subjects(project) == []
+    end
+
+    test "leaves out the documents that are not Elixir sources", %{project: project} do
+      path = native_join([Project.root_path(project), "lib", "a.txt"])
+      :ok = Document.Store.open(Document.Path.ensure_uri(path), "defmodule Text do\nend\n", 1)
+      assert open_document_subjects(project) == []
     end
   end
 

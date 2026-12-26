@@ -28,12 +28,15 @@ defmodule Expert.Search.Indexer.Source do
   def index_document(%Document{} = document, extractors, project) do
     analysis = Ast.analyze(document)
     imported_calls = Reducer.built_imported_calls(analysis, project)
+    index_analysis(analysis, extractors, project, imported_calls)
+  end
 
+  def index_analysis(%Ast.Analysis{} = analysis, extractors, project, imported_calls) do
     analysis =
       if traced?(analysis, imported_calls) do
         analysis
       else
-        EngineApi.analyze(project, document, expand_uses: true)
+        EngineApi.analyze(project, analysis.document, expand_uses: true)
       end
 
     Indexer.Quoted.index(analysis, extractors, project, imported_calls)

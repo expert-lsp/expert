@@ -13,12 +13,31 @@ defmodule Forge.Document.Changes do
 
   alias Forge.Document
 
-  defstruct [:document, :edits, :version]
+  defstruct [:document, :edits, :version, :rename_file]
+
+  defmodule RenameFile do
+    @moduledoc """
+    Represents a file rename operation during module renaming.
+    """
+    defstruct [:old_uri, :new_uri]
+
+    @type t :: %__MODULE__{
+            old_uri: Forge.uri(),
+            new_uri: Forge.uri()
+          }
+
+    @spec new(Forge.uri(), Forge.uri()) :: t()
+    def new(old_uri, new_uri) do
+      %__MODULE__{old_uri: old_uri, new_uri: new_uri}
+    end
+  end
+
   @type edits :: Document.Edit.t() | [Document.Edit.t()]
   @type t :: %__MODULE__{
           document: Document.t(),
           edits: edits,
-          version: Document.version() | nil
+          version: Document.version() | nil,
+          rename_file: RenameFile.t() | nil
         }
 
   @doc """
