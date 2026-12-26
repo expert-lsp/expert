@@ -75,4 +75,16 @@ defmodule Forge.PathTest do
       refute Forge.Path.contains?("/home/user/cafétéria/lib/app.ex", "/home/user/café")
     end
   end
+
+  describe "parent_path?/2" do
+    test "matches a parent given with a trailing slash" do
+      assert Forge.Path.parent_path?("/home/user/docs", "/home/user/docs/")
+      assert Forge.Path.parent_path?("/home/user/docs/file.txt", "/home/user/docs/")
+    end
+
+    test "matches a parent that contains dot segments" do
+      assert Forge.Path.parent_path?("/home/user/docs", "/home/user/./docs")
+      assert Forge.Path.parent_path?("/home/user/docs", "/home/admin/../user/docs")
+    end
+  end
 end

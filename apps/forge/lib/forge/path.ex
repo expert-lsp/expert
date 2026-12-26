@@ -97,10 +97,6 @@ defmodule Forge.Path do
       iex> Forge.Path.parent_path?("/home/user/docs_v2/file.txt", "/home/user/docs")
       false
   """
-  def parent_path?(child_path, parent_path) when byte_size(child_path) < byte_size(parent_path) do
-    false
-  end
-
   def parent_path?(child_path, parent_path) do
     child_parts = child_path |> Path.expand() |> Path.split()
     parent_parts = parent_path |> Path.expand() |> Path.split()
