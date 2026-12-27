@@ -319,7 +319,7 @@ let
 
       spitfire =
         let
-          version = "0.4.3";
+          version = "0.5.0";
           drv = buildMix {
             inherit version;
             name = "spitfire";
@@ -328,7 +328,7 @@ let
             src = fetchHex {
               inherit version;
               pkg = "spitfire";
-              sha256 = "4f771bbdf00fe6eda6e2a7e488c42ead48142fea697349510a41fabb41376632";
+              sha256 = "b7d0788ed806684dfa2baa374c810917763feae09cb4e55ff92b1926cab026cc";
             };
           };
         in
