@@ -89,6 +89,14 @@ defmodule Expert.CodeIntelligence.CompletionTest do
     assert kind == CompletionItemKind.field()
   end
 
+  test "includes the items of semantic metadata when a slash triggers them", %{project: project} do
+    path = %Candidate.Generic{label: "/users", kind: :reference}
+    patch(SemanticMetadata, :complete, %Result{mode: :augment, candidates: [path]})
+
+    assert [%CompletionItem{label: "/users"}] =
+             complete(project, ~S(~p"/|"), trigger_character: "/")
+  end
+
   describe "single character atom completions" do
     test "complete elixir modules", %{project: project} do
       assert [_ | _] = completions = complete(project, "E|")
@@ -115,6 +123,11 @@ defmodule Expert.CodeIntelligence.CompletionTest do
 
     test "returns no completions in a comment at the end of a line", %{project: project} do
       assert [] == complete(project, "IO.inspe # IO.in|")
+    end
+
+    test "returns no completions when a slash triggers them in code", %{project: project} do
+      assert [] = complete(project, "10 /|", trigger_character: "/")
+      assert [] = complete(project, "&inspect/|", trigger_character: "/")
     end
 
     test "returns no completions in double quoted strings", %{project: project} do
