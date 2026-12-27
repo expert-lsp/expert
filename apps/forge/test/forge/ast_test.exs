@@ -388,6 +388,21 @@ defmodule Forge.AstTest do
       assert %Analysis{} = analyze(code)
     end
 
+    test "creates an analysis from a document with an incomplete `else do:`" do
+      code = ~q[
+        defmodule Invalid do
+          def delta(from, to), do: if(to > from, do: 1) else do:
+
+          def span(to, to), do: to
+
+          def span(from, to), do: from
+        end
+      ]
+
+      assert %Analysis{} = analysis = analyze(code)
+      assert {:defmodule, _, _} = analysis.ast
+    end
+
     test "creates an analysis with expanded aliases in a keyword-do implementation" do
       code = ~q[
         defmodule Outer do
