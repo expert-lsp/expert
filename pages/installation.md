@@ -97,6 +97,7 @@ appropriate binary name.
 8. [Sublime Text](#sublime-text)
 9. [Zed](#zed)
 10. [Termux](#termux)
+11. [JetBrains IDEs](#jetbrains-ides)
 
 ### Vanilla Emacs with lsp-mode
 The emacs instructions assume you're using `use-package`, which you
@@ -402,3 +403,13 @@ Then launch Expert with `termux-chroot`:
 termux-chroot expert --help
 ```
 
+### JetBrains IDEs
+
+[Flexible Elixir](https://plugins.jetbrains.com/plugin/30043-flexible-elixir) is a third-party plugin for IntelliJ IDEA and
+the other JetBrains IDEs. It is a commercial plugin with a free trial.
+
+1. Put the `expert` binary on your `PATH`, or into `~/.local/bin`.
+2. Go to `Settings > Languages & Frameworks > Elixir` and select `Expert (official)` as the language server.
+3. If the plugin does not find the binary, set its path in the same place.
+
+The plugin starts Expert with `--stdio`.
