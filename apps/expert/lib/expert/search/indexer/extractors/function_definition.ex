@@ -20,10 +20,16 @@ defmodule Expert.Search.Indexer.Extractors.FunctionDefinition do
       fun_type = type(definition)
       app = Reducer.application(reducer, module)
 
+      {args, args_and_guards} =
+        case def_ast do
+          {:when, _, [{_, _, args} | guards]} -> {args, [args | guards]}
+          {_, _, args} -> {args, args}
+        end
+
       entries =
         for a <- arities do
-          Entry.block_definition(
-            reducer.analysis.document.path,
+          reducer.analysis.document.path
+          |> Entry.block_definition(
             Reducer.current_block(reducer),
             Subject.mfa(module, fun_name, a),
             fun_type,
@@ -31,12 +37,7 @@ defmodule Expert.Search.Indexer.Extractors.FunctionDefinition do
             detail_range,
             app
           )
-        end
-
-      args_and_guards =
-        case def_ast do
-          {:when, _, [{_, _, args} | guards]} -> [args | guards]
-          {_, _, args} -> args
+          |> Entry.put_metadata(%{arguments: Ast.parameter_names(args || [], a)})
         end
 
       {:ok, entries, [args_and_guards, body]}
@@ -46,7 +47,7 @@ defmodule Expert.Search.Indexer.Extractors.FunctionDefinition do
     end
   end
 
-  def extract({:defdelegate, _, [call, _]} = node, %Reducer{} = reducer) do
+  def extract({:defdelegate, _, [{_, _, args} = call, _]} = node, %Reducer{} = reducer) do
     document = reducer.analysis.document
 
     with {:ok, detail_range} <- Ast.Range.fetch(call, document),
@@ -71,7 +72,7 @@ defmodule Expert.Search.Indexer.Extractors.FunctionDefinition do
             detail_range,
             Reducer.application(reducer, module)
           )
-          |> Entry.put_metadata(metadata)
+          |> Entry.put_metadata(Map.put(metadata, :arguments, Ast.parameter_names(args || [], a)))
         end
 
       {:ok, entries}

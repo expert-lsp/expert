@@ -113,6 +113,17 @@ defmodule Forge.AstTest do
     end
   end
 
+  describe "parameter_names/2" do
+    test "returns the names for each arity of a head with defaults" do
+      {:ok, {:run, _, parameters}, _comments} =
+        Ast.from("run(first \\\\ 1, %{} = second, third \\\\ 3, [])")
+
+      assert Ast.parameter_names(parameters, 2) == ["second", "arg2"]
+      assert Ast.parameter_names(parameters, 3) == ["first", "second", "arg3"]
+      assert Ast.parameter_names(parameters, 4) == ["first", "second", "third", "arg4"]
+    end
+  end
+
   describe "surround_context/2" do
     test "returns the whole name of a multi-letter sigil" do
       for code <- ["|~SIGIL(hello)", "~SIG|IL(hello)", "~SIGIL|(hello)"] do

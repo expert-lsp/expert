@@ -376,6 +376,45 @@ defmodule Forge.Ast do
   end
 
   @doc """
+  Returns the parameters of a function head for the given arity.
+
+  Elixir fills in defaults from the left, so a lower arity keeps the first
+  defaults and leaves out the rest.
+  """
+  @spec parameters_for_arity([Macro.t()], arity()) :: [Macro.t()]
+  def parameters_for_arity(parameters, arity) do
+    defaults_kept = arity - Enum.count(parameters, &(not match?({:\\, _, _}, &1)))
+
+    {parameters, _kept} =
+      Enum.flat_map_reduce(parameters, defaults_kept, fn
+        {:\\, _, [parameter, _default]}, kept when kept > 0 -> {[parameter], kept - 1}
+        {:\\, _, _}, kept -> {[], kept}
+        parameter, kept -> {[parameter], kept}
+      end)
+
+    parameters
+  end
+
+  @doc """
+  Returns the parameter names of a function head for the given arity.
+
+  A parameter without a variable gets its position as the name, such as `arg2`.
+  """
+  @spec parameter_names([Macro.t()], arity()) :: [String.t()]
+  def parameter_names(parameters, arity) do
+    parameters
+    |> parameters_for_arity(arity)
+    |> Enum.with_index(1)
+    |> Enum.map(fn {parameter, index} -> variable_name(parameter) || "arg#{index}" end)
+  end
+
+  defp variable_name({name, _, context}) when is_atom(name) and is_atom(context),
+    do: Atom.to_string(name)
+
+  defp variable_name({:=, _, [left, right]}), do: variable_name(right) || variable_name(left)
+  defp variable_name(_pattern), do: nil
+
+  @doc """
   Returns the enclosing local call whose arguments contain the cursor.
 
   The result includes the call name, cursor argument index, cursor argument,
