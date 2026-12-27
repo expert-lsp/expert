@@ -139,6 +139,9 @@ defmodule Expert.Test.SemanticMetadataCase do
   def signature_help(project, source, opts \\ []),
     do: request(:signature_help, project, source, opts)
 
+  def delegated_source(project, source, opts \\ []),
+    do: request(:delegated_source, project, source, opts)
+
   def env(project, source, opts \\ []) do
     {position, document} = CursorSupport.pop_cursor(source, Keyword.put_new(opts, :as, :document))
     {:ok, env} = Env.new(project, Ast.analyze(document), position)

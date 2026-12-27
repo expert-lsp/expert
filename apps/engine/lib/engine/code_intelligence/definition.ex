@@ -195,11 +195,8 @@ defmodule Engine.CodeIntelligence.Definition do
 
   defp parse_location(%ElixirSenseLocation{} = location, document) do
     %{file: file, line: line, column: column, type: type} = location
-    file_path = file || document.path
 
-    with {:ok, project_file} <- Engine.Mix.fetch_project_file(file_path),
-         uri = Document.Path.ensure_uri(project_file),
-         {:ok, document} <- Document.Store.open_temporary(uri),
+    with {:ok, document} <- location_document(file, document),
          {:ok, text} <- Document.fetch_text_at(document, line) do
       {line, column} = maybe_move_cursor_to_next_token(type, document, line, column)
       range = to_precise_range(document, text, line, column)
@@ -209,12 +206,23 @@ defmodule Engine.CodeIntelligence.Definition do
         {:ok, nil}
 
       _ ->
-        {:error, "Could not open source file or fetch line text: #{inspect(file_path)}"}
+        {:error,
+         "Could not open source file or fetch line text: #{inspect(file || document.path)}"}
     end
   end
 
   defp parse_location(nil, _) do
     {:ok, nil}
+  end
+
+  # ElixirSense leaves `file` nil for a location in the document itself. A delegated
+  # document has the uri of the stored one but other text, so we keep the one we were given.
+  defp location_document(file, %Document{path: path} = document) when file in [nil, path],
+    do: {:ok, document}
+
+  defp location_document(file, _document) do
+    with {:ok, project_file} <- Engine.Mix.fetch_project_file(file),
+         do: project_file |> Document.Path.ensure_uri() |> Document.Store.open_temporary()
   end
 
   defp maybe_move_cursor_to_next_token(type, document, line, column)

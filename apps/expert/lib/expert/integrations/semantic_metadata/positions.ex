@@ -50,6 +50,8 @@ defmodule Expert.Integrations.SemanticMetadata.Positions do
     {Ast.analyze(delegated), to_position(delegated, cursor(document, position))}
   end
 
+  def from_delegated(nil, _delegated, _document), do: nil
+
   def from_delegated(
         %Range{start: start, end: stop},
         %Document{} = delegated,

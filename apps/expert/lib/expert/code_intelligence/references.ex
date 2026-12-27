@@ -4,7 +4,6 @@ defmodule Expert.CodeIntelligence.References do
   alias Expert.CodeIntelligence.Variable
   alias Expert.EngineApi
   alias Expert.Integrations.SemanticMetadata
-  alias Expert.Integrations.SemanticMetadata.Positions
   alias Expert.Search.Indexer
   alias Expert.Search.Indexer.Analyzer
   alias Expert.Search.Indexer.Manifest
@@ -57,8 +56,7 @@ defmodule Expert.CodeIntelligence.References do
       {:entity, entity, range} ->
         find_references({:ok, entity, range}, project, analysis, position, include_definitions?)
 
-      {:delegate, source} ->
-        {delegated, position} = Positions.delegated(analysis, source, position)
+      {:delegate, delegated, position} ->
         engine_references(project, delegated, position, include_definitions?)
 
       :ignore ->

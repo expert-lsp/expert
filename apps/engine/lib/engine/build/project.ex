@@ -70,8 +70,11 @@ defmodule Engine.Build.Project do
            Engine.Mix.record_deps(project)
            Mix.Task.clear()
            Progress.report(token, message: "Compiling #{Project.display_name(project)}")
+           build_path = Mix.Project.build_path()
+           force? = force? or Engine.Compilation.Tracer.force_info?(build_path)
            result = Mix.Task.run(:compile, Build.State.mix_compile_opts(force?))
-           Engine.Compilation.Tracer.prune_imported_calls(Mix.Project.build_path())
+           Engine.Compilation.Tracer.prune_info(build_path)
+           Engine.Compilation.Tracer.tag(build_path, result)
            Engine.Mix.ensure_hex_and_rebar()
            Mix.Task.run(:loadpaths)
            result

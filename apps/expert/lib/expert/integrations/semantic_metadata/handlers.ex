@@ -7,6 +7,7 @@ defmodule Expert.Integrations.SemanticMetadata.Handlers do
   alias Expert.Integrations.SemanticMetadata.Completion.Result
   alias Expert.Integrations.SemanticMetadata.CursorScope
   alias Expert.Integrations.SemanticMetadata.Positions
+  alias Expert.Integrations.SemanticMetadata.Source
   alias Expert.Search.Indexer.Analysis.Aliases
   alias Expert.Search.Indexer.Analyzer
   alias Expert.Search.Indexer.ModuleRegistry
@@ -106,7 +107,7 @@ defmodule Expert.Integrations.SemanticMetadata.Handlers do
   defp request(%CursorScope{} = scope, cursor_path, %Env{} = env) do
     %{aliases: aliases, imports: imports} = scope.cursor_env || analyzed_env(env)
 
-    %{
+    request = %{
       aliases: aliases,
       imports: imports,
       ancestors: cursor_path,
@@ -120,6 +121,12 @@ defmodule Expert.Integrations.SemanticMetadata.Handlers do
       source: Document.to_string(env.document),
       uri: env.document.uri
     }
+
+    # A module can compile a file of another language, so the language scope of a document
+    # gets the environments its file is compiled in.
+    if scope.sigil == nil and scope.target == nil,
+      do: Map.put(request, :environments, Source.environments(env.project, env.document.path)),
+      else: request
   end
 
   defp analyzed_env(%Env{analysis: analysis, position: position, project: project}) do

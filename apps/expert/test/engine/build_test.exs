@@ -149,7 +149,7 @@ defmodule Engine.BuildTest do
       assert {:arity_2, 2} in functions
     end
 
-    test "writes each app's imported calls next to its beams" do
+    test "writes each app's imported calls next to its beams by file" do
       {:ok, project} = with_project(:umbrella)
       EngineApi.schedule_compile(project, true)
       assert_receive project_compiled(status: :success), :timer.seconds(15)
@@ -158,15 +158,16 @@ defmodule Engine.BuildTest do
         assert [path] =
                  Forge.Path.glob([
                    Project.versioned_build_path(project),
-                   "*/lib/#{app}/ebin/#{module}.imported_calls"
+                   "*/lib/#{app}/ebin/#{module}.expert_info"
                  ])
 
-        assert {file, calls} = path |> File.read!() |> :erlang.binary_to_term()
+        file =
+          Forge.Path.normalize(
+            Path.join(Project.root_path(project), "apps/#{app}/lib/umbrella/#{app}.ex")
+          )
 
-        assert Forge.Path.native(file) ==
-                 Forge.Path.native(
-                   Path.join(Project.root_path(project), "apps/#{app}/lib/umbrella/#{app}.ex")
-                 )
+        assert %{^file => %{calls: calls, environments: []}} =
+                 path |> File.read!() |> :erlang.binary_to_term()
 
         assert {2, 3, "Elixir.Kernel", "def", 2} in calls
       end

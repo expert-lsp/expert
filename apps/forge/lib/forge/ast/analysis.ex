@@ -80,11 +80,17 @@ defmodule Forge.Ast.Analysis do
   Returns the compiler environment at `position`, or `nil`.
   """
   @spec cursor_env(Document.t(), Position.t()) ::
-          %{imports: [{module(), String.t(), arity()}], aliases: %{[atom()] => module()}} | nil
+          %{
+            module: module() | nil,
+            imports: [{module(), String.t(), arity()}],
+            aliases: %{[atom()] => module()}
+          }
+          | nil
   def cursor_env(%Document{} = document, %Position{} = position) do
     with {:ok, quoted} <- document |> Document.fragment(position) |> Forge.Ast.fragment(),
          %{} = env <- quoted |> unwrap_literals() |> expand_cursor_env(document.path) do
       %{
+        module: env.module,
         imports:
           for(
             {module, name, arity} <- imported_mfas(env),

@@ -21,7 +21,7 @@ defmodule Expert.Search.Indexer.ModuleRegistry do
         }
   @type position :: {pos_integer(), pos_integer()}
   @type imported_call :: {String.t(), String.t(), arity()}
-  @type imported_calls :: {Path.t(), %{position() => imported_call()}}
+  @type imported_calls :: %{position() => imported_call()}
 
   def start_link(%Project{} = project) do
     GenServer.start_link(__MODULE__, project, name: name(project))
@@ -126,19 +126,31 @@ defmodule Expert.Search.Indexer.ModuleRegistry do
     :ok
   end
 
-  # the compiler's trace is written next to the beam, with the file it compiled
-  @spec imported_calls(Project.t(), module()) :: imported_calls() | nil
-  def imported_calls(%Project{} = project, module) when is_atom(module) do
+  # the compiler's trace next to the beam holds, per file the module compiled code from,
+  # its imported calls and the environments of the functions defined from it
+  @spec imported_calls(Project.t(), module(), Path.t()) :: imported_calls() | nil
+  def imported_calls(%Project{} = project, module, path) when is_atom(module) do
     with beam_path when is_binary(beam_path) <- beam_path(project, module),
-         {:ok, binary} <- read_file(Path.rootname(beam_path) <> ".imported_calls") do
-      {file, calls} = :erlang.binary_to_term(binary, [:safe])
-
-      {Forge.Path.native(file),
-       Map.new(calls, fn {line, column, imported_module, name, arity} ->
-         {{line, column}, {imported_module, name, arity}}
-       end)}
+         %{calls: calls} <- Map.get(info(beam_path), Forge.Path.normalize(path)) do
+      Map.new(calls, fn {line, column, imported_module, name, arity} ->
+        {{line, column}, {imported_module, name, arity}}
+      end)
     else
       _ -> nil
+    end
+  end
+
+  @spec environments(Path.t()) :: [{Path.t(), map()}]
+  def environments(beam_path) do
+    for {path, %{environments: environments}} <- info(beam_path),
+        environment <- environments,
+        do: {path, environment}
+  end
+
+  defp info(beam_path) do
+    case read_file(Path.rootname(beam_path) <> ".expert_info") do
+      {:ok, binary} -> :erlang.binary_to_term(binary, [:safe])
+      {:error, _reason} -> %{}
     end
   end
 

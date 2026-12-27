@@ -123,7 +123,7 @@ defmodule Expert.Search.Store do
   end
 
   def clear(%Project{} = project, path),
-    do: GenServer.call(name(project), {:update, path, []}, :infinity)
+    do: GenServer.call(name(project), {:update, path, :deleted}, :infinity)
 
   def update(%Project{} = project, path, entries),
     do: GenServer.call(name(project), {:update, path, entries}, :infinity)

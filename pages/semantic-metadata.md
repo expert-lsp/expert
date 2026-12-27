@@ -540,6 +540,7 @@ facets in a scope have these fields:
 |---|---|---|
 | `:aliases` | map of alias segments to module | The aliases at the cursor, including aliases defined by macros before the cursor, such as `%{[:Account] => MyApp.Account}`. |
 | `:ancestors` | list of quoted nodes | The nodes around the cursor, from the cursor out to the enclosing module. |
+| `:environments` | list of maps | In a language scope, the environments that modules of the project compile the file in, as `EEx.function_from_file/5` and `embed_templates` do: each has the `:module`, the `:function` as `{atom, arity}`, and the `:aliases` and `:imports` at the point of compilation, with the types of this table. Empty when no module compiles the file. Absent in other scopes. |
 | `:call` | map | The call whose context selected the scope. `:args` are its arguments, starting with the piped value in a pipe. `:ast` is the call, or the whole pipe. `:target` is the `{module, name, arity}` of the context. For language and sigil contexts, `:args` is `[]`, and `:ast` and `:target` are `nil`. |
 | `:imports` | list of `{module, atom, arity}` | The functions and macros imported at the cursor, including imports added by macros before the cursor. |
 | `:language_id` | string | The language of the document. |
@@ -814,9 +815,9 @@ The result is one of:
   `:range` field is the range of the identifier, which defaults to the range
   of `:identifier`. Where `:identifier` is `nil`, the `:range` field is the
   only range.
-- `%{delegate: %{source: source}}` - the identifier resolves in the Elixir
-  `source`, at the same line and character, as in
-  [Delegating completion](#delegating-completion)
+- `%{delegate: %{source: source}}` - in a template, the code under the cursor
+  is Elixir code in `source`, at the same line and character. See
+  [Delegating to Elixir source](#delegating-to-elixir-source).
 - `nil` - no answer
 
 An entity is a map with these fields:
@@ -835,6 +836,31 @@ Modules and structs MUST NOT have `:name` or `:arity`.
 %{kind: :type, module: MyApp.Accounts.User, name: :t, arity: 0}
 ```
 
+#### Delegating to Elixir source
+
+In a template, the code under the cursor is Elixir code inside another
+language. A delegation gives that code as Elixir source, under the rules of
+[Delegating completion](#delegating-completion) for positions. The cursor is
+then also read in the source, as in any Elixir source:
+
+- The identifier resolves in the source, with the resolve handlers of its
+  calls.
+- The hovers, the definitions, and the signatures at the cursor include those
+  of the source: the results of the handlers of its calls, and the
+  documentation of their entries.
+
+With a handler that delegates the code of this template, hovering `where` shows
+"Filters the query.", the documentation of the entry in
+[Storage](#storage):
+
+```heex
+<p>{inspect(My.Query.from(User, where: true))}</p>
+```
+
+The requests of the handlers of the source have the source as `:source`. The
+source is not delegated again: after a delegation from one of its handlers,
+the identifier resolves as Elixir resolves it.
+
 ### References
 
 The references facet lists the references to an entity that Elixir can't
@@ -842,16 +868,25 @@ determine. In the router of [Resolve](#resolve), `PageController` is a
 reference to `MyApp.Web.PageController`, so the references of
 `MyApp.Web.PageController` include it.
 
-References handlers are called only for the calls that match the contexts of
-their document. The request lists those calls in the project, and the handlers
-are not called when there are none. References
-outside those calls, including inside language and sigil contexts, are not
-part of the references facet.
+References handlers are called with the files of the project that match the
+contexts of their document, and are not called when there are none. A file
+matches a function context by a call to the function, a language context by
+its language, and a sigil context by a sigil with the name. An open file has
+the text and language ID of the editor; a closed file is one that a module of
+the project compiles, as `EEx.function_from_file/5` and `embed_templates` do,
+or that the index has a matching call or sigil in, and its language ID
+follows its extension.
 
 | Field | Type | Description |
 |---|---|---|
 | `:entity` | entity | The entity to find. See [Resolve](#resolve). |
-| `:files` | list of maps | The files with those calls. Each has the `:path` of the file and its `:calls`. |
+| `:files` | list of maps | The matching files, each with its `:path` and the fields of the contexts it matches. |
+
+A file that matches a function context has `:calls`. A file that matches a
+language or sigil context has `:language_id`, `:source`, the `:environments`
+of [Requests](#requests), and `:sigils`: each sigil has the `:name`, `:range`
+and `:content` of the `:sigil` field of [Requests](#requests), and the
+`:environment` at the sigil: its `:module`, `:aliases` and `:imports`.
 
 A call is a map with these fields:
 
@@ -876,8 +911,8 @@ For that router, the request is:
 }
 ```
 
-The result is the list of [locations](#definition) in those calls that refer to
-the entity.
+The result is the list of [locations](#definition) in those files that refer
+to the entity.
 
 ### Signature help
 

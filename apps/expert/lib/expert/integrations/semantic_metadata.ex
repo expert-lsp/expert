@@ -7,6 +7,8 @@ defmodule Expert.Integrations.SemanticMetadata do
   alias Expert.Integrations.SemanticMetadata.Entity
   alias Expert.Integrations.SemanticMetadata.Handlers
   alias Expert.Integrations.SemanticMetadata.Indexer
+  alias Expert.Integrations.SemanticMetadata.Positions
+  alias Expert.Integrations.SemanticMetadata.Source
   alias Expert.Search.Store
   alias Expert.Search.Subject
   alias Forge.Ast
@@ -62,30 +64,95 @@ defmodule Expert.Integrations.SemanticMetadata do
   end
 
   def cursor(%Project{} = project, %Analysis{} = analysis, %Position{} = position) do
-    with {:ok, [_ | _] = documents, cursor_path} <- documents_at(project, analysis, position),
-         {:ok, env} <- Env.new(project, analysis, position),
-         false <- Env.in_context?(env, :comment) or Env.in_context?(env, :string),
-         [_ | _] = scopes <- CursorScope.at(env, cursor_path, documents) do
-      {identifier, range} = identifier_at(env)
+    case cursor_at(project, analysis, position) do
+      # Only the code of a template is delegated, so the calls of other code resolve on request.
+      %{scopes: scopes} = cursor ->
+        if Enum.any?(scopes, &(&1.target == nil)),
+          do: {:ok, resolved(cursor)},
+          else: {:ok, cursor}
 
-      {:ok,
-       %{scopes: scopes, cursor_path: cursor_path, env: env, identifier: identifier, range: range}}
-    else
-      _ -> :error
+      nil ->
+        :error
     end
   end
 
-  def hover({:ok, cursor}), do: Handlers.hover(cursor) ++ entry_hovers(cursor)
+  defp resolved(%{env: %Env{} = env} = cursor) do
+    case Handlers.resolve(cursor) do
+      {:delegate, source} ->
+        {elixir, at} = Positions.delegated(env.analysis, source, env.position)
+        # Collect scopes from the delegated source without following another delegation.
+        delegated = cursor_at(env.project, elixir, at)
+        %{cursor | resolution: {:delegate, elixir, at}, delegated: delegated}
+
+      resolution ->
+        %{cursor | resolution: resolution}
+    end
+  end
+
+  defp cursor_at(project, analysis, position) do
+    with {:ok, [_ | _] = documents, cursor_path} <- documents_at(project, analysis, position),
+         {:ok, env} <- Env.new(project, analysis, position),
+         false <- CursorScope.in_context?(env, [:comment, :string]),
+         [_ | _] = scopes <- CursorScope.at(env, cursor_path, documents) do
+      {identifier, range} = identifier_at(env)
+
+      %{
+        scopes: scopes,
+        cursor_path: cursor_path,
+        env: env,
+        identifier: identifier,
+        range: range,
+        resolution: nil,
+        delegated: nil
+      }
+    else
+      _ -> nil
+    end
+  end
+
+  def hover({:ok, %{delegated: %{} = delegated} = cursor}) do
+    hovers(cursor) ++
+      for {markdown, range} <- hovers(delegated),
+          do:
+            {markdown,
+             Positions.from_delegated(range, delegated.env.document, cursor.env.document)}
+  end
+
+  def hover({:ok, cursor}), do: hovers(cursor)
   def hover(:error), do: []
+
+  def definition({:ok, %{delegated: %{} = delegated} = cursor}),
+    do: Handlers.definition(cursor) ++ Handlers.definition(delegated)
 
   def definition({:ok, cursor}), do: Handlers.definition(cursor)
   def definition(:error), do: []
 
-  def resolve({:ok, cursor}), do: Handlers.resolve(cursor)
+  def resolve({:ok, %{resolution: nil} = cursor}), do: resolve({:ok, resolved(cursor)})
+
+  def resolve({:ok, %{delegated: %{} = delegated} = cursor}) do
+    case Handlers.resolve(delegated) do
+      {:entity, entity, range} ->
+        {:entity, entity,
+         Positions.from_delegated(range, delegated.env.document, cursor.env.document)}
+
+      _ ->
+        cursor.resolution
+    end
+  end
+
+  def resolve({:ok, %{resolution: resolution}}), do: resolution
   def resolve(:error), do: :ignore
+
+  def signature_help({:ok, %{delegated: %{} = delegated} = cursor}),
+    do: Handlers.signature_help(cursor) ++ Handlers.signature_help(delegated)
 
   def signature_help({:ok, cursor}), do: Handlers.signature_help(cursor)
   def signature_help(:error), do: []
+
+  def delegated_source({:ok, %{resolution: {:delegate, analysis, position}}}),
+    do: {analysis.document, position}
+
+  def delegated_source(_cursor), do: nil
 
   def references(%Project{} = project, entity) do
     subject = Indexer.lookup_subject({:handlers, :references})
@@ -97,7 +164,7 @@ defmodule Expert.Integrations.SemanticMetadata do
       calls = context_calls(project, documents)
 
       for document <- documents,
-          [_ | _] = files <- [calls_of(calls, document)],
+          [_ | _] = files <- [files(project, document, calls)],
           handlers = Handlers.document_handlers(document, :references),
           location <- Handlers.references(handlers, project, entity, files),
           do: location
@@ -105,6 +172,8 @@ defmodule Expert.Integrations.SemanticMetadata do
       _ -> []
     end
   end
+
+  defp hovers(cursor), do: Handlers.hover(cursor) ++ entry_hovers(cursor)
 
   defp entry_hovers(%{scopes: scopes, identifier: identifier, env: env, range: range}) do
     with %{} = entry <-
@@ -129,6 +198,14 @@ defmodule Expert.Integrations.SemanticMetadata do
       {:ok, entries} -> Enum.group_by(entries, &Map.fetch!(subjects, &1.subject))
       _error -> %{}
     end
+  end
+
+  # A file can match a call and a sigil, so we merge its two entries.
+  defp files(project, document, calls) do
+    (calls_of(calls, document) ++ Source.files(project, document))
+    |> Enum.group_by(& &1.path)
+    |> Enum.sort()
+    |> Enum.map(fn {_path, entries} -> Enum.reduce(entries, &Map.merge/2) end)
   end
 
   defp calls_of(calls, document) do

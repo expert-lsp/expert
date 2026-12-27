@@ -54,21 +54,19 @@ defmodule Expert.Provider.Handlers.GoToDefinition do
          {:ok, _document, %Analysis{} = analysis} <- Document.Store.fetch(document.uri, :analysis),
          cursor = SemanticMetadata.cursor(project, analysis, position),
          [] <- SemanticMetadata.definition(cursor) do
-      resolved_definition(project, analysis, position, cursor)
+      resolved_definition(project, analysis, cursor)
     else
       [_ | _] = locations -> {:ok, locations}
       _ -> :ignore
     end
   end
 
-  defp resolved_definition(project, analysis, position, cursor) do
+  defp resolved_definition(project, analysis, cursor) do
     case SemanticMetadata.resolve(cursor) do
       {:entity, entity, _range} ->
         EngineApi.entity_definition(project, analysis.document, entity)
 
-      {:delegate, source} ->
-        {delegated, delegated_position} = Positions.delegated(analysis, source, position)
-
+      {:delegate, delegated, delegated_position} ->
         with {:ok, locations} <- EngineApi.definition(project, delegated, delegated_position),
              do: {:ok, to_document(locations, delegated.document, analysis.document)}
 
