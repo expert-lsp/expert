@@ -2,20 +2,22 @@ defmodule Expert.Search.Store.Backends.SqliteTest do
   use ExUnit.Case, async: false
   use Patch
 
-  import Forge.Test.Fixtures
-
   alias Expert.Search.Store.Backends.Sqlite
   alias Forge.Document
   alias Forge.Document.Position
   alias Forge.Document.Range
+  alias Forge.Project
   alias Forge.Search.Indexer.Entry
 
   setup do
-    project = project()
+    {:ok, _} = Application.ensure_all_started(:briefly)
+    # Test-name directories can exceed Windows' path limit once SQLite appends its journal suffix.
+    {:ok, root} = Briefly.create(directory: true)
+    {:ok, supervisor} = ExUnit.fetch_test_supervisor()
+    # Delete the directory after the supervised SQLite connection has closed.
+    :ok = Briefly.give_away(root, supervisor)
+    project = root |> Document.Path.to_uri() |> Project.new()
     runtime_versions = %{erlang: "engine-erlang", elixir: "engine-elixir"}
-
-    Sqlite.destroy_all(project)
-    on_exit(fn -> Sqlite.destroy_all(project) end)
 
     {:ok, project: project, runtime_versions: runtime_versions}
   end
