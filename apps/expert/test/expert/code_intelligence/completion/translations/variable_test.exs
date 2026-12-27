@@ -50,6 +50,81 @@ defmodule Expert.CodeIntelligence.Completion.Translations.VariableTest do
     end
   end
 
+  test "the context of a test is returned", %{project: project} do
+    source = ~q[
+      defmodule MyTest do
+        use ExUnit.Case
+
+        test "something", %{conn: conn} do
+          co|
+        end
+      end
+    ]
+
+    assert {:ok, completion} =
+             project
+             |> complete(source)
+             |> fetch_completion(kind: CompletionItemKind.variable())
+
+    assert completion.label == "conn"
+  end
+
+  test "the context of a setup is returned", %{project: project} do
+    source = ~q[
+      defmodule MyTest do
+        use ExUnit.Case
+
+        setup %{conn: conn} do
+          co|
+        end
+      end
+    ]
+
+    assert {:ok, completion} =
+             project
+             |> complete(source)
+             |> fetch_completion(kind: CompletionItemKind.variable())
+
+    assert completion.label == "conn"
+  end
+
+  test "the parameters of a quoted function are returned", %{project: project} do
+    source = ~q[
+      defmodule MyMacros do
+        defmacro __using__(opts) do
+          quote do
+            def run(user) do
+              us|
+            end
+          end
+        end
+      end
+    ]
+
+    assert {:ok, completion} =
+             project
+             |> complete(source)
+             |> fetch_completion(kind: CompletionItemKind.variable())
+
+    assert completion.label == "user"
+  end
+
+  test "a variable of an earlier clause is not returned", %{project: project} do
+    source = ~q[
+      def my_function(result) do
+        case result do
+          {:ok, value} -> value
+          other -> va|
+        end
+      end
+    ]
+
+    assert {:error, :not_found} =
+             project
+             |> complete(source)
+             |> fetch_completion(kind: CompletionItemKind.variable())
+  end
+
   test "all variables are returned", %{project: project} do
     source = ~q[
     def my_function do

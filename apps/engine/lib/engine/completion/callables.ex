@@ -1,0 +1,262 @@
+defmodule Engine.Completion.Callables do
+  @moduledoc """
+  Function, macro and callback candidates.
+  """
+
+  alias Engine.Completion.Context
+  alias Engine.Completion.Documentation
+  alias Engine.Module.Loader
+  alias Forge.Ast
+  alias Forge.CodeIntelligence.Docs
+  alias Forge.Completion.Candidate
+
+  # The compiler adds these to every module or behaviour, only for remote calls
+  @reflection_functions ~w(__info__ behaviour_info module_info)
+  @reflection [__info__: 1, module_info: 0, module_info: 1]
+  @reflection_arguments %{
+    {"__info__", 1} => ["atom"],
+    {"behaviour_info", 1} => ["key"],
+    {"module_info", 1} => ["key"]
+  }
+
+  @doc """
+  Returns the functions and macros that can be called without a module name: special
+  forms, imports and the definitions of the module at the cursor.
+  """
+  def local(context, hint) do
+    imported =
+      for {module, imports} <- Enum.group_by(context.cursor_env.imports, &elem(&1, 0)) do
+        only = MapSet.new(imports, fn {_module, name, arity} -> {name, arity} end)
+        for export <- local_exports(module, hint), {export.name, export.arity} in only, do: export
+      end
+
+    # There is no environment when the parser can't recover the code
+    imported = if imported == [], do: local_exports(Kernel, hint), else: Enum.concat(imported)
+
+    Kernel.SpecialForms
+    |> local_exports(hint)
+    |> Enum.concat(imported)
+    |> callable_candidates(context)
+    |> Enum.concat(current_callables(context, hint))
+  end
+
+  defp current_callables(%{cursor_env: %{module: nil}}, _hint), do: []
+
+  defp current_callables(%{cursor_env: %{module: module}} = context, hint) do
+    if context.cursor_env.function || definition_name?(context.source.code) do
+      context
+      |> callables_of(module, hint, [:public, :private])
+      # The compiler generates these, and a call to them needs the module name
+      |> Enum.reject(&(&1.name in @reflection_functions))
+      |> callable_candidates(context)
+      |> Enum.concat([{:functions, inspect(module), hint, [:public, :delegate, :private]}])
+    else
+      []
+    end
+  end
+
+  # `defp fetch|` can start another clause of a function
+  defp definition_name?(code) do
+    case Ast.cursor_path(code) do
+      [_cursor, _call, {:@, _, _} | _] -> false
+      [cursor, {define, _, [cursor | _]} | _] -> is_atom(define) and define != :__block__
+      _path -> false
+    end
+  end
+
+  @doc """
+  Returns the public functions and macros of a module.
+  """
+  def remote(context, module, hint) do
+    callable_candidates(callables_of(context, module, hint, [:public]), context) ++
+      [{:functions, inspect(module), hint, [:public, :delegate]}]
+  end
+
+  # The document can be newer than the compiled module
+  defp callables_of(context, module, hint, visibilities) do
+    written =
+      for export <- written_callables(context, module, hint),
+          export.visibility in visibilities,
+          into: %{},
+          do: {{export.name, export.arity}, export}
+
+    compiled =
+      for %{name: name, arity: arity} = export <- exports(module, hint) do
+        name_arguments(export, written[{name, arity}][:argument_names])
+      end
+
+    Enum.uniq_by(compiled ++ Map.values(written), &{&1.name, &1.arity})
+  end
+
+  defp written_callables(context, module, hint) do
+    definitions = Context.definitions(context, module)
+    reflection = if definitions == %{}, do: [], else: @reflection
+
+    callbacks =
+      if definitions == %{}, do: [], else: callback_names(Context.behaviours(context, module))
+
+    for {{name, arity}, {kind, define, argument_names}} <-
+          Enum.concat(definitions, Enum.map(reflection, &{&1, {:function, :def, nil}})),
+        Candidate.matches?(Atom.to_string(name), arity, hint) do
+      visibility = if define in [:defp, :defmacrop, :defguardp], do: :private, else: :public
+
+      module
+      |> export(kind, Atom.to_string(name), arity, %{}, callbacks)
+      |> Map.put(:visibility, visibility)
+      |> name_arguments(argument_names)
+    end
+  end
+
+  defp name_arguments(export, nil), do: export
+  defp name_arguments(export, names), do: %{export | argument_names: names}
+
+  defp local_exports(module, hint),
+    do: Enum.reject(exports(module, hint), &(&1.name in @reflection_functions))
+
+  defp exports(module, hint) do
+    exports =
+      for {_kind, name, arity} = export <- module_exports(module),
+          Candidate.matches?(name, arity, hint),
+          do: export
+
+    {docs, callbacks} =
+      if exports == [],
+        do: {%{}, []},
+        else:
+          {Documentation.function_docs(module, hint),
+           callback_names(Context.compiled_behaviours(module))}
+
+    for {kind, name, arity} <- exports,
+        do: export(module, kind, name, arity, Map.get(docs, {name, arity}, %{}), callbacks)
+  end
+
+  defp export(module, kind, name, arity, docs, callbacks) do
+    Map.merge(
+      %{
+        module: module,
+        kind: kind,
+        name: name,
+        arity: arity,
+        visibility: :public,
+        argument_names: @reflection_arguments[{name, arity}],
+        signature: nil,
+        summary: nil,
+        deprecated: nil,
+        # Default arguments also define the lower arities of a callback
+        implementing: {kind, name, docs[:defined_arity] || arity} in callbacks
+      },
+      docs
+    )
+  end
+
+  defp callable_candidates([], _context), do: []
+
+  defp callable_candidates(exports, context) do
+    context.env.project
+    |> Documentation.callables(
+      context.env.document.path,
+      Enum.map(exports, &{&1.name, &1.arity, &1.signature})
+    )
+    |> Enum.zip_with(exports, fn {argument_names, parens?}, export ->
+      kind = if export.kind == :macro, do: Candidate.Macro, else: Candidate.Function
+
+      struct(kind,
+        name: export.name,
+        arity: export.arity,
+        argument_names: export.argument_names || argument_names,
+        origin: inspect(export.module),
+        type: export.kind,
+        visibility: export.visibility,
+        summary: export.summary,
+        metadata: Map.reject(Map.take(export, [:deprecated, :implementing]), &(!elem(&1, 1))),
+        parens?: parens?
+      )
+    end)
+  end
+
+  @doc """
+  Returns the callbacks and overridable functions of the module at the cursor.
+  """
+  def callbacks(context, hint) do
+    callbacks =
+      for behaviour <- Context.behaviours(context, context.cursor_env.module),
+          {_name, entries} <- Documentation.docs(behaviour).callbacks,
+          %Docs.Entry{} = entry <- entries,
+          Candidate.matches?(Atom.to_string(entry.name), hint),
+          do: {behaviour, entry}
+
+    signatures =
+      for {_behaviour, entry} <- callbacks,
+          do: {Atom.to_string(entry.name), entry.arity, List.first(entry.signature ++ entry.defs)}
+
+    context.env.project
+    |> Documentation.callables(context.env.document.path, signatures)
+    |> Enum.zip_with(callbacks, fn {argument_names, _parens?}, {behaviour, entry} ->
+      %Candidate.Callback{
+        name: Atom.to_string(entry.name),
+        arity: entry.arity,
+        argument_names: argument_names || numbered_names(entry.arity),
+        origin: inspect(behaviour),
+        summary: Documentation.doc(entry.doc),
+        spec: Enum.join(entry.defs, "\n"),
+        metadata: %{},
+        type: :callback
+      }
+    end)
+    |> Enum.concat(overridables(context, hint))
+    |> Enum.uniq_by(&{&1.name, &1.arity})
+  end
+
+  # `use` can also define overridable functions that are not callbacks
+  defp overridables(%{cursor_env: %{module: module}} = context, hint) do
+    definitions = Context.definitions(context, module)
+
+    functions =
+      for {^module, {name, arity}} <- context.source.overridables,
+          is_map_key(definitions, {name, arity}),
+          Candidate.matches?(Atom.to_string(name), hint),
+          do: {Atom.to_string(name), arity}
+
+    docs = if functions == [], do: %{}, else: Documentation.function_docs(module, hint)
+
+    signatures =
+      for {name, arity} <- functions, do: {name, arity, docs[{name, arity}][:signature]}
+
+    context.env.project
+    |> Documentation.callables(context.env.document.path, signatures)
+    |> Enum.zip_with(functions, fn {argument_names, _parens?}, {name, arity} ->
+      %Candidate.Callback{
+        name: name,
+        arity: arity,
+        argument_names: argument_names || numbered_names(arity),
+        summary: docs[{name, arity}][:summary],
+        metadata: %{},
+        type: :callback
+      }
+    end)
+  end
+
+  defp numbered_names(arity), do: Enum.map(1..arity//1, &"arg#{&1}")
+
+  defp callback_names(behaviours) do
+    for behaviour <- behaviours,
+        Loader.ensure_loaded?(behaviour),
+        function_exported?(behaviour, :behaviour_info, 1),
+        {name, arity} <- behaviour.behaviour_info(:callbacks),
+        do: exported(name, arity)
+  end
+
+  defp module_exports(module) do
+    if Context.loaded?(module),
+      do: for({name, arity} <- module.module_info(:exports), do: exported(name, arity)),
+      else: []
+  end
+
+  # A macro is compiled to a function that also takes the caller
+  defp exported(name, arity) do
+    case Atom.to_string(name) do
+      "MACRO-" <> macro -> {:macro, macro, arity - 1}
+      function -> {:function, function, arity}
+    end
+  end
+end

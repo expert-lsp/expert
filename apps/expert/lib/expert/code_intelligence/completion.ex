@@ -9,6 +9,8 @@ defmodule Expert.CodeIntelligence.Completion do
   alias Expert.Integrations.SemanticMetadata.Completion.Result
   alias Expert.Integrations.SemanticMetadata.Positions
   alias Expert.Project.Intelligence
+  alias Expert.Search.Store
+  alias Expert.Search.Subject
   alias Forge.Ast.Analysis
   alias Forge.Ast.Env
   alias Forge.Completion.Candidate
@@ -16,14 +18,13 @@ defmodule Expert.CodeIntelligence.Completion do
   alias Forge.Document.Edit
   alias Forge.Document.Position
   alias Forge.Project
+  alias Forge.Search.Indexer.Entry
   alias GenLSP.Enumerations.CompletionTriggerKind
   alias GenLSP.Structures.CompletionContext
   alias GenLSP.Structures.CompletionItem
   alias GenLSP.Structures.CompletionList
 
   require Logger
-
-  @expert_deps Enum.map([:expert | Mix.Project.deps_apps()], &Atom.to_string/1)
 
   def trigger_characters do
     [".", "@", "&", "%", "^", ":", "!", "-", "~", "/"]
@@ -241,17 +242,109 @@ defmodule Expert.CodeIntelligence.Completion do
         )
         |> List.wrap()
 
-      Env.in_context?(env, :struct_field_key) ->
-        project
-        |> EngineApi.complete_struct_fields(env.analysis, env.position)
-        |> Enum.map(&Translatable.translate(&1, Builder, env))
-
       true ->
-        project
-        |> EngineApi.complete(env)
+        {candidates, lookups} = EngineApi.complete(project, env)
+
+        lookups
+        |> Enum.reduce(candidates, &add_indexed(&1, &2, env))
         |> to_completion_items(project, env, context)
     end
   end
+
+  # The engine only knows compiled code. The index also has the modules and
+  # functions that aren't compiled yet.
+  defp add_indexed({:modules, prefix, hint}, candidates, env) do
+    known = MapSet.new(candidates, &Map.get(&1, :full_name))
+
+    defined =
+      for full_name <-
+            env.project |> Store.module_names(prefix <> String.slice(hint, 0, 1)) |> entries(),
+          full_name not in known,
+          name = String.replace_prefix(full_name, prefix, ""),
+          Candidate.matches?(name, hint) do
+        %Candidate.Module{name: name, full_name: full_name, metadata: %{}}
+      end
+
+    candidates = candidates ++ defined
+
+    structs =
+      defined_structs(env.project, for(%Candidate.Module{full_name: n} <- candidates, do: n))
+
+    Enum.map(candidates, fn
+      %Candidate.Module{} = module ->
+        if module.full_name in structs,
+          do: struct(Candidate.Struct, Map.from_struct(module)),
+          else: module
+
+      candidate ->
+        candidate
+    end)
+  end
+
+  defp add_indexed({:functions, module, hint, visibilities}, candidates, env) do
+    # Later entries replace earlier ones, so the first clause must come last
+    defined =
+      for %Entry{type: {kind, visibility}} = entry <-
+            env.project
+            |> Store.in_module(module, String.slice(hint, 0, 1))
+            |> entries()
+            |> Enum.reverse(),
+          kind in [:function, :macro],
+          visibility in visibilities,
+          [name, arity] = Regex.run(~r"([^.]+)/(\d+)$", entry.subject, capture: :all_but_first),
+          Candidate.matches?(name, arity, hint),
+          into: %{},
+          do: {{name, String.to_integer(arity)}, {kind, visibility, entry.metadata[:arguments]}}
+
+    candidates =
+      Enum.map(candidates, fn
+        %{origin: ^module, argument_names: nil, name: name, arity: arity} = candidate ->
+          case defined do
+            %{{^name, ^arity} => {_kind, _visibility, arguments}} ->
+              %{candidate | argument_names: arguments}
+
+            _ ->
+              candidate
+          end
+
+        candidate ->
+          candidate
+      end)
+
+    known = for %{origin: ^module, name: name, arity: arity} <- candidates, do: {name, arity}
+    candidates ++ defined_callables(Map.drop(defined, known), module, env)
+  end
+
+  defp defined_callables(defined, _module, _env) when defined == %{}, do: []
+
+  defp defined_callables(defined, module, env) do
+    callables = for {{name, arity}, _definition} <- defined, do: {name, arity, nil}
+
+    env.project
+    |> EngineApi.callables(env.document.path, callables)
+    |> Enum.zip_with(defined, fn {_names, parens?},
+                                 {{name, arity}, {kind, visibility, arguments}} ->
+      struct(if(kind == :macro, do: Candidate.Macro, else: Candidate.Function),
+        name: name,
+        arity: arity,
+        argument_names: arguments,
+        origin: module,
+        type: kind,
+        visibility: visibility,
+        metadata: %{},
+        parens?: parens?
+      )
+    end)
+  end
+
+  defp defined_structs(project, names) do
+    for entry <-
+          project |> Store.exact_many(names, type: :struct, subtype: :definition) |> entries(),
+        do: Subject.key(entry.subject)
+  end
+
+  defp entries({:ok, entries}), do: entries
+  defp entries(_error), do: []
 
   defp should_emit_completions?(%Env{} = env) do
     if inside_comment?(env) or inside_string?(env) or inside_sigil?(env) or
@@ -335,121 +428,22 @@ defmodule Expert.CodeIntelligence.Completion do
   end
 
   defp to_completion_items(
-         local_completions,
+         candidates,
          %Project{} = project,
          %Env{} = env,
          %CompletionContext{} = context
        ) do
-    debug_local_completions(local_completions)
-    project_apps = EngineApi.project_apps(project)
-
-    for result <- local_completions,
-        displayable?(project, project_apps, result),
-        applies_to_context?(project, result, context),
-        applies_to_env?(env, result),
-        %CompletionItem{} = item <- to_completion_item(result, env) do
+    for candidate <- candidates,
+        applies_to_context?(project, candidate, context),
+        applies_to_env?(env, candidate),
+        %CompletionItem{} = item <-
+          candidate |> Translatable.translate(Builder, env) |> List.wrap() do
       item
     end
   end
 
-  defp debug_local_completions(completions) do
-    completions_by_type =
-      Enum.group_by(completions, fn %candidate_module{} ->
-        candidate_module
-        |> Atom.to_string()
-        |> String.split(".")
-        |> List.last()
-        |> String.downcase()
-      end)
-
-    log_iodata =
-      Enum.reduce(completions_by_type, ["Local completions are: ["], fn {type, completions},
-                                                                        acc ->
-        names =
-          Enum.map_join(completions, ", ", fn candidate ->
-            Map.get(candidate, :name) || Map.get(candidate, :detail)
-          end)
-
-        [acc, [type, ": (", names], ")   "]
-      end)
-
-    Logger.info([log_iodata, "]"])
-  end
-
-  defp to_completion_item(candidate, env) do
-    candidate
-    |> Translatable.translate(Builder, env)
-    |> List.wrap()
-  end
-
-  defp displayable?(%Project{} = project, project_apps, result) do
-    suggested_module =
-      case result do
-        %_{full_name: full_name} when is_binary(full_name) -> full_name
-        %_{origin: origin} when is_binary(origin) -> origin
-        _ -> ""
-      end
-
-    cond do
-      Forge.Namespace.Module.prefixed?(suggested_module) ->
-        false
-
-      # If we're working on the dependency, we should include it!
-      Project.name(project) in @expert_deps ->
-        true
-
-      true ->
-        project_module?(project, project_apps, suggested_module, result)
-    end
-  end
-
-  defp project_module?(_, _, "", _), do: true
-
-  # credo:disable-for-next-line Credo.Check.Refactor.CyclomaticComplexity
-  defp project_module?(%Project{} = project, project_apps, suggested_module, result) do
-    module = module_string_to_atom(suggested_module)
-    module_app = Application.get_application(module)
-    project_app = Application.get_application(project.project_module)
-
-    metadata = Map.get(result, :metadata)
-
-    result_app = metadata[:app]
-
-    cond do
-      module_app in project_apps ->
-        true
-
-      # This is useful for some struct field completions, where
-      # a suggested module is not always part of the result struct,
-      # but the application is.
-      # If no application is set though, it's usually part of a result
-      # that is not part of any application yet.
-      result_app in project_apps or is_nil(metadata) ->
-        true
-
-      not is_nil(module_app) and module_app == project_app ->
-        true
-
-      is_nil(module_app) and not is_nil(project.project_module) and
-          module == project.project_module ->
-        true
-
-      true ->
-        # Results not belonging to an application or the project are most
-        # likely to be defined in a test or .exs file.
-        is_nil(module_app) and is_nil(project.project_module)
-    end
-  end
-
-  defp module_string_to_atom(""), do: nil
-
-  defp module_string_to_atom(module_string) do
-    Forge.Ast.Module.to_atom(module_string)
-  rescue
-    _e in ArgumentError ->
-      # Return nil if we can't safely convert the module string to an atom
-      nil
-  end
+  # A struct literal is also valid in a type
+  defp applies_to_env?(_env, %Candidate.StructField{call?: false}), do: true
 
   defp applies_to_env?(%Env{} = env, %struct_module{} = result) do
     cond do
@@ -475,7 +469,7 @@ defmodule Expert.CodeIntelligence.Completion do
         # only allow behaviour modules after @impl
         behaviour?(env, result)
 
-      Env.in_context?(env, :spec) or Env.in_context?(env, :type) ->
+      Enum.any?([:spec, :type, :callback, :macrocallback], &Env.in_context?(env, &1)) ->
         typespec_or_type_candidate?(result, env)
 
       true ->

@@ -226,6 +226,23 @@ let
         in
         drv;
 
+      elixir_types =
+        let
+          version = "0.2.0";
+          drv = buildMix {
+            inherit version;
+            name = "elixir_types";
+            appConfigPath = ./config;
+
+            src = fetchHex {
+              inherit version;
+              pkg = "elixir_types";
+              sha256 = "108692a9e5ac253ce268ac95e6989358553aee03a4ad56a24853744597869fac";
+            };
+          };
+        in
+        drv;
+
       gen_lsp =
         let
           version = "0.11.4";

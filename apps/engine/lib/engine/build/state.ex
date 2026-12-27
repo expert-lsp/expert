@@ -38,6 +38,7 @@ defmodule Engine.Build.State do
         compile_file(state, document)
       end)
 
+    Engine.Modules.refresh()
     %{new_state | uri_to_document: %{}, project_compile: :none}
   end
 

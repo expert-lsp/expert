@@ -18,6 +18,15 @@ defmodule Expert.CodeIntelligence.Completion.Translations.StructFieldTest do
     assert completion.label == "first_name"
   end
 
+  test "a struct's keys are completed in a type", %{project: project} do
+    assert {:ok, completion} =
+             project
+             |> complete("@type user :: %Project.Structs.User{fir|")
+             |> fetch_completion(label: "first_name: first_name")
+
+    assert completion.kind == CompletionItemKind.field()
+  end
+
   test "a struct's fields are completed when the struct is partially aliased", %{project: project} do
     source = ~q[
       alias Project.Structs

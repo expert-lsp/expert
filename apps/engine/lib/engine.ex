@@ -38,15 +38,15 @@ defmodule Engine do
     to: CodeAction,
     as: :resolve_refactor
 
-  defdelegate complete(env), to: Engine.Completion, as: :elixir_sense_expand
-
-  defdelegate callables(project, path, callables), to: Engine.Completion
+  defdelegate callables(project, path, callables), to: Engine.Completion.Documentation
 
   defdelegate print_atoms(names), to: Engine.Completion
 
-  defdelegate complete_struct_fields(analysis, position),
-    to: Engine.Completion,
-    as: :struct_fields
+  defdelegate complete(env), to: Engine.Completion
+
+  defdelegate module_summary(module), to: Engine.Completion.Documentation
+
+  defdelegate function_summary(module, name, arity), to: Engine.Completion.Documentation
 
   defdelegate declaration(document, position), to: CodeIntelligence.Declaration
 

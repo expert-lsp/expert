@@ -32,4 +32,20 @@ defmodule Expert.CodeIntelligence.Completion.Translations.MapFieldTest do
     assert apply_completion(first_name) =~ "user.first_name"
     assert apply_completion(last_name) =~ "user.last_name"
   end
+
+  test "a map's fields are completed at the end of a line in an interpolation", %{
+    project: project
+  } do
+    source = ~S[
+      user = %{first_name: "John"}
+      "#{user.|
+    ]
+
+    assert {:ok, completion} =
+             project
+             |> complete(source)
+             |> fetch_completion(kind: CompletionItemKind.field())
+
+    assert completion.label == "first_name"
+  end
 end

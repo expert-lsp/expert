@@ -9,12 +9,14 @@ defmodule Engine.CompletionTest do
 
   alias Engine.CodeMod.Format.Cache
   alias Engine.Completion
+  alias Engine.Completion.Documentation
   alias Forge.Ast
   alias Forge.Ast.Env
+  alias Forge.Completion.Candidate
   alias Forge.Document
   alias Forge.Project
 
-  describe "struct_fields/2" do
+  describe "complete/1 in the fields of a struct" do
     test "returns the field completion for current module" do
       source = ~q<
         defmodule Project.Issue do
@@ -24,7 +26,7 @@ defmodule Engine.CompletionTest do
       >
 
       [message] = struct_fields(source)
-      assert message.name == :message
+      assert message.name == "message"
     end
 
     test "returns the field completions for aliased module" do
@@ -37,7 +39,14 @@ defmodule Engine.CompletionTest do
       >
 
       [message] = struct_fields(source)
-      assert message.name == :message
+      assert message.name == "message"
+    end
+
+    test "returns the field completions in a struct update" do
+      for source <- ["%URI{uri | ho^}", "%URI{uri | port: 1, ho^}", "%URI{uri | ho^st: 1}"] do
+        {fields, []} = complete(source, cursor: "^")
+        assert "host" in Enum.map(fields, & &1.name)
+      end
     end
 
     test "returns [] when cursor is not in a struct" do
@@ -67,7 +76,7 @@ defmodule Engine.CompletionTest do
       >
 
       [message] = struct_fields(source)
-      assert message.name == :message
+      assert message.name == "message"
     end
 
     test "returns the field completion when cursor is in an alias child's arguments" do
@@ -88,155 +97,7 @@ defmodule Engine.CompletionTest do
       >
 
       [message] = struct_fields(source)
-      assert message.name == :message
-    end
-  end
-
-  def expose_strip_struct_operator(_) do
-    Patch.expose(Completion, strip_struct_operator: 1)
-    :ok
-  end
-
-  describe "strip_struct_operator/1" do
-    setup [:expose_strip_struct_operator]
-
-    test "with a reference followed by  __" do
-      {doc, _position} =
-        "%__"
-        |> new_env()
-        |> private(Completion.strip_struct_operator())
-
-      assert doc == "__"
-    end
-
-    test "with a reference followed by a module name" do
-      {doc, _position} =
-        "%Module"
-        |> new_env()
-        |> private(Completion.strip_struct_operator())
-
-      assert doc == "Module"
-    end
-
-    test "with a reference followed by a module and a dot" do
-      {doc, _position} =
-        "%Module."
-        |> new_env()
-        |> private(Completion.strip_struct_operator())
-
-      assert doc == "Module."
-    end
-
-    test "with a reference followed by a nested module" do
-      {doc, _position} =
-        "%Module.Sub"
-        |> new_env()
-        |> private(Completion.strip_struct_operator())
-
-      assert doc == "Module.Sub"
-    end
-
-    # `%Foo.bar` is a remote call carrying a stray `%`, not a struct reference,
-    # so it isn't detected as one and the operator is left untouched (rather
-    # than crashing while computing the completion length).
-    for invalid <- ["%IO.inspe", "%Some.Random.cra", "%IO.inspe."] do
-      test "leaves a remote call prefixed with % untouched: #{invalid}" do
-        env = new_env(unquote(invalid))
-        {doc, _position} = private(Completion.strip_struct_operator(env))
-
-        assert doc == Document.to_string(env.document)
-      end
-    end
-
-    test "with a reference to a submodule of __MODULE__" do
-      {doc, _position} =
-        "%__MODULE__.Sub"
-        |> new_env()
-        |> private(Completion.strip_struct_operator())
-
-      assert doc == "__MODULE__.Sub"
-    end
-
-    test "with a reference to __MODULE__ followed by a dot" do
-      {doc, _position} =
-        "%__MODULE__."
-        |> new_env()
-        |> private(Completion.strip_struct_operator())
-
-      assert doc == "__MODULE__."
-    end
-
-    test "with a module attribute reference" do
-      {doc, _position} =
-        "%@my_struct"
-        |> new_env()
-        |> private(Completion.strip_struct_operator())
-
-      assert doc == "@my_struct"
-    end
-
-    test "with a reference followed by an alias" do
-      code = ~q[
-        alias Something.Else
-        %El|
-      ]t
-
-      {doc, _position} =
-        code
-        |> new_env()
-        |> private(Completion.strip_struct_operator())
-
-      assert doc == "alias Something.Else\nEl"
-    end
-
-    test "on a line with two references, replacing the first" do
-      {doc, _position} =
-        "%First{} = %Se"
-        |> new_env()
-        |> private(Completion.strip_struct_operator())
-
-      assert doc == "%First{} = Se"
-    end
-
-    test "on a line with two references, replacing the second" do
-      {doc, _position} =
-        "%Fir| = %Second{}"
-        |> new_env()
-        |> private(Completion.strip_struct_operator())
-
-      assert doc == "Fir = %Second{}"
-    end
-
-    test "with a plain module" do
-      env = new_env("Module")
-      {doc, _position} = private(Completion.strip_struct_operator(env))
-
-      assert doc == Document.to_string(env.document)
-    end
-
-    test "with a plain module strip_struct_reference a dot" do
-      env = new_env("Module.")
-      {doc, _position} = private(Completion.strip_struct_operator(env))
-
-      assert doc == Document.to_string(env.document)
-    end
-
-    test "leaves leading spaces in place" do
-      {doc, _position} =
-        "     %Some"
-        |> new_env()
-        |> private(Completion.strip_struct_operator())
-
-      assert doc == "     Some"
-    end
-
-    test "works in a function definition" do
-      {doc, _position} =
-        "def my_function(%Lo|)"
-        |> new_env()
-        |> private(Completion.strip_struct_operator())
-
-      assert doc == "def my_function(Lo)"
+      assert message.name == "message"
     end
   end
 
@@ -255,14 +116,59 @@ defmodule Engine.CompletionTest do
     test "names the arguments of a signature", %{project: project, path: path} do
       callable = {"value", 2, ~S"value(name, opts \\ [])"}
 
-      assert Completion.callables(project, path, [callable]) ==
-               [{["name", ~S"opts \\ []"], true}]
+      assert Documentation.callables(project, path, [callable]) == [{["name", "opts"], true}]
     end
 
     test "names no arguments without a signature", %{project: project, path: path} do
       callable = {"value", 2, nil}
 
-      assert Completion.callables(project, path, [callable]) == [{nil, true}]
+      assert Documentation.callables(project, path, [callable]) == [{nil, true}]
+    end
+
+    test "names the arguments of a lower arity without the trailing defaults", %{
+      project: project,
+      path: path
+    } do
+      callable = {"value", 2, ~S"value(name, opts \\ [], timeout \\ 5000)"}
+
+      assert Documentation.callables(project, path, [callable]) == [{["name", "opts"], true}]
+    end
+
+    test "names the arguments of a callback by its spec", %{project: project, path: path} do
+      spec = "handle_info(msg :: :timeout | term(), state :: term()) :: {:noreply, term()}"
+
+      assert Documentation.callables(project, path, [{"handle_info", 2, spec}]) ==
+               [{["msg", "state"], true}]
+    end
+
+    test "names the argument of `unquote_splicing`", %{project: project, path: path} do
+      assert [{["expr"], _}] =
+               Documentation.callables(project, path, [
+                 {"unquote_splicing", 1, "unquote_splicing(expr)"}
+               ])
+    end
+
+    test "names an unnamed argument of a callback by its type", %{project: project, path: path} do
+      spec = "handle_call(request :: term(), from(), [atom()]) :: {:reply, term(), term()}"
+
+      assert Documentation.callables(project, path, [{"handle_call", 3, spec}]) ==
+               [{["request", "from", "arg3"], true}]
+    end
+
+    test "names the arguments of a type by its definition", %{project: project, path: path} do
+      callables = [{"t", 0, "@type t() :: binary()"}, {"t", 1, "@type t(value) :: [value]"}]
+
+      assert Documentation.callables(project, path, callables) == [{[], true}, {["value"], true}]
+    end
+
+    test "names the arguments of an Erlang signature as variables", %{
+      project: project,
+      path: path
+    } do
+      callables = [{"next", 2, "next(Table, Key1)"}, {"update_counter", 3, "update_counter/3"}]
+
+      assert Documentation.callables(project, path, callables) ==
+               [{["table", "key1"], true}, {nil, true}]
     end
 
     test "takes no parentheses for a local that the formatter writes without them", %{
@@ -271,7 +177,569 @@ defmodule Engine.CompletionTest do
     } do
       callable = {"field", 2, "field(name, type)"}
 
-      assert Completion.callables(project, path, [callable]) == [{["name", "type"], false}]
+      assert Documentation.callables(project, path, [callable]) == [{["name", "type"], false}]
+    end
+  end
+
+  describe "complete/1" do
+    setup do
+      patch(Cache, :fetch_formatter, :error)
+      :ok
+    end
+
+    test "returns the functions and macros of the hint for each arity" do
+      {candidates, lookups} = complete("Keyword.pop|")
+
+      assert [%{arity: 2} = pop, %{arity: 3}] =
+               candidates |> Enum.filter(&(&1.name == "pop")) |> Enum.sort_by(& &1.arity)
+
+      assert %Candidate.Function{origin: "Keyword", argument_names: ["keywords", "key"]} = pop
+      assert pop.summary =~ "Returns"
+      assert lookups == [{:functions, "Keyword", "pop", [:public, :delegate]}]
+
+      assert {[%Candidate.Macro{arity: 1}, %Candidate.Macro{arity: 2}], _lookups} =
+               complete("&Kernel.defp/|")
+    end
+
+    test "returns the names with the typed letters in order" do
+      names = fn source ->
+        {candidates, _lookups} = complete(source)
+        candidates |> Enum.map(& &1.name) |> Enum.uniq()
+      end
+
+      assert "get_and_update" in names.("Map.gau|")
+      assert "map_every" in names.("Enum.map|")
+      assert names.("&Enum.map/|") == ["map"]
+      assert names.("Map.pdate|") == []
+    end
+
+    test "returns the modules of the alias in front of the braces" do
+      for source <- ["alias Task.{Super|", "alias Task.{Supervised, Super|", "alias Task.{|"] do
+        {candidates, lookups} = complete(source)
+
+        assert %{full_name: "Task.Supervisor"} =
+                 Enum.find(candidates, &(&1.name == "Supervisor"))
+
+        assert [{:modules, "Task.", _hint}] = lookups
+      end
+    end
+
+    test "returns the modules after a capture operator" do
+      {candidates, _lookups} = complete("Enum.map([], &|")
+      assert Enum.any?(candidates, &match?(%Candidate.Module{full_name: "String"}, &1))
+    end
+
+    test "returns the types of a module that is not compiled" do
+      source = "defmodule Cart do\n  @type item :: atom\n  @typep list_of(a) :: [a]\n"
+
+      names = fn {candidates, _lookups} ->
+        for %{origin: "Cart"} = type <- candidates, do: type
+      end
+
+      assert [%Candidate.Typespec{name: "item", argument_names: []}] =
+               names.(complete(source <> "  @spec total(ite|"))
+
+      assert [%Candidate.Typespec{name: "list_of", argument_names: ["a"]}] =
+               names.(complete(source <> "  @spec total([list_o|"))
+
+      assert names.(
+               complete(source <> "  defmodule Row do\n    @opaque row :: 1\n    @spec a(ite|")
+             ) == []
+    end
+
+    test "returns which functions implement a callback" do
+      implementing = fn source ->
+        {[candidate | _], _lookups} = complete(source)
+        Map.has_key?(candidate.metadata, :implementing)
+      end
+
+      assert implementing.("Engine.Build.handle_cal|")
+      refute implementing.("Engine.Build.start_lin|")
+    end
+
+    @tag :tmp_dir
+    test "returns each arity of a function with default arguments as a callback implementation",
+         %{
+           tmp_dir: tmp_dir
+         } do
+      # the default arguments are read from the docs of a beam on the code path
+      options = Code.compiler_options()
+      Code.compiler_options(docs: true)
+      on_exit(fn -> Code.compiler_options(options) end)
+
+      modules =
+        Code.compile_string(~S"""
+        defmodule Project.Store do
+          @callback get(term, term, keyword) :: term
+        end
+
+        defmodule Project.Store.Memory do
+          @behaviour Project.Store
+          def get(name, id, opts \\ []), do: {name, id, opts}
+        end
+        """)
+
+      for {module, beam} <- modules, do: File.write!(Path.join(tmp_dir, "#{module}.beam"), beam)
+      true = Code.append_path(tmp_dir)
+      on_exit(fn -> Code.delete_path(tmp_dir) end)
+
+      assert {[%{arity: 2, metadata: metadata}, %{arity: 3, metadata: metadata}], _lookups} =
+               complete("Project.Store.Memory.get|")
+
+      assert metadata == %{implementing: true}
+    end
+
+    test "returns the functions of the compiler only for a remote call" do
+      assert {[_ | _], _lookups} = complete("Enum.module_inf|")
+      assert {[], _lookups} = complete("defmodule Cart do\n  def run, do: module_inf|")
+    end
+
+    test "returns the functions of an Erlang module" do
+      assert {[%Candidate.Function{origin: ":lists", name: "keyfind", arity: 3}], _lookups} =
+               complete(":lists.keyfind|")
+    end
+
+    test "returns the tags of ExUnit only in a test module" do
+      attributes = fn source ->
+        {candidates, _lookups} = complete(source)
+        for %Candidate.ModuleAttribute{name: name} <- candidates, do: name
+      end
+
+      assert "@tag" in attributes.("defmodule CartTest do\n  use ExUnit.Case\n  @ta|")
+      assert attributes.("defmodule Cart do\n  @ta|") == []
+    end
+
+    test "completes in a module removed by a failed compilation" do
+      module = Engine.CompletionTest.Removed
+      Code.compile_string("defmodule #{inspect(module)}, do: def(total, do: 1)")
+      source = "defmodule #{inspect(module)} do\n  def run, do: ma|"
+      assert {[_ | _], _lookups} = complete(source)
+
+      :code.purge(module)
+      :code.delete(module)
+
+      assert {[_ | _], _lookups} = complete(source)
+    end
+
+    test "returns the functions of a preloaded module" do
+      assert {[%Candidate.Function{name: "list_to_binary"}], _lookups} =
+               complete(":erlang.list_to_binary|")
+    end
+
+    test "returns only what to look up for a module that is not compiled" do
+      assert complete("Engine.CompletionTest.Missing.get|") ==
+               {[], [{:functions, "Engine.CompletionTest.Missing", "get", [:public, :delegate]}]}
+    end
+
+    test "returns the functions and the modules of `__MODULE__`" do
+      {candidates, lookups} = complete("defmodule Task do\n  def run, do: __MODULE__.|")
+
+      assert Enum.any?(candidates, &match?(%Candidate.Function{name: "async"}, &1))
+      assert Enum.any?(candidates, &match?(%Candidate.Module{name: "Supervisor"}, &1))
+      assert {:functions, "Task", "", [:public, :delegate]} in lookups
+    end
+
+    test "returns the sigils" do
+      {candidates, _lookups} = complete("~|")
+      assert %Candidate.Macro{arity: 2} = Enum.find(candidates, &(&1.name == "~D"))
+      assert Enum.all?(candidates, &match?("~" <> _, &1.name))
+    end
+
+    test "returns no argument names when the documentation has another number of arguments" do
+      {candidates, _lookups} = complete("value |> |")
+      assert %{argument_names: nil} = Enum.find(candidates, &(&1.name == "%{}"))
+
+      assert %{argument_names: ["fun"]} =
+               Enum.find(candidates, &(&1.name == "spawn" and &1.arity == 1))
+    end
+
+    test "returns nothing for `__MODULE__` outside of a module" do
+      assert complete("__MODULE__.|") == {[], []}
+      assert complete("alias __MODULE__.Mod|") == {[], []}
+    end
+
+    test "returns the functions of the document that are not compiled" do
+      source = ~q<
+        defmodule Cart do
+          def run(cart) do
+            assert total(cart)
+            ^
+          end
+
+          def total(items, %{} = options \\ %{}), do: {items, options}
+          defp total_of(_), do: 1
+
+          defmodule Row do
+            def total_row(cart), do: cart
+          end
+        end
+      >
+
+      callables = fn code ->
+        {candidates, _lookups} = source |> String.replace("^", code) |> complete()
+
+        for %{arity: _} = found <- candidates,
+            do: {found.name, found.argument_names, found.visibility}
+      end
+
+      assert Enum.sort(callables.("total|")) == [
+               {"total", ["items"], :public},
+               {"total", ["items", "options"], :public},
+               {"total_of", ["_"], :private}
+             ]
+
+      assert length(callables.("__MODULE__.total|")) == 2
+      assert callables.("Cart.Row.total|") == [{"total_row", ["cart"], :public}]
+    end
+
+    test "returns the functions defined by a macro before it is compiled" do
+      source = ~q<
+        defmodule Cart do
+          use GenServer
+          CODE
+        end
+      >
+
+      callables = fn code ->
+        {candidates, _lookups} = source |> String.replace("CODE", code) |> complete()
+        for %{arity: _} = found <- candidates, do: {found.name, found.argument_names}
+      end
+
+      assert callables.("def run, do: __MODULE__.child_s|") == [{"child_spec", nil}]
+    end
+
+    test "returns the functions of a document with a syntax error" do
+      source = ~q<
+        defmodule Cart do
+          def total(items), do: items
+
+          def run do
+            foo(1,
+            total|
+          end
+        end
+      >
+
+      {candidates, _lookups} = complete(source)
+      assert Enum.any?(candidates, &match?(%{name: "total", argument_names: ["items"]}, &1))
+    end
+
+    test "returns the overridable functions from `use`" do
+      {candidates, _lookups} = complete("defmodule Cart do\n  use GenServer\n  def child_s|\nend")
+
+      assert [%Candidate.Callback{name: "child_spec", arity: 1, origin: nil}] = candidates
+    end
+
+    test "returns the modules inside a module in a spec" do
+      {candidates, _lookups} = complete("defmodule Cart do\n  @spec run(String.|")
+
+      assert Enum.any?(candidates, &match?(%{full_name: "String.Chars"}, &1))
+      assert Enum.any?(candidates, &match?(%Candidate.Typespec{name: "t"}, &1))
+    end
+
+    test "returns the modules of the document that are not compiled" do
+      {candidates, _lookups} =
+        complete(
+          "defmodule Cart do\n  defmodule Row do\n    defstruct [:id]\n  end\n\n  def run, do: Cart.R|\nend"
+        )
+
+      assert [%Candidate.Struct{full_name: "Cart.Row"}] = candidates
+    end
+
+    test "returns the kind of each module" do
+      for {name, kind} <- [
+            {"Enumerable", Candidate.Protocol},
+            {"MapSet", Candidate.Struct},
+            {"GenServer", Candidate.Behaviour},
+            {"Enum", Candidate.Module}
+          ] do
+        {candidates, lookups} = complete(name <> "|")
+        candidate = Enum.find(candidates, &(&1.full_name == name))
+
+        assert candidate.__struct__ == kind
+        assert lookups == [{:modules, "", name}]
+      end
+    end
+  end
+
+  describe "module_summary/1" do
+    test "returns the first paragraph of the documentation" do
+      assert Documentation.module_summary("GenServer") =~ ~r/\AA behaviour module[^\n]*\z/
+      assert Documentation.module_summary("Not.A.Module") == nil
+    end
+  end
+
+  describe "function_summary/3" do
+    test "returns the documentation and the specs" do
+      assert %{summary: "Returns a list where each element" <> _, spec: spec} =
+               Documentation.function_summary("Enum", "map", 2)
+
+      assert spec == "@spec map(t(), (element() -> any())) :: list()"
+      assert %{spec: "@spec pop(" <> _} = Documentation.function_summary("Keyword", "pop", 2)
+
+      assert %{spec: "@spec keyfind(" <> _} =
+               Documentation.function_summary(":lists", "keyfind", 3)
+
+      assert %{spec: "@spec list_to_binary(" <> _} =
+               Documentation.function_summary(":erlang", "list_to_binary", 1)
+    end
+
+    test "returns the documentation of the callback for a function without its own" do
+      assert %{summary: "Invoked to handle synchronous" <> _, spec: "@spec handle_call(" <> _} =
+               Documentation.function_summary("Engine.Build", "handle_call", 3)
+    end
+
+    test "returns nothing for a function that does not exist" do
+      assert Documentation.function_summary("Not.A.Module", "map", 2) == nil
+      assert Documentation.function_summary("Enum", "map", 9) == %{summary: nil, spec: nil}
+    end
+  end
+
+  describe "complete/1 after a variable" do
+    @tag :tmp_dir
+    test "returns the fields of a compiled struct with the types of its t type", %{
+      tmp_dir: tmp_dir
+    } do
+      # the types are read from the debug info of a beam on the code path
+      options = Code.compiler_options()
+      Code.compiler_options(debug_info: true)
+      on_exit(fn -> Code.compiler_options(options) end)
+
+      [{module, beam}] =
+        quiet(:stderr, fn ->
+          Code.compile_string(~q<
+            defmodule Project.Ticket do
+              defstruct [:title, :assignee]
+              @type t :: %__MODULE__{title: String.t(), assignee: Project.User.t() | nil}
+            end
+          >)
+        end)
+
+      File.write!(Path.join(tmp_dir, "#{module}.beam"), beam)
+      true = Code.append_path(tmp_dir)
+      on_exit(fn -> Code.delete_path(tmp_dir) end)
+
+      {fields, []} = complete("ticket = %Project.Ticket{}\nticket.|")
+
+      assert Enum.sort_by(fields, & &1.name) == [
+               %Candidate.StructField{
+                 name: "assignee",
+                 origin: "Project.Ticket",
+                 call?: true,
+                 type_spec: "Project.User.t() | nil"
+               },
+               %Candidate.StructField{
+                 name: "title",
+                 origin: "Project.Ticket",
+                 call?: true,
+                 type_spec: "String.t()"
+               }
+             ]
+    end
+
+    test "returns no fields for a module without a struct" do
+      assert complete("value = %Enum{}\nvalue.|") == {[], []}
+    end
+
+    test "returns the fields of a struct that is not compiled" do
+      assert ["name", "items"] =
+               field_names(~q<
+                 defmodule Cart do
+                   defstruct [:name, items: []]
+
+                   def run(%__MODULE__{} = cart), do: cart.^
+                 end
+               >)
+    end
+
+    test "returns the fields of a value by how it is bound" do
+      for code <- [
+            "uri = URI.parse(url)\nuri.^",
+            "{:ok, uri} = URI.new(url)\nuri.^",
+            "uri = url |> URI.parse()\nuri.^",
+            "uri = %URI{port: 1}\nuri = %{uri | port: 2}\nuri.^",
+            "%URI{} = uri = url\nuri.^",
+            "[uri | _] = [%URI{}]\nuri.^",
+            "for uri <- [%URI{}] do\nuri.^",
+            "with {:ok, uri} <- URI.new(url) do\nuri.^",
+            "case URI.new(url) do\n{:ok, uri} when url != 1 -> uri.^",
+            "case url do\n%URI{} when url != 1 -> url.^",
+            "fn x, %URI{} = uri when x != 1 -> uri.^",
+            "%{uri: uri} = %{uri: %URI{}}\nuri.^",
+            "%{typed, uri: uri} = %{uri: %URI{}}\nuri.^",
+            "options = %{uri: %URI{}}\noptions.uri.^"
+          ] do
+        names = field_names("defmodule Cart do\ndef run(url) do\n#{code}")
+        assert "host" in names, "expected the fields of a URI after:\n#{code}"
+      end
+    end
+
+    test "returns the fields of the types in the specs of the document" do
+      source = ~q<
+        defmodule Cart do
+          @type t :: %{uri: URI.t(), id: integer}
+
+          @spec run(t, {:ok, URI.t()}) :: t
+          def run(cart, {:ok, other}) do
+            CODE
+          end
+
+          @spec new() :: t
+          def new, do: %{}
+        end
+      >
+
+      names = fn code -> source |> String.replace("CODE", code) |> field_names() end
+
+      assert names.("cart.^") == ["uri", "id"]
+      assert "host" in names.("cart.uri.^")
+      assert "host" in names.("other.^")
+      assert "host" in names.("new().uri.^")
+      assert "host" in names.("URI.parse(1).^")
+    end
+
+    test "returns the fields of an attribute and of a rescued exception" do
+      source = fn code -> "defmodule Cart do\n@limits %{items: 1}\ndef run do\n#{code}" end
+
+      assert field_names(source.("@limits.^")) == ["items"]
+
+      assert "message" in field_names(
+               source.("try do\n1\nrescue\nerror in ArgumentError -> error.^")
+             )
+    end
+
+    test "returns the fields of a function result taken from its arguments" do
+      for call <- [
+            "hd([%URI{}])",
+            "elem({1, %URI{}}, 1)",
+            "elem(put_elem({1, 2}, 1, %URI{}), 1)",
+            "Map.get(%{uri: %URI{}}, :uri)",
+            "Map.put(%{}, :uri, %URI{}).uri",
+            ":maps.get(:uri, %{uri: %URI{}})",
+            "Map.fetch!(%{uri: %URI{}}, :uri)",
+            "put_in(%URI{}.port, 1)"
+          ] do
+        assert "host" in field_names("uri = #{call}\nuri.^"), "expected the fields of #{call}"
+      end
+    end
+
+    test "returns the keys of a map after a function changed it" do
+      for {call, keys} <- [
+            {"Map.put(%{id: 1}, :name, 2)", ["id", "name"]},
+            {"Map.put_new_lazy(%{id: 1}, :name, fn -> 2 end)", ["id", "name"]},
+            {"Map.update!(%{id: 1}, :id, & &1)", ["id"]},
+            {"Map.delete(%{id: 1, name: 2}, :id)", ["name"]},
+            {"Map.put(unknown, :name, 2)", ["name"]},
+            {"%{unknown | name: 2}", ["name"]}
+          ] do
+        assert Enum.sort(field_names("map = #{call}\nmap.^")) == keys, "expected keys of #{call}"
+      end
+
+      assert "host" in field_names("map = Map.from_struct(%URI{})\nmap.^")
+    end
+
+    test "returns the fields of the value of a block, a sigil and a range" do
+      for {code, field} <- [
+            {"case url do\n1 -> %URI{}\n_ -> nil\nend", "host"},
+            {"case {:ok, %URI{}} do\n{:ok, found} -> found\nend", "host"},
+            {"if url do\n%{host: 1}\nelse\n%{port: 1}\nend", "port"},
+            {"cond do\nurl -> %URI{}\nend", "host"},
+            {"with {:ok, found} <- URI.new(url) do\nfound\nend", "host"},
+            {"try do\n%URI{}\nrescue\n_ -> nil\nend", "host"},
+            {"(\nfound = %URI{}\nfound\n)", "host"},
+            {"~D[2020-01-01]", "calendar"},
+            {"1..10//2", "step"},
+            {"__ENV__", "module"}
+          ] do
+        assert field in field_names("value = #{code}\nvalue.^"),
+               "expected the fields of:\n#{code}"
+      end
+    end
+
+    test "returns the fields from a guard or an earlier use of the variable" do
+      for {code, field} <- [
+            {"fn uri when is_struct(uri, URI) -> uri.^", "host"},
+            {"end\ndef show(uri) when is_struct(uri, URI) do\nuri.^", "host"},
+            {"fn error when is_exception(error, KeyError) -> error.^", "term"},
+            {"fn map when is_map_key(map, :name) -> map.^", "name"},
+            {"fn map when map.kind == 1 -> map.^", "kind"},
+            {"fn map when is_struct(map.uri, URI) -> map.uri.^", "host"},
+            {"case url do\nuri when is_struct(uri, URI) -> uri.^", "host"},
+            {"with uri when is_struct(uri, URI) <- url do\nuri.^", "host"},
+            {"cond do\nis_struct(url, URI) -> url.^", "host"},
+            {"if is_nil(url.host), do: url.^", "host"},
+            {"send(url.owner.pid, url.owner.^", "pid"}
+          ] do
+        names = field_names("defmodule Cart do\ndef run(url) do\n#{code}")
+        assert field in names, "expected #{field} after:\n#{code}"
+      end
+    end
+
+    test "returns no fields of a call that is not complete" do
+      for call <- [
+            "Map.get(%{id: 1}, key)",
+            "Map.put(%{}, :id)",
+            "put_elem({1}, 0)",
+            ":maps.get()",
+            "elem({1}, 4)",
+            "hd()",
+            "case url"
+          ] do
+        assert field_names("value = #{call}\nvalue.^") in [[], ["id"]]
+      end
+    end
+
+    test "returns the fields in a clause without a pattern" do
+      assert "host" in field_names("uri = %URI{}\ncase uri do\n-> uri.^")
+    end
+
+    test "returns no fields of a variable in another function" do
+      source = ~q<
+        defmodule Cart do
+          def run(%URI{} = value), do: value
+          def show(value) when is_struct(value, URI), do: value.host
+          def total(value), do: value.^
+        end
+      >
+
+      assert field_names(source) == []
+
+      assert "host" in field_names(
+               "defmodule Cart do\ndef run(value) when is_struct(value, URI), do: value.^"
+             )
+    end
+
+    test "returns the fields of an exception that is not compiled" do
+      source =
+        "defmodule Cart do\ndefexception [:reason]\ndef run(%__MODULE__{} = error), do: error.^"
+
+      assert field_names(source) == ["__exception__", "reason"]
+    end
+
+    test "returns no fields after the variable is rebound to an unknown value" do
+      assert field_names("uri = %URI{}\nuri = unknown(uri)\nuri.^") == []
+    end
+
+    test "returns the fields of a variable rebound from itself many times" do
+      updates = String.duplicate("%{uri: uri} = %{uri: %{uri | port: 1}}\n", 40)
+      assert "host" in field_names("uri = %URI{}\n#{updates}uri.^")
+    end
+
+    test "returns no fields of a self-referencing type" do
+      source =
+        "defmodule Cart do\n@type t :: t | nil\n@spec run(t) :: t\ndef run(cart) do\ncart.^"
+
+      assert field_names(source) == []
+    end
+
+    test "returns the keys of an updated map with the variables" do
+      {candidates, _lookups} =
+        complete("defmodule Cart do\ndef run(port_key) do\nuri = %URI{}\n%{uri | por^}",
+          cursor: "^"
+        )
+
+      assert %Candidate.StructField{name: "port", call?: false} in candidates
+      assert %Candidate.Variable{name: "port_key"} in candidates
     end
   end
 
@@ -280,27 +748,26 @@ defmodule Engine.CompletionTest do
              [":asc", ":/", ~S(:"a b"), "String"]
   end
 
+  defp complete(source, opts \\ []) do
+    {position, document} = pop_cursor(source, [as: :document] ++ opts)
+    {:ok, env} = Env.new(project(), Ast.analyze(document), position)
+
+    Completion.complete(%Env{env | analysis: nil})
+  end
+
+  defp field_names(source) do
+    {fields, []} = complete(source, cursor: "^")
+    Enum.map(fields, & &1.name)
+  end
+
   defp struct_fields(source) do
-    {position, document} = pop_cursor(source, as: :document)
-    text = Document.to_string(document)
+    text = source |> pop_cursor(as: :document) |> elem(1) |> Document.to_string()
 
     quiet(:stderr, fn ->
       Code.compile_string(text)
     end)
 
-    analysis =
-      document
-      |> Ast.analyze()
-      |> Ast.reanalyze_to(position)
-
-    Completion.struct_fields(analysis, position)
-  end
-
-  def new_env(text) do
-    project = project()
-    {position, document} = pop_cursor(text, as: :document)
-    analysis = Ast.analyze(document)
-    {:ok, env} = Env.new(project, analysis, position)
-    env
+    {fields, []} = complete(source)
+    fields
   end
 end

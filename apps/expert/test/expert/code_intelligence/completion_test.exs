@@ -6,7 +6,10 @@ defmodule Expert.CodeIntelligence.CompletionTest do
   alias Expert.EngineApi
   alias Expert.Integrations.SemanticMetadata
   alias Expert.Integrations.SemanticMetadata.Completion.Result
+  alias Expert.Search.Indexer
+  alias Expert.Search.Store
   alias Forge.Completion.Candidate
+  alias Forge.Project
   alias GenLSP.Enumerations.CompletionItemKind
   alias GenLSP.Structures.CompletionItem
   alias GenLSP.Structures.CompletionList
@@ -14,57 +17,6 @@ defmodule Expert.CodeIntelligence.CompletionTest do
   setup %{project: project} do
     project = %{project | project_module: Project}
     {:ok, project: project}
-  end
-
-  describe "excluding modules from expert dependencies" do
-    test "expert modules are removed", %{project: project} do
-      patch(EngineApi, :project_apps, [:project, :sourceror])
-      assert [] = complete(project, "Expert.CodeIntelligence|")
-    end
-
-    test "Expert submodules are removed", %{project: project} do
-      patch(EngineApi, :project_apps, [:project, :sourceror])
-      assert [] = complete(project, "Engin|e")
-      assert [] = complete(project, "Forg|e")
-    end
-
-    test "Expert functions are removed", %{project: project} do
-      patch(EngineApi, :project_apps, [:project, :sourceror])
-      assert [] = complete(project, "Engine.|")
-    end
-
-    test "Dependency modules are removed", %{project: project} do
-      patch(EngineApi, :project_apps, [:project, :sourceror])
-      assert [] = complete(project, "ElixirSense|")
-    end
-
-    test "Dependency functions are removed", %{project: project} do
-      patch(EngineApi, :project_apps, [:project, :sourceror])
-      assert [] = complete(project, "Jason.encod|")
-    end
-
-    test "Dependency protocols are removed", %{project: project} do
-      patch(EngineApi, :project_apps, [:project, :sourceror])
-      assert [] = complete(project, "Jason.Encode|")
-    end
-
-    test "Dependency structs are removed", %{project: project} do
-      patch(EngineApi, :project_apps, [:project, :sourceror])
-      assert [] = complete(project, "Jason.Fragment|")
-    end
-
-    test "Dependency exceptions are removed", %{project: project} do
-      patch(EngineApi, :project_apps, [:project, :sourceror])
-      assert [] = complete(project, "Jason.DecodeErro|")
-    end
-  end
-
-  test "includes modules from dependencies shared by the project and Expert", %{project: project} do
-    patch(EngineApi, :project_apps, [:project, :sourceror])
-    assert [sourceror_module] = complete(project, "Sourcer|")
-
-    assert sourceror_module.kind == CompletionItemKind.module()
-    assert sourceror_module.label == "Sourceror"
   end
 
   test "ensure completion works for project", %{project: project} do
@@ -83,7 +35,7 @@ defmodule Expert.CodeIntelligence.CompletionTest do
       incomplete?: true
     })
 
-    patch(EngineApi, :complete, [ordinary])
+    patch(EngineApi, :complete, {[ordinary], []})
 
     assert [%CompletionItem{label: "where", kind: kind}] = complete(project, "w|")
     assert kind == CompletionItemKind.field()
@@ -95,6 +47,76 @@ defmodule Expert.CodeIntelligence.CompletionTest do
 
     assert [%CompletionItem{label: "/users"}] =
              complete(project, ~S(~p"/|"), trigger_character: "/")
+  end
+
+  describe "code that isn't compiled" do
+    setup %{project: project} do
+      path = project |> Project.root_path() |> Path.join("lib/draft.ex")
+
+      source = ~q"""
+      defmodule Project.Draft do
+        defstruct [:title]
+
+        def publish(draft, at), do: {draft, at}
+        def publish(other, _at), do: other
+        defp hidden(draft), do: draft
+        defdelegate count(titles), to: Enum
+
+        defmodule Nested do
+          def publish(nested), do: nested
+        end
+      end
+      """
+
+      {:ok, entries} = Indexer.Source.index(path, source)
+      :ok = Store.insert(project, entries)
+      on_exit(fn -> Store.clear(project, path) end)
+    end
+
+    test "suggests the public functions of the module", %{project: project} do
+      labels = for item <- complete(project, "Project.Draft.pub|"), do: item.label
+      assert labels == ["publish(draft, at)"]
+
+      assert [] = complete(project, "Project.Draft.hid|")
+      assert [%{label: "count(titles)"}] = complete(project, "Project.Draft.cou|")
+    end
+
+    test "suggests modules and functions with the typed letters in order", %{
+      project: project
+    } do
+      labels = fn text -> for item <- complete(project, text), do: item.label end
+
+      assert "Draft" in labels.("Project.Dft|")
+      assert labels.("Project.Draft.pbl|") == ["publish(draft, at)"]
+      assert labels.("Project.Draft.bl|") == []
+      assert labels.("&Project.Draft.publish/|") == ["publish/2", "publish(draft, at)"]
+      assert labels.("&Project.Draft.pub/|") == []
+    end
+
+    test "suggests the functions of the module for another clause", %{project: project} do
+      labels = fn text ->
+        source = "defmodule Project.Draft do\n  #{text}\nend"
+        for %{label: label} <- complete(project, source), label =~ "(draft)", do: label
+      end
+
+      assert labels.("defp hid|") == ["hidden(draft)"]
+      assert labels.("hid|") == []
+      assert labels.("@value hid|") == []
+    end
+
+    test "suggests the module as a struct", %{project: project} do
+      assert [item] = complete(project, "%Project.Dra|")
+      assert item.label == "Draft"
+    end
+
+    test "suggests the nested modules", %{project: project} do
+      assert {:ok, item} =
+               project
+               |> complete("Project.Draft.|")
+               |> fetch_completion(kind: CompletionItemKind.module())
+
+      assert item.label == "Nested"
+    end
   end
 
   describe "single character atom completions" do
@@ -226,12 +248,21 @@ defmodule Expert.CodeIntelligence.CompletionTest do
     end
   end
 
+  test "suggests names in scope when the typed word is also a keyword", %{project: project} do
+    source = ~q[
+      def run(input) do
+        IO.puts(in|
+    ]
+
+    assert {:ok, _item} = project |> complete(source) |> fetch_completion(label: "input")
+  end
+
   describe "sorting dunder function/macro completions" do
     test "dunder functions are sorted last in their sort scope", %{project: project} do
       {:ok, completion} =
         project
-        |> complete("Enum.|")
-        |> fetch_completion("__info__")
+        |> complete("Project.Structs.User.|")
+        |> fetch_completion("__struct__()")
 
       %CompletionItem{
         sort_text: sort_text
@@ -262,15 +293,22 @@ defmodule Expert.CodeIntelligence.CompletionTest do
         origin: nil
       }
 
-      patch(EngineApi, :complete, [candidate])
+      patch(EngineApi, :complete, {[candidate], []})
 
       [completion] = complete(project, " @type a|")
       assert completion.label == "any()"
     end
 
+    test "types are completed in callbacks", %{project: project} do
+      assert {:ok, _item} =
+               project
+               |> complete("@callback route(record :: s|")
+               |> fetch_completion(label: "struct()")
+    end
+
     test "typespecs with no full_name are completed", %{project: project} do
       candidate = %Candidate.Struct{full_name: nil, metadata: %{}, name: "Struct"}
-      patch(EngineApi, :complete, [candidate])
+      patch(EngineApi, :complete, {[candidate], []})
 
       [completion] = complete(project, " %Stru|")
       assert completion.label == "Struct"
@@ -291,7 +329,6 @@ defmodule Expert.CodeIntelligence.CompletionTest do
         metadata: %{},
         arity: 0
       },
-      %Candidate.Exception{name: "#{name}-exception", full_name: full_name},
       %Candidate.Function{
         name: "my_func",
         origin: full_name,
@@ -306,7 +343,6 @@ defmodule Expert.CodeIntelligence.CompletionTest do
         metadata: %{},
         arity: 0
       },
-      %Candidate.MixTask{name: "#{name}-mix-task", full_name: full_name},
       %Candidate.Module{name: "#{name}-module", full_name: full_name},
       %Candidate.Module{name: "#{name}-submodule", full_name: "#{full_name}.Bar"},
       %Candidate.ModuleAttribute{name: "#{name}-module-attribute"},
@@ -323,7 +359,7 @@ defmodule Expert.CodeIntelligence.CompletionTest do
       %Candidate.Variable{name: "#{name}-variable"}
     ]
 
-    patch(EngineApi, :complete, all_completions)
+    patch(EngineApi, :complete, {all_completions, []})
     :ok
   end
 

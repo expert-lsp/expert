@@ -2,7 +2,6 @@ defmodule Expert.CodeIntelligence.Completion.Translations.ModuleOrBehaviourTest 
   use Expert.Test.Expert.CompletionCase
   use Patch
 
-  alias Expert.EngineApi
   alias GenLSP.Enumerations.CompletionItemKind
   alias GenLSP.Enumerations.InsertTextFormat
 
@@ -48,7 +47,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.ModuleOrBehaviourTest 
 
       assert completion.kind == CompletionItemKind.module()
       assert completion.label == "GenServer"
-      assert completion.detail =~ "A behaviour module"
+      assert completion.detail == "GenServer"
     end
 
     test "protocols should emit a completion", %{project: project} do
@@ -59,7 +58,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.ModuleOrBehaviourTest 
 
       assert completion.kind == CompletionItemKind.module()
       assert completion.label == "Enumerable"
-      assert completion.detail =~ "Enumerable protocol"
+      assert completion.detail == "Enumerable"
     end
 
     test "regression: modules should emit a completion after a dot in the context of a module",
@@ -230,9 +229,8 @@ defmodule Expert.CodeIntelligence.Completion.Translations.ModuleOrBehaviourTest 
       assert {:ok, completion} =
                project
                |> complete(source)
-               |> fetch_completion(kind: CompletionItemKind.struct())
+               |> fetch_completion(kind: CompletionItemKind.struct(), label: "Account")
 
-      assert completion.label == "Account"
       assert apply_completion(completion) == expected
     end
 
@@ -310,10 +308,8 @@ defmodule Expert.CodeIntelligence.Completion.Translations.ModuleOrBehaviourTest 
          %{
            project: project
          } do
-      patch(EngineApi, :project_apps, [:project, :ex_unit, :stream_data])
-
       source = ~q[
-        use En|
+        use ExU|
       ]
 
       assert [ex_unit_completion] = complete(project, source)

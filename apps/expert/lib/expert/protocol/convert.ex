@@ -22,6 +22,11 @@ defmodule Expert.Protocol.Convert do
     {:ok, exit_notification}
   end
 
+  # Item edits are returned to the client unchanged
+  def to_native(%GenLSP.Requests.CompletionItemResolve{} = request, _context_document) do
+    {:ok, request}
+  end
+
   def to_native(%{params: request_or_notification} = original_request, context_document) do
     context_document =
       Document.Container.context_document(request_or_notification, context_document)

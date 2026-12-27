@@ -12,4 +12,8 @@ defmodule Forge.Ast.Detection.StructFieldKeyTest do
   test "is detected if a key is partially typed" do
     assert_detected ~q[%User{«fo»}]
   end
+
+  test "is detected in a struct update" do
+    assert_detected ~q[%User{«user» | «fo»}]
+  end
 end

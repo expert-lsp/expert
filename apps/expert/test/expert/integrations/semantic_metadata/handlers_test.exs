@@ -1256,7 +1256,7 @@ defmodule Expert.Integrations.SemanticMetadata.HandlersTest do
 
   describe "completion through Expert" do
     setup do
-      patch(EngineApi, :complete, [])
+      patch(EngineApi, :complete, {[], []})
       patch(EngineApi, :project_apps, [])
       patch(Hex, :project_file?, false)
       :ok
@@ -1380,7 +1380,7 @@ defmodule Expert.Integrations.SemanticMetadata.HandlersTest do
       project: project
     } do
       put_documents(project, [language_document("eex", unique_module("Template"))])
-      patch(EngineApi, :complete, [%Candidate.Generic{label: "ordinary"}])
+      patch(EngineApi, :complete, {[%Candidate.Generic{label: "ordinary"}], []})
 
       stub_handler_calls(fn _project, _module, _function, _arguments ->
         %{mode: :override, incomplete?: false, items: []}
@@ -1391,7 +1391,7 @@ defmodule Expert.Integrations.SemanticMetadata.HandlersTest do
 
     test "keeps the list incomplete where a handler has no items yet", %{project: project} do
       put_documents(project, [language_document("elixir", unique_module("Later"))])
-      patch(EngineApi, :complete, [%Candidate.Generic{label: "ordinary"}])
+      patch(EngineApi, :complete, {[%Candidate.Generic{label: "ordinary"}], []})
 
       stub_handler_calls(fn _project, _module, _function, _arguments -> [] end)
 

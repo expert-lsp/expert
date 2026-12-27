@@ -70,10 +70,11 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Callable do
       detail: detail,
       sort_text: sort_text(callable),
       filter_text: "#{callable.name}",
-      documentation: build_docs(callable),
+      documentation: documentation(callable),
       tags: tags
     )
     |> maybe_boost(callable, env)
+    |> resolvable(callable, env)
   end
 
   def capture_completions(%callable_module{} = callable, %Env{} = env)
@@ -88,9 +89,10 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Callable do
         detail: "(Capture)",
         sort_text: sort_text(callable),
         filter_text: "#{callable.name}",
-        documentation: build_docs(callable)
+        documentation: documentation(callable)
       )
       |> maybe_boost(callable, env)
+      |> resolvable(callable, env)
 
     call_capture =
       env
@@ -100,23 +102,33 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Callable do
         detail: "(Capture with arguments)",
         sort_text: sort_text(callable),
         filter_text: "#{callable.name}",
-        documentation: build_docs(callable)
+        documentation: documentation(callable)
       )
       |> maybe_boost(callable, env)
+      |> resolvable(callable, env)
 
     [complete_capture, call_capture]
   end
+
+  defp resolvable(item, %Candidate.Typespec{}, _env), do: item
+
+  # Reading specs for every item is slow, so the client resolves one item at a time
+  defp resolvable(item, %{spec: nil, origin: module, name: name, arity: arity}, env)
+       when is_binary(module) do
+    data = %{"uri" => env.document.uri, "module" => module, "function" => name, "arity" => arity}
+    Map.put(item, :data, data)
+  end
+
+  defp resolvable(item, _callable, _env), do: item
 
   defp argument_names(%_{arity: 0}, _env) do
     []
   end
 
   defp argument_names(%_{} = callable, %Env{} = env) do
-    if Env.in_context?(env, :pipe) do
-      tl(callable.argument_names)
-    else
-      callable.argument_names
-    end
+    names = callable.argument_names || Enum.map(1..callable.arity, &"arg#{&1}")
+
+    if Env.in_context?(env, :pipe), do: tl(names), else: names
   end
 
   defp callable_snippet(%_{} = callable, env) do
@@ -200,21 +212,21 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Callable do
     "#{name} #{normalized_arity}"
   end
 
-  defp build_docs(%{summary: summary, spec: spec})
-       when is_binary(summary) and is_binary(spec) do
+  def documentation(%{summary: summary, spec: spec})
+      when is_binary(summary) and is_binary(spec) do
     "#{summary}\n```elixir\n#{spec}\n```"
   end
 
-  defp build_docs(%{summary: summary}) when is_binary(summary) do
+  def documentation(%{summary: summary}) when is_binary(summary) do
     summary
   end
 
-  defp build_docs(%{spec: spec}) when is_binary(spec) do
+  def documentation(%{spec: spec}) when is_binary(spec) do
     "```elixir\n#{spec}\n```"
   end
 
-  defp build_docs(_) do
-    ""
+  def documentation(_) do
+    nil
   end
 
   defp callback?(%_{name: name, metadata: metadata} = _callable) do

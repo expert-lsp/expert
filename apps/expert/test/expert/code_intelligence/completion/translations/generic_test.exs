@@ -8,14 +8,18 @@ defmodule Expert.CodeIntelligence.Completion.Translations.GenericTest do
   alias GenLSP.Structures.MarkupContent
 
   test "completes a generic candidate with its detail and documentation", %{project: project} do
-    patch(EngineApi, :complete, [
-      %Candidate.Generic{
-        label: "email",
-        detail: "Field",
-        documentation: "The email field",
-        kind: :field
-      }
-    ])
+    patch(
+      EngineApi,
+      :complete,
+      {[
+         %Candidate.Generic{
+           label: "email",
+           detail: "Field",
+           documentation: "The email field",
+           kind: :field
+         }
+       ], []}
+    )
 
     assert {:ok, completion} =
              project
@@ -29,15 +33,19 @@ defmodule Expert.CodeIntelligence.Completion.Translations.GenericTest do
   end
 
   test "applies a generic snippet after the typed atom prefix", %{project: project} do
-    patch(EngineApi, :complete, [
-      %Candidate.Generic{
-        label: "{:array, inner_type}",
-        detail: "Type",
-        kind: :type_parameter,
-        insert_text: "array, inner_type}",
-        snippet: "array, ${1:inner_type}}"
-      }
-    ])
+    patch(
+      EngineApi,
+      :complete,
+      {[
+         %Candidate.Generic{
+           label: "{:array, inner_type}",
+           detail: "Type",
+           kind: :type_parameter,
+           insert_text: "array, inner_type}",
+           snippet: "array, ${1:inner_type}}"
+         }
+       ], []}
+    )
 
     assert {:ok, completion} =
              project

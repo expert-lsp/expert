@@ -1,6 +1,5 @@
 defmodule Engine.ModulesTest do
   use ExUnit.Case
-  use Forge.Test.EventualAssertions
 
   alias Engine.Modules
 
@@ -33,10 +32,11 @@ defmodule Engine.ModulesTest do
       end
     end
 
-    test "new modules are added after expiry" do
+    test "new modules are added after a refresh" do
       assert [] = Modules.with_prefix(DoesntExistYet)
       Module.create(DoesntExistYet, quote(do: nil), file: "foo.ex")
-      assert_eventually [DoesntExistYet] = Modules.with_prefix(DoesntExistYet)
+      Modules.refresh()
+      assert [DoesntExistYet] = Modules.with_prefix(DoesntExistYet)
     end
 
     test "finds unloaded modules" do
@@ -57,6 +57,15 @@ defmodule Engine.ModulesTest do
     test "it places the module as the first argument" do
       assert [GenEvent] =
                Modules.with_prefix("GenEvent", {Kernel, :macro_exported?, [:__using__, 1]})
+    end
+  end
+
+  describe "names/0" do
+    test "returns Elixir and Erlang modules" do
+      names = Modules.names()
+
+      assert "Elixir.GenEvent.Stream" in names
+      assert "lists" in names
     end
   end
 

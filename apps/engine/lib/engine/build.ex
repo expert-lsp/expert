@@ -47,6 +47,11 @@ defmodule Engine.Build do
 
   def clear_progress_token, do: :persistent_term.erase({__MODULE__, :progress_token})
 
+  @doc """
+  Returns the options that give a type query the cache of inferred modules.
+  """
+  def type_options, do: :persistent_term.get({__MODULE__, :type_options}, [])
+
   # GenServer Callbacks
 
   def start_link(_) do
@@ -58,7 +63,9 @@ defmodule Engine.Build do
     state = State.new(Engine.get_project())
 
     with :ok <- State.set_compiler_options() do
-      Engine.register_listener(self(), filesystem_event())
+      :persistent_term.put({__MODULE__, :type_options}, cache: ElixirTypes.Cache.new())
+
+      Engine.register_listener(self(), [filesystem_event(), module_updated()])
       {:ok, state, {:continue, :ensure_build_directory}}
     end
   end
@@ -104,6 +111,12 @@ defmodule Engine.Build do
   def handle_info(filesystem_event(uri: uri), %State{} = state) do
     new_state = State.on_filesystem_event(state, uri)
     {:noreply, new_state, State.edit_window_millis()}
+  end
+
+  @impl GenServer
+  def handle_info(module_updated(name: module), %State{} = state) do
+    ElixirTypes.Cache.forget(type_options()[:cache], module)
+    {:noreply, state, State.edit_window_millis()}
   end
 
   @impl GenServer

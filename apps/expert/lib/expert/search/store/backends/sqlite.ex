@@ -177,6 +177,16 @@ defmodule Expert.Search.Store.Backends.Sqlite do
   end
 
   @impl Backend
+  def find_module_names(%Project{} = project, prefix) do
+    GenServer.call(name(project), {:find_module_names, prefix}, :infinity)
+  end
+
+  @impl Backend
+  def find_in_module(%Project{} = project, module, prefix) do
+    GenServer.call(name(project), {:find_in_module, module, prefix}, :infinity)
+  end
+
+  @impl Backend
   def find_by_ids(%Project{} = project, ids, type, subtype) do
     GenServer.call(name(project), {:find_by_ids, ids, type, subtype}, :infinity)
   end
@@ -321,6 +331,12 @@ defmodule Expert.Search.Store.Backends.Sqlite do
 
   def handle_call({:find_by_prefix, prefix, type, subtype}, _from, %State{} = state),
     do: reply(do_find_by_prefix(state, prefix, type, subtype), state)
+
+  def handle_call({:find_module_names, prefix}, _from, %State{} = state),
+    do: reply(do_find_module_names(state, prefix), state)
+
+  def handle_call({:find_in_module, module, prefix}, _from, %State{} = state),
+    do: reply(do_find_in_module(state, module, prefix), state)
 
   def handle_call({:find_by_ids, ids, type, subtype}, _from, %State{} = state),
     do: reply(do_find_by_ids(state, ids, type, subtype), state)
@@ -557,6 +573,33 @@ defmodule Expert.Search.Store.Backends.Sqlite do
   def do_find_by_prefix(%State{} = state, prefix, type, subtype) do
     selector = if prefix == :_, do: :all, else: {:prefix, subject_key(prefix)}
     find(state, selector, type, subtype)
+  end
+
+  def do_find_module_names(%State{} = state, prefix) do
+    {clause, args} = starts_with("names.text", prefix)
+    hint = prefix |> String.split(".") |> List.last()
+    parent_length = String.length(prefix) - String.length(hint)
+
+    # Start from `names` only when a prefix narrows it down
+    tables =
+      if prefix == "", do: "defs CROSS JOIN names", else: "names CROSS JOIN defs"
+
+    sql = """
+    SELECT DISTINCT substr(names.text, 1, ?1 + instr(substr(names.text, ?1 + 1) || '.', '.') - 1)
+    FROM #{tables} ON names.id = defs.name_id
+    WHERE module_id = #{@name_id} AND type_id = (SELECT id FROM types WHERE type = ?) AND #{clause}
+    """
+
+    with {:ok, rows} <- query(state, sql, [parent_length, "", blob(:module) | args]),
+         do: Enum.map(rows, fn [name] -> name end)
+  end
+
+  def do_find_in_module(%State{} = state, module, prefix) do
+    {clause, args} = starts_with("names.text", prefix)
+
+    state
+    |> query_entries("WHERE module_id = #{@name_id} AND #{clause}", [module <> "." | args])
+    |> entries_result()
   end
 
   defp find(%State{} = state, selector, type, subtype) do

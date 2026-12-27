@@ -1881,6 +1881,95 @@ defmodule Expert.Search.Store.Backends.SqliteTest do
     end
   end
 
+  describe "find_module_names/2" do
+    @tag :tmp_dir
+    test "returns the names that follow the prefix", %{
+      project: project,
+      runtime_versions: runtime_versions,
+      tmp_dir: tmp_dir
+    } do
+      path = Path.join(tmp_dir, "lib/shop.ex")
+
+      definitions = [
+        {Shop.Cart, :module, :definition},
+        {Shop.Cart, :module, :definition},
+        {Shop.Cart.Item, :module, :definition},
+        {Shop.Cart, :struct, :definition},
+        {Shop.Order, :module, :reference},
+        {Shopping, :module, :definition}
+      ]
+
+      entries =
+        for {{subject, type, subtype}, id} <- Enum.with_index(definitions, 1) do
+          %Entry{
+            id: id,
+            path: path,
+            range: range(id, 1, 10),
+            subject: subject,
+            type: type,
+            subtype: subtype,
+            block_id: :root
+          }
+        end
+
+      pid =
+        start_supervised!(%{
+          id: {:sqlite, :module_names},
+          start: {Sqlite, :start_link, [project, [runtime_versions: runtime_versions]]}
+        })
+
+      assert {:ok, :empty} = Sqlite.prepare(pid)
+      assert :ok = Sqlite.insert(project, entries)
+
+      assert Enum.sort(Sqlite.find_module_names(project, "")) == ["Shop", "Shopping"]
+      assert Sqlite.find_module_names(project, "Shop.") == ["Shop.Cart"]
+    end
+  end
+
+  describe "find_in_module/3" do
+    @tag :tmp_dir
+    test "finds the definitions of the module and not of its nested modules", %{
+      project: project,
+      runtime_versions: runtime_versions,
+      tmp_dir: tmp_dir
+    } do
+      path = Path.join(tmp_dir, "lib/shop.ex")
+
+      entries =
+        for {subject, id} <-
+              Enum.with_index(
+                ["Shop.get/1", "Shop.list/0", "Shop.Cart.get/1", "Shopping.get/1"],
+                1
+              ) do
+          %Entry{
+            id: id,
+            path: path,
+            range: range(id, 1, 10),
+            subject: subject,
+            type: {:function, :public},
+            subtype: :definition,
+            block_id: :root
+          }
+        end
+
+      pid =
+        start_supervised!(%{
+          id: {:sqlite, :in_module},
+          start: {Sqlite, :start_link, [project, [runtime_versions: runtime_versions]]}
+        })
+
+      assert {:ok, :empty} = Sqlite.prepare(pid)
+      assert :ok = Sqlite.insert(project, entries)
+
+      subjects = fn prefix ->
+        project |> Sqlite.find_in_module("Shop", prefix) |> Enum.map(& &1.subject) |> Enum.sort()
+      end
+
+      assert subjects.("") == ["Shop.get/1", "Shop.list/0"]
+      assert subjects.("ge") == ["Shop.get/1"]
+    end
+  end
+
   describe "find_by_prefix/4" do
     @tag :tmp_dir
     test "finds entries matching prefix", %{
