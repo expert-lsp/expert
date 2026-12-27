@@ -79,6 +79,7 @@ defmodule Expert.Engine.CodeIntelligence.DefinitionTest do
     {:ok, _} = start_supervised({EngineSupervisor, project})
     {:ok, _, _} = EngineNode.start(project)
     Expert.Project.Store.transition(project, :ready)
+    Expert.Configuration.new() |> Expert.Configuration.set()
     start_supervised!({Sqlite, project})
 
     start_supervised!({Store, [project, Sqlite]})

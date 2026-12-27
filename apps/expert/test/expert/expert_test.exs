@@ -69,6 +69,7 @@ defmodule ExpertTest do
     :logger.update_handler_config(:default, :level, :none)
 
     on_exit(fn ->
+      :persistent_term.erase(Expert.Configuration)
       Expert.Workspace.set_workspace(nil)
       Logger.configure(level: :none)
       :logger.update_handler_config(:default, :level, :all)
