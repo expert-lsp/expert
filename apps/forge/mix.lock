@@ -18,7 +18,7 @@
   "patch": {:hex, :patch, "0.16.1", "5ea0bc5a830839d41676a736c25b499a6e4e47cc90d38a6d85f80ecde629016f", [:mix], [], "hexpm", "39c523cae8272ac53b8cc05ee28f0591d14984880b0123088712b076fbb312ad"},
   "quokka": {:hex, :quokka, "2.13.1", "10851ba49ce47cb65cb74b252fd7bfb8f9f78d6a0b1908228f1dae4b65c32939", [:mix], [{:credo, "~> 1.7", [hex: :credo, repo: "hexpm", optional: false]}], "hexpm", "f6b3c60d333f76e5e131b9d4b55aed50e989589ee4cb3dc646176ceec26bf0f5"},
   "schematic": {:hex, :schematic, "0.2.1", "0b091df94146fd15a0a343d1bd179a6c5a58562527746dadd09477311698dbb1", [:mix], [{:telemetry, "~> 0.4 or ~> 1.0", [hex: :telemetry, repo: "hexpm", optional: false]}], "hexpm", "0b255d65921e38006138201cd4263fd8bb807d9dfc511074615cd264a571b3b1"},
-  "sourceror": {:hex, :sourceror, "1.13.2", "7f95aa79d25771d9d9dc27dfddbaab56153f203cfc98bd1884d9878c0afe9761", [:mix], [], "hexpm", "8a17dfb35dc33c658f290dd31f3e26f268b9e087f88b27f625ce1a9ededbb816"},
+  "sourceror": {:hex, :sourceror, "1.13.3", "f54be45422797ff03ec31b046509b9ecde2aeea57476fd3635f4fb3b126e30d5", [:mix], [], "hexpm", "743a7b7d3f1d8693e2fad95013d20a5fc95e36274430ba0b24262c171ff089f3"},
   "spitfire": {:hex, :spitfire, "0.4.3", "83aa224f713966769644772a814a67b26df518d25059b3855c23a2f7b531937a", [:mix], [], "hexpm", "4f771bbdf00fe6eda6e2a7e488c42ead48142fea697349510a41fabb41376632"},
   "statistex": {:hex, :statistex, "1.1.1", "73612aa7f79e53c30569be065fd121e380f1cf57bc4c2da5b41be9246da18df9", [:mix], [], "hexpm", "310c4b49b34adf683de3103639006bed233ab54c08a4add65a531448e653857c"},
   "stream_data": {:hex, :stream_data, "1.4.0", "026f929db613aabea6208012ae9b8970d3fd5f88b3bdf26831bc536f98c42036", [:mix], [], "hexpm", "2b0ee3a340dcce1c8cf6302a763ee757d1e01c54d6e16d9069062509d68b1dc9"},
