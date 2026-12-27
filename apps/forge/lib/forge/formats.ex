@@ -90,6 +90,10 @@ defmodule Forge.Formats do
     millis
   end
 
+  defp to_milliseconds(seconds, :second) do
+    seconds * 1000
+  end
+
   def plural(count, singular, plural) do
     case count do
       0 -> templatize(count, plural)

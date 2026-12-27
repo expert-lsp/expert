@@ -31,6 +31,10 @@ defmodule Forge.FormatsTest do
       assert "1.5 seconds" = Formats.time(1500, unit: :millisecond)
     end
 
+    test "it handles seconds" do
+      assert "2.0 seconds" = Formats.time(2, unit: :second)
+    end
+
     test "microseconds is the default" do
       assert "150 ms" = Formats.time(150_000)
     end
