@@ -97,65 +97,57 @@ Mix.SCM.prepend(Expert.BuildEngine.SCM)
 workspace_path = Path.join([expert_data_path, elixir_erts_vsn])
 build_root_path = Path.join(workspace_path, "_build")
 
-# One build at a time per cache: a --force build deletes _build under every other
-# build running there. flock runs under a port whose stdin we hold, so the lock
-# goes when this VM does, however it ends. Without flock (macOS) the build is unlocked.
-if flock = System.find_executable("flock") do
-  File.mkdir_p!(workspace_path)
-
-  lock_port =
-    Port.open({:spawn_executable, flock}, [
-      :binary,
-      :exit_status,
-      args: ["-x", Path.join(workspace_path, "build.lock"), "sh", "-c", "echo locked; exec cat"]
-    ])
-
-  receive do
-    {^lock_port, {:data, "locked" <> _}} ->
-      :ok
-
-    {^lock_port, {:exit_status, status}} ->
-      raise "flock exited with status #{status} before taking the build lock"
+# Every Expert on this Elixir/OTP pair builds into the same _build, and a
+# --force build deletes it under any other build running there. Since Elixir
+# 1.18 Mix locks the build path across OS processes, but only around its own
+# compile tasks, so we hold that lock over the whole build. Earlier Elixir
+# versions have no such lock and build unlocked.
+with_build_lock =
+  if Code.ensure_loaded?(Mix.Project) and function_exported?(Mix.Project, :with_build_lock, 2) do
+    &Mix.Project.with_build_lock([build_path: build_root_path, build_per_environment: true], &1)
+  else
+    & &1.()
   end
-end
-
-if force? do
-  File.rm_rf!(build_root_path)
-end
-
-Mix.Project.in_project(
-  :engine,
-  engine_source_path,
-  [
-    build_path: build_root_path,
-    deps_path: packaged_deps_path,
-    lockfile: lockfile_path,
-    prune_code_paths: false
-  ],
-  fn _project_module ->
-    Mix.Task.clear()
-    Mix.Project.clear_deps_cache()
-
-    Mix.Task.run("deps.compile", ["--no-archives-check"])
-    Mix.Task.run("compile", ["--no-archives-check"])
-  end
-)
 
 mix_env = Mix.env()
 dev_build_path = Path.join(build_root_path, to_string(mix_env))
 ns_build_path = Path.join([workspace_path, "_build", "#{mix_env}_ns"])
 
-if force? do
-  File.rm_rf!(ns_build_path)
-end
+with_build_lock.(fn ->
+  if force? do
+    File.rm_rf!(build_root_path)
+  end
 
-Mix.Task.run("namespace", [
-  dev_build_path,
-  ns_build_path,
-  "--cwd",
-  workspace_path,
-  "--no-progress"
-])
+  Mix.Project.in_project(
+    :engine,
+    engine_source_path,
+    [
+      build_path: build_root_path,
+      deps_path: packaged_deps_path,
+      lockfile: lockfile_path,
+      prune_code_paths: false
+    ],
+    fn _project_module ->
+      Mix.Task.clear()
+      Mix.Project.clear_deps_cache()
+
+      Mix.Task.run("deps.compile", ["--no-archives-check"])
+      Mix.Task.run("compile", ["--no-archives-check"])
+    end
+  )
+
+  if force? do
+    File.rm_rf!(ns_build_path)
+  end
+
+  Mix.Task.run("namespace", [
+    dev_build_path,
+    ns_build_path,
+    "--cwd",
+    workspace_path,
+    "--no-progress"
+  ])
+end)
 
 tooling_env = [
   {"MIX_INSTALL_DIR", expert_data_path},
