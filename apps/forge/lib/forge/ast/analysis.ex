@@ -246,10 +246,11 @@ defmodule Forge.Ast.Analysis do
 
   defp instrument_uses(ast) do
     Macro.postwalk(ast, 0, fn
-      {:use, meta, [{:__aliases__, _, _} | _]} = use, count ->
+      {:use, meta, [{:__aliases__, _, _} = module | args]} = use, count ->
         case use_id(meta) do
           {line, column} = id when is_integer(line) and is_integer(column) ->
             cursor = {:__cursor__, [cursor_id: id], []}
+            use = {:use, meta, [module | unwrap_literals(args)]}
             {{:__block__, [], [use, cursor]}, count + 1}
 
           _ ->
@@ -258,6 +259,22 @@ defmodule Forge.Ast.Analysis do
 
       node, count ->
         {node, count}
+    end)
+  end
+
+  # The parser wraps literals in `__block__` nodes to keep their metadata.
+  # Macros expect plain literals, such as `:name` in `field :name, :string`.
+  defp unwrap_literals(ast) do
+    Macro.prewalk(ast, fn
+      {:__block__, _meta, [literal]}
+      when is_atom(literal) or is_number(literal) or is_binary(literal) or is_list(literal) ->
+        literal
+
+      {:__block__, _meta, [{_left, _right} = pair]} ->
+        pair
+
+      node ->
+        node
     end)
   end
 
