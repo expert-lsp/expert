@@ -19,8 +19,8 @@ defmodule Expert.Search.Indexer.PathsTest do
   if Forge.OS.os_family() == :unix do
     @tag :tmp_dir
     test "uses the physical Mix root for both local and engine indexing", %{tmp_dir: root} do
-      physical = Path.join(root, "real/project")
-      workspace = Path.join(root, "link/project")
+      physical = Path.join(root, "real/linked")
+      workspace = Path.join(root, "link/linked")
       write_mix_project!(physical, "Linked.MixProject", ~s([app: :linked, version: "0.1.0"]))
       File.ln_s!("real", Path.join(root, "link"))
       project = workspace |> Forge.Document.Path.to_uri() |> Project.new()
