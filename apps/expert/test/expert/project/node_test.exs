@@ -79,6 +79,15 @@ defmodule Expert.Project.NodeTest do
     assert_eventually(Node.ping(node_name) == :pong, 750)
   end
 
+  test "the engine stops when the process that started it is killed", %{project: project} do
+    node_name = EngineNode.node_name(project)
+    Node.monitor(node_name, true)
+
+    project |> node_pid() |> Process.exit(:kill)
+
+    assert_receive {:nodedown, ^node_name}, :timer.seconds(5)
+  end
+
   test "a supervised Node restart registers before its compile request", %{project: project} do
     test_pid = self()
 

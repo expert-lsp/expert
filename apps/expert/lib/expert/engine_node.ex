@@ -91,6 +91,15 @@ defmodule Expert.EngineNode do
         quote do
           node = unquote(project_node)
 
+          # `port_wrapper.sh` kills the engine when its port closes. Windows doesn't
+          # use it, so there the engine halts when its stdin closes.
+          if unquote(Forge.OS.windows?()) do
+            spawn(fn ->
+              IO.read(:stdio, :eof)
+              System.halt()
+            end)
+          end
+
           # We start distribution here, rather than on node boot, so that
           # -pa takes effect and Forge.EPMD is available
           node_start = Node.start(node, :longnames)
