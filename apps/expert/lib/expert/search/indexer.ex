@@ -227,6 +227,7 @@ defmodule Expert.Search.Indexer do
     |> Beams.stream(
       project: project,
       applications: paths.applications,
+      root_mapping: paths.root_mapping,
       deps_path: paths.deps_path
     )
     |> Enum.to_list()
@@ -323,7 +324,8 @@ defmodule Expert.Search.Indexer do
         {source_acc, beam_acc}
         when is_binary(output_path) ->
           if MapSet.member?(beam_paths, input_path) and
-               not MapSet.member?(stored_paths, output_path) do
+               (not MapSet.member?(stored_paths, output_path) or
+                  Paths.workspace_path(output_path, paths.root_mapping) != output_path) do
             {source_acc, [input_path | beam_acc]}
           else
             {source_acc, beam_acc}
@@ -380,6 +382,7 @@ defmodule Expert.Search.Indexer do
       |> Beams.stream(
         project: project,
         applications: paths.applications,
+        root_mapping: paths.root_mapping,
         deps_path: paths.deps_path
       )
       |> Stream.take_while(fn _item -> Process.alive?(caller) end)

@@ -6,6 +6,7 @@ defmodule Expert.Search.Indexer.Beams do
   alias Expert.Search.Indexer.BeamFile
   alias Expert.Search.Indexer.Manifest
   alias Expert.Search.Indexer.ModuleRegistry
+  alias Expert.Search.Indexer.Paths
   alias Expert.Search.Subject
   alias Forge.Document.Position
   alias Forge.Document.Range
@@ -207,7 +208,11 @@ defmodule Expert.Search.Indexer.Beams do
     metadata =
       case Map.get(metadata, "file") do
         path when is_binary(path) ->
-          project_file = Project.project_file(path, opts[:deps_path])
+          project_file =
+            path
+            |> Project.project_file(opts[:deps_path])
+            |> Paths.workspace_path(opts[:root_mapping])
+
           Map.put(metadata, "file", Forge.Path.native(project_file))
 
         _ ->
