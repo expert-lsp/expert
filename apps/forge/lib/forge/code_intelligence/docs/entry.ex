@@ -14,6 +14,7 @@ defmodule Forge.CodeIntelligence.Docs.Entry do
     defs: []
   ]
 
+  @type t :: t(:function | :macro | :callback | :macrocallback | :type)
   @type t(kind) :: %__MODULE__{
           module: module(),
           kind: kind,

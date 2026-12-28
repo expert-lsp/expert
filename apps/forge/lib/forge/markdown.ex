@@ -3,10 +3,25 @@ defmodule Forge.Markdown do
   Utilities for formatting Markdown content.
   """
 
+  alias Forge.CodeIntelligence
+  alias Forge.CodeIntelligence.Docs
   alias GenLSP.Enumerations
   alias GenLSP.Structures.MarkupContent
 
   @type markdown :: String.t()
+
+  @doc """
+  Converts a resolved entity into a string of Markdown.
+  """
+  @callback content(CodeIntelligence.t()) :: markdown
+
+  defmacro __using__(_) do
+    quote do
+      @behaviour unquote(__MODULE__)
+
+      import unquote(__MODULE__)
+    end
+  end
 
   @doc """
   Converts a string of Markdown into LSP markup content.
@@ -87,5 +102,33 @@ defmodule Forge.Markdown do
   @spec separator() :: markdown
   def separator do
     "\n\n---\n\n"
+  end
+
+  @doc """
+  Returns the documentation from an entry.
+  """
+  @spec doc_content(Docs.Entry.content()) :: markdown
+  def doc_content(content) when is_binary(content), do: String.trim(content)
+  def doc_content(content) when content in [:none, :hidden], do: ""
+
+  @doc """
+  Returns the version metadata from an entry.
+  """
+  @spec doc_since(Docs.Entry.metadata()) :: markdown
+  def doc_since(metadata) do
+    with version when is_binary(version) <- Map.get(metadata, :since),
+         true <- byte_size(version) > 0 do
+      "(_since_ `#{version}`)"
+    else
+      _ -> ""
+    end
+  end
+
+  @doc """
+  Returns a sorted list of entries by name and arity.
+  """
+  @spec sort_entries([Docs.Entry.t()]) :: [Docs.Entry.t()]
+  def sort_entries(entries) do
+    Enum.sort_by(entries, &{&1.name, &1.arity})
   end
 end
