@@ -135,6 +135,51 @@ defmodule Forge.AstTest do
     end
   end
 
+  describe "cursor_fragment/2" do
+    defp code_before_cursor(text) do
+      {position, document} = pop_cursor(text, as: :document)
+      {:ok, quoted} = Ast.cursor_fragment(document, position)
+      Sourceror.to_string(quoted)
+    end
+
+    test "returns no code in a string, a sigil and a comment" do
+      for text <- [
+            ~q[name = "abc |"],
+            ~q[name = "abc\n|\ndef"],
+            ~q[name = """\nabc "def\n|],
+            "name = ~s(abc |",
+            ~S["#{abc.|],
+            ~S[foo("abc #{bar(a|],
+            ~S[%{"name" => "abc"|],
+            "name =\n# abc |"
+          ] do
+        {position, document} = pop_cursor(text, as: :document)
+        assert Ast.cursor_fragment(document, position) == :error
+      end
+    end
+
+    test "reads the code after a syntax error" do
+      for error <- [
+            "foo)",
+            "[1)",
+            "%{a: 1]",
+            "foo(\n|> bar)"
+          ] do
+        code = code_before_cursor("def run(first) do\n#{error}\nsecond = se|")
+        assert code =~ "def run(first) do"
+        assert code =~ "second = __cursor__()"
+      end
+    end
+
+    test "has the cursor in place of the name after a dot" do
+      {position, document} = pop_cursor("foo(bar.ba|", as: :document)
+      assert {:ok, quoted} = Ast.cursor_fragment(document, position)
+
+      assert [{:__cursor__, _, _}, {:., _, [{:bar, _, _}, _]}, {:foo, _, _}] =
+               Ast.cursor_path(quoted)
+    end
+  end
+
   describe "path_at/2" do
     defp path_at(text) do
       {position, document} = pop_cursor(text, as: :document)
@@ -199,6 +244,20 @@ defmodule Forge.AstTest do
                 [{_, _}],
                 {:defmodule, _, _}
               ]} = path_at(code)
+    end
+
+    test "returns a path when some nodes have no line" do
+      code = ~q[
+        defmodule Foo do
+          @
+            when key: {:links, link()} | {:source, String.t()}
+          def bar(key), do: key
+        end
+      ]
+
+      document = Document.new("file:///file.ex", code, 1)
+
+      assert {:ok, [_ | _]} = Ast.path_at(document, position(2, 4))
     end
 
     test "returns a path to an outer struct node" do

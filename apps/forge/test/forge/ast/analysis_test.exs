@@ -3,7 +3,9 @@ defmodule Forge.Ast.AnalysisTest do
 
   import Forge.Test.CursorSupport
 
+  alias Forge.Ast
   alias Forge.Ast.Analysis
+  alias Forge.Document
 
   defmodule Setup do
     defmacro helpers do
@@ -31,6 +33,44 @@ defmodule Forge.Ast.AnalysisTest do
     end
 
     defmacro block(_options, do: _block), do: :ok
+  end
+
+  describe "at_cursor/3" do
+    test "only has the scopes around the cursor" do
+      {position, document} =
+        pop_cursor(
+          """
+          defmodule Example do
+            alias Example.Outer
+
+            def finished do
+              alias Example.Finished
+            end
+
+            def current do
+              alias Example.Current
+              if true do
+                |
+          """,
+          as: :document
+        )
+
+      {:ok, quoted} = Ast.cursor_fragment(document, position)
+      analysis = Analysis.at_cursor(quoted, document, position)
+
+      aliases = fn scopes ->
+        for scope <- scopes, alias <- scope.aliases, uniq: true, do: alias.as
+      end
+
+      assert [:Current] in aliases.(Analysis.scopes_at(analysis, position))
+      assert [:Outer] in aliases.(Analysis.scopes_at(analysis, position))
+
+      assert [%{id: :global}, %{range: %{start: %{line: 1}}} | _] =
+               analysis |> Analysis.scopes_at(position) |> Enum.reverse()
+
+      refute [:Finished] in aliases.(analysis.scopes)
+      assert [{:__cursor__, _, _} | _] = Ast.cursor_path(analysis, position)
+    end
   end
 
   describe "cursor_env/2" do
@@ -163,5 +203,14 @@ defmodule Forge.Ast.AnalysisTest do
   defp cursor_env(source) do
     {position, document} = pop_cursor(source, as: :document)
     Analysis.cursor_env(document, position)
+  end
+
+  test "leaves out an import that has no end" do
+    analysis =
+      "file:///query.eex"
+      |> Document.new("<% import My.Query, only: [from: 2] %>\n<%= from ", 1)
+      |> Ast.analyze()
+
+    assert Enum.flat_map(analysis.scopes, & &1.imports) == []
   end
 end

@@ -84,6 +84,9 @@ defmodule Forge.Ast.Analysis.State do
     end)
   end
 
+  # An import in broken code can have no end, so no range
+  def push_import(%__MODULE__{} = state, %Import{range: nil}), do: state
+
   def push_import(%__MODULE__{} = state, %Import{} = import) do
     update_current_scope(state, fn %Scope{} = scope ->
       Map.update!(scope, :imports, &[import | &1])

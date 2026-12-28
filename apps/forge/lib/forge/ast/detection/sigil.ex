@@ -9,21 +9,21 @@ defmodule Forge.Ast.Detection.Sigil do
 
   @impl Detection
   def detected?(%Analysis{} = analysis, %Position{} = position) do
-    case Ast.path_at(analysis, position) do
-      {:ok, path} ->
-        {_, detected?} =
-          Macro.postwalk(path, false, fn
-            ast, false ->
-              {ast, do_detect(ast, position)}
+    # Text has no node for the cursor
+    with false <- Ast.contains_cursor?(analysis.ast),
+         {:ok, path} <- Ast.path_at(analysis, position) do
+      {_, detected?} =
+        Macro.postwalk(path, false, fn
+          ast, false ->
+            {ast, do_detect(ast, position)}
 
-            ast, true ->
-              {ast, true}
-          end)
+          ast, true ->
+            {ast, true}
+        end)
 
-        detected?
-
-      _ ->
-        false
+      detected?
+    else
+      _ -> false
     end
   end
 

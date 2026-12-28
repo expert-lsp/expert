@@ -77,6 +77,41 @@ defmodule Forge.Ast.Analysis do
   end
 
   @doc """
+  Returns the analysis of code that was parsed up to the cursor at `position`.
+
+  It only has the scopes around the cursor.
+  """
+  @spec at_cursor(Macro.t(), Document.t(), Position.t()) :: t()
+  def at_cursor(quoted, %Document{} = document, %Position{} = position) do
+    path = Forge.Ast.cursor_path(quoted)
+
+    %__MODULE__{
+      ast: quoted,
+      document: document,
+      scopes: quoted |> blocks_around_cursor(path, position) |> traverse(document, %{}),
+      cursor_path: {{position.line, position.character}, path}
+    }
+  end
+
+  # Empties the `do` blocks without the cursor and ends the others after the cursor
+  defp blocks_around_cursor(quoted, path, %Position{} = position) do
+    after_cursor = [line: position.line + 1, column: 1]
+
+    Macro.prewalk(quoted, fn
+      {{:__block__, _, [:do]} = key, body} = block ->
+        if body in path, do: block, else: {key, {:__block__, [], []}}
+
+      {_, meta, _} = node ->
+        if Keyword.has_key?(meta, :do) and node in path,
+          do: Macro.update_meta(node, &Keyword.put(&1, :end, after_cursor)),
+          else: node
+
+      node ->
+        node
+    end)
+  end
+
+  @doc """
   Returns the compiler environment at `position`, or `nil`.
   """
   @spec cursor_env(Document.t(), Position.t()) ::
