@@ -1160,9 +1160,7 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ```elixir
       @type t() :: %StructWithDoc{foo: String.t()}
-
       @type t(kind) :: %StructWithDoc{foo: kind}
-
       @type t(kind1, kind2) :: %StructWithDoc{foo: {kind1, kind2}}
       ```
 
@@ -1285,9 +1283,7 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ```elixir
       @type t() :: %StructWithDoc{foo: String.t()}
-
       @type t(kind) :: %StructWithDoc{foo: kind}
-
       @type t(kind1, kind2) :: %StructWithDoc{foo: {kind1, kind2}}
       ```
 
@@ -1706,15 +1702,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
     end
 
     test "shows spec for private with @spec", %{project: project} do
-      code = ~q[
-        defmodule CallHover do
-          @spec my_fun(integer()) :: integer()
-          defp my_fun(x), do: x + 1
-
-          def my_other_fun(x, y), do: my_fun(x) + my_fun(y)
-        end
-      ]
-
       hovered = ~q[
         defmodule CallHover do
           @spec my_fun(integer()) :: integer()
@@ -1740,7 +1727,7 @@ defmodule Expert.Provider.Handlers.HoverTest do
       ```
       """
 
-      with_compiled_in(project, code, fn ->
+      with_compiled_in(project, strip_cursor(hovered), fn ->
         assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
         assert result.contents.kind == "markdown"
         assert result.contents.value == expected
@@ -1847,9 +1834,9 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       expected = """
       ```elixir
-      VeryVeryVeryLongModuleName.CallHover
-
       CallHover.very_very_very_long_fun(with, many, args)
+
+      VeryVeryVeryLongModuleName.CallHover
       ```
 
       ---
@@ -2035,7 +2022,7 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ```elixir
       @spec my_macro(expr1, expr2) :: {:ok, expr2, expr1}
-      when expr1: expr, expr2: expr, expr: term()
+            when expr1: expr, expr2: expr, expr: term()
       ```
 
       ---
@@ -2052,7 +2039,10 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       ```elixir
       @spec my_macro(expr1, expr2, expr3) :: {expr3, expr2, expr1}
-      when expr1: expr, expr2: expr, expr3: expr, expr: term()
+            when expr1: expr,
+                 expr2: expr,
+                 expr3: expr,
+                 expr: term()
       ```
       """
 
@@ -2356,7 +2346,8 @@ defmodule Expert.Provider.Handlers.HoverTest do
       ---
 
       ```elixir
-      @spec my_guard(term(), term(), non_neg_integer()) :: boolean()
+      @spec my_guard(term(), term(), non_neg_integer()) ::
+              boolean()
       ```
       """
 
@@ -2857,9 +2848,9 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       expected = """
       ```elixir
-      VeryVeryVeryLongModuleName.TypeHover
-
       TypeHover.very_very_very_long_type(var)
+
+      VeryVeryVeryLongModuleName.TypeHover
       ```
 
       ---
@@ -2921,14 +2912,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
   describe "module attribute hover" do
     test "shows definition", %{project: project} do
-      code = ~q[
-        defmodule AttrHover do
-          @my_attr "hello"
-
-          def foo, do: @my_attr
-        end
-      ]
-
       hovered = ~q[
         defmodule AttrHover do
           @my_attr "hello"
@@ -2947,7 +2930,7 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _module attribute_
       """
 
-      with_indexed(project, code, fn ->
+      with_indexed(project, strip_cursor(hovered), fn ->
         assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
         assert result.contents.kind == "markdown"
         assert result.contents.value == expected
@@ -2958,17 +2941,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
     end
 
     test "shows multiline definition", %{project: project} do
-      code = ~q(
-        defmodule AttrHover do
-          @config [
-            name: "test",
-            value: 42
-          ]
-
-          def get_config, do: @config
-        end
-      )
-
       hovered = ~q(
         defmodule AttrHover do
           @config [
@@ -2993,7 +2965,7 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _module attribute_
       """
 
-      with_indexed(project, code, fn ->
+      with_indexed(project, strip_cursor(hovered), fn ->
         assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
         assert result.contents.kind == "markdown"
         assert result.contents.value == expected
@@ -3004,12 +2976,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
     end
 
     test "shows fallback when no definition is found", %{project: project} do
-      code = ~q[
-        defmodule AttrHoverFallback do
-          def foo, do: @unknown_attr
-        end
-      ]
-
       hovered = ~q[
         defmodule AttrHoverFallback do
           def foo, do: |@unknown_attr
@@ -3026,7 +2992,7 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _module attribute_
       """
 
-      with_indexed(project, code, fn ->
+      with_indexed(project, strip_cursor(hovered), fn ->
         assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
         assert result.contents.kind == "markdown"
         assert result.contents.value == expected
@@ -3037,13 +3003,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
     end
 
     test "shows reserved definition from ElixirSense fallback", %{project: project} do
-      code = ~q[
-        defmodule ReservedAttrHover do
-          @spec my_fun(integer(), integer()) :: integer()
-          def my_fun(x, y), do: x + y
-        end
-      ]
-
       hovered = ~q[
         defmodule ReservedAttrHover do
           |@spec my_fun(integer(), integer()) :: integer()
@@ -3065,7 +3024,7 @@ defmodule Expert.Provider.Handlers.HoverTest do
       Provides a specification for a function.
       """
 
-      with_indexed(project, code, fn ->
+      with_indexed(project, strip_cursor(hovered), fn ->
         assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
         assert result.contents.kind == "markdown"
         assert result.contents.value == expected
@@ -3078,12 +3037,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
   describe "variable hover" do
     test "shows basic information", %{project: project} do
-      code = ~q[
-        defmodule VariableHover do
-          def fun(var), do: var
-        end
-      ]
-
       hovered = ~q[
         defmodule VariableHover do
           def fun(|var), do: var
@@ -3100,7 +3053,7 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _variable_
       """
 
-      with_indexed(project, code, fn ->
+      with_indexed(project, strip_cursor(hovered), fn ->
         assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
         assert result.contents.kind == "markdown"
         assert result.contents.value == expected
@@ -3113,12 +3066,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
   describe "reserved keyword hover" do
     test "shows docs for it", %{project: project} do
-      code = ~q[
-        defmodule KeywordHover do
-          def fun(), do: nil
-        end
-      ]
-
       hovered = ~q[
         defmodule KeywordHover do
           def fun(), do: |nil
@@ -3139,7 +3086,7 @@ defmodule Expert.Provider.Handlers.HoverTest do
       nil value atom
       """
 
-      with_indexed(project, code, fn ->
+      with_indexed(project, strip_cursor(hovered), fn ->
         assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
         assert result.contents.kind == "markdown"
         assert result.contents.value == expected
@@ -3152,14 +3099,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
   describe "uncompiled hover" do
     test "shows docs for module with @moduledoc defined in the document", %{project: project} do
-      code = ~q[
-        defmodule UncompiledModuleHover do
-          @moduledoc "Greets people."
-        end
-
-        UncompiledModuleHover
-      ]
-
       hovered = ~q[
         defmodule UncompiledModuleHover do
           @moduledoc "Greets people."
@@ -3182,7 +3121,7 @@ defmodule Expert.Provider.Handlers.HoverTest do
       Greets people.
       """
 
-      with_indexed(project, code, fn ->
+      with_indexed(project, strip_cursor(hovered), fn ->
         assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
         assert result.contents.kind == "markdown"
         assert result.contents.value == expected
@@ -3191,16 +3130,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
     end
 
     test "shows function docs with @doc and @spec defined in the document", %{project: project} do
-      code = ~q[
-        defmodule UncompiledCallHover do
-          @doc "Says hi."
-          @spec hello(String.t()) :: String.t()
-          def hello(name), do: "hi " <> name
-        end
-
-        UncompiledCallHover.hello("x")
-      ]
-
       hovered = ~q[
         defmodule UncompiledCallHover do
           @doc "Says hi."
@@ -3231,7 +3160,7 @@ defmodule Expert.Provider.Handlers.HoverTest do
       Says hi.
       """
 
-      with_indexed(project, code, fn ->
+      with_indexed(project, strip_cursor(hovered), fn ->
         assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
         assert result.contents.kind == "markdown"
         assert result.contents.value == expected
@@ -3242,17 +3171,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
     end
 
     test "shows macro docs with @doc and @spec defined in the document", %{project: project} do
-      code = ~q[
-        defmodule UncompiledCallHover do
-          @doc "Says hi."
-          @spec hello(String.t()) :: String.t()
-          defmacro hello(name), do: "hi " <> name
-        end
-
-        require UncompiledCallHover
-        UncompiledCallHover.hello("x")
-      ]
-
       hovered = ~q[
         defmodule UncompiledCallHover do
           @doc "Says hi."
@@ -3284,7 +3202,7 @@ defmodule Expert.Provider.Handlers.HoverTest do
       Says hi.
       """
 
-      with_indexed(project, code, fn ->
+      with_indexed(project, strip_cursor(hovered), fn ->
         assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
         assert result.contents.kind == "markdown"
         assert result.contents.value == expected
@@ -3295,17 +3213,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
     end
 
     test "shows guard docs with @doc and @spec defined in the document", %{project: project} do
-      code = ~q[
-        defmodule UncompiledCallHover do
-          @doc "Checks if term is someone we can say hi to."
-          @spec is_name(term()) :: boolean()
-          defguard is_name(term) when is_binary(term)
-        end
-
-        require UncompiledCallHover
-        UncompiledCallHover.is_name("x")
-      ]
-
       hovered = ~q[
         defmodule UncompiledCallHover do
           @doc "Checks if term is someone we can say hi to."
@@ -3337,7 +3244,7 @@ defmodule Expert.Provider.Handlers.HoverTest do
       Checks if term is someone we can say hi to.
       """
 
-      with_indexed(project, code, fn ->
+      with_indexed(project, strip_cursor(hovered), fn ->
         assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
         assert result.contents.kind == "markdown"
         assert result.contents.value == expected
@@ -3348,16 +3255,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
     end
 
     test "shows type docs with @typedoc defined in the document", %{project: project} do
-      code = ~q[
-        defmodule UncompiledTypeHover do
-          @typedoc "A greeting."
-          @type greeting() :: String.t()
-
-          @spec hello(String.t()) :: greeting
-          def hello(name), do: "hi " <> name
-        end
-      ]
-
       hovered = ~q[
         defmodule UncompiledTypeHover do
           @typedoc "A greeting."
@@ -3388,7 +3285,7 @@ defmodule Expert.Provider.Handlers.HoverTest do
       A greeting.
       """
 
-      with_indexed(project, code, fn ->
+      with_indexed(project, strip_cursor(hovered), fn ->
         assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
         assert result.contents.kind == "markdown"
         assert result.contents.value == expected
@@ -3399,13 +3296,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
     end
 
     test "shows type docs for basic type used in the document", %{project: project} do
-      code = ~q[
-        defmodule UncompiledTypeHover do
-          @spec hello(binary) :: binary
-          def hello(name), do: "hi " <> name
-        end
-      ]
-
       hovered = ~q[
         defmodule UncompiledTypeHover do
           @spec hello(binary) :: |binary
@@ -3433,7 +3323,7 @@ defmodule Expert.Provider.Handlers.HoverTest do
       A blob of binary data
       """
 
-      with_indexed(project, code, fn ->
+      with_indexed(project, strip_cursor(hovered), fn ->
         assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
         assert result.contents.kind == "markdown"
         assert result.contents.value == expected
@@ -3444,13 +3334,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
     end
 
     test "shows private type defined in the document", %{project: project} do
-      code = ~q[
-        defmodule UncompiledTypeHover do
-          @typep my_type() :: integer()
-          @type other() :: my_type()
-        end
-      ]
-
       hovered = ~q[
         defmodule UncompiledTypeHover do
           @typep my_type() :: integer()
@@ -3474,7 +3357,7 @@ defmodule Expert.Provider.Handlers.HoverTest do
       ```
       """
 
-      with_indexed(project, code, fn ->
+      with_indexed(project, strip_cursor(hovered), fn ->
         assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
         assert result.contents.kind == "markdown"
         assert result.contents.value == expected
@@ -3485,13 +3368,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
     end
 
     test "shows opaque type defined in the document", %{project: project} do
-      code = ~q[
-        defmodule UncompiledTypeHover do
-          @opaque my_type() :: integer()
-          @type other() :: my_type()
-        end
-      ]
-
       hovered = ~q[
         defmodule UncompiledTypeHover do
           @opaque my_type() :: integer()
@@ -3515,7 +3391,7 @@ defmodule Expert.Provider.Handlers.HoverTest do
       ```
       """
 
-      with_indexed(project, code, fn ->
+      with_indexed(project, strip_cursor(hovered), fn ->
         assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
         assert result.contents.kind == "markdown"
         assert result.contents.value == expected
@@ -3526,15 +3402,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
     end
 
     test "splits to two lines if the call signature is too long", %{project: project} do
-      code = ~q[
-        defmodule VeryVeryVeryLongModuleName.UncompiledCallHover do
-          def very_very_very_long_fun(_with, _many, _args) do
-          end
-        end
-
-        VeryVeryVeryLongModuleName.UncompiledCallHover.very_very_very_long_fun(1, 2, 3)
-      ]
-
       hovered = ~q[
         defmodule VeryVeryVeryLongModuleName.UncompiledCallHover do
           def very_very_very_long_fun(_with, _many, _args) do
@@ -3546,9 +3413,9 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       expected = """
       ```elixir
-      VeryVeryVeryLongModuleName.UncompiledCallHover
-
       UncompiledCallHover.very_very_very_long_fun(_with, _many, _args)
+
+      VeryVeryVeryLongModuleName.UncompiledCallHover
       ```
 
       ---
@@ -3556,7 +3423,7 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _function_
       """
 
-      with_indexed(project, code, fn ->
+      with_indexed(project, strip_cursor(hovered), fn ->
         assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
         assert result.contents.kind == "markdown"
         assert result.contents.value == expected
@@ -3567,15 +3434,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
     end
 
     test "does not split call signature if module name cannot be shortened", %{project: project} do
-      code = ~q[
-        defmodule VeryVeryVeryLongUncompiledCallHover do
-          def very_very_very_long_fun(_with, _many, _args) do
-          end
-        end
-
-        VeryVeryVeryLongUncompiledCallHover.very_very_very_long_fun(1, 2, 3)
-      ]
-
       hovered = ~q[
         defmodule VeryVeryVeryLongUncompiledCallHover do
           def very_very_very_long_fun(_with, _many, _args) do
@@ -3595,7 +3453,7 @@ defmodule Expert.Provider.Handlers.HoverTest do
       **Kind:** _function_
       """
 
-      with_indexed(project, code, fn ->
+      with_indexed(project, strip_cursor(hovered), fn ->
         assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
         assert result.contents.kind == "markdown"
         assert result.contents.value == expected
@@ -3606,15 +3464,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
     end
 
     test "splits to two lines if the type signature is too long", %{project: project} do
-      code = ~q[
-        defmodule VeryVeryVeryLongModuleName.UncompiledTypeHover do
-          @type very_very_very_long_type(var) :: {integer(), var}
-
-          @spec fun() :: very_very_very_long_type(nil)
-          def fun(), do: {0, nil}
-        end
-      ]
-
       hovered = ~q[
         defmodule VeryVeryVeryLongModuleName.UncompiledTypeHover do
           @type very_very_very_long_type(var) :: {integer(), var}
@@ -3626,9 +3475,9 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
       expected = """
       ```elixir
-      VeryVeryVeryLongModuleName.UncompiledTypeHover
-
       UncompiledTypeHover.very_very_very_long_type(var)
+
+      VeryVeryVeryLongModuleName.UncompiledTypeHover
       ```
 
       ---
@@ -3642,7 +3491,7 @@ defmodule Expert.Provider.Handlers.HoverTest do
       ```
       """
 
-      with_indexed(project, code, fn ->
+      with_indexed(project, strip_cursor(hovered), fn ->
         assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
         assert result.contents.kind == "markdown"
         assert result.contents.value == expected
@@ -3653,15 +3502,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
     end
 
     test "does not split type signature if module name cannot be shortened", %{project: project} do
-      code = ~q[
-        defmodule VeryVeryVeryLongUncompiledTypeHover do
-          @type very_very_very_long_type(var) :: {integer(), var}
-
-          @spec fun() :: very_very_very_long_type(nil)
-          def fun(), do: {0, nil}
-        end
-      ]
-
       hovered = ~q[
         defmodule VeryVeryVeryLongUncompiledTypeHover do
           @type very_very_very_long_type(var) :: {integer(), var}
@@ -3687,7 +3527,7 @@ defmodule Expert.Provider.Handlers.HoverTest do
       ```
       """
 
-      with_indexed(project, code, fn ->
+      with_indexed(project, strip_cursor(hovered), fn ->
         assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
         assert result.contents.kind == "markdown"
         assert result.contents.value == expected

@@ -11,6 +11,7 @@ defmodule Expert.Provider.Handlers.Hover do
   alias Forge.Ast.Analysis
   alias Forge.Ast.Env
   alias Forge.CodeIntelligence.Docs
+  alias Forge.CodeIntelligence.ModuleAttribute
   alias Forge.Document
   alias Forge.Document.Position
   alias Forge.Markdown
@@ -109,9 +110,16 @@ defmodule Expert.Provider.Handlers.Hover do
     end
   end
 
-  defp hover_content({kind, module}, %Project{} = project) when kind in [:module, :struct] do
+  defp hover_content({:module, module}, %Project{} = project) do
     case EngineApi.docs(project, module, exclude_hidden: false) do
-      {:ok, %Docs{} = module_docs} -> {:ok, module_content(module_docs, kind)}
+      {:ok, %Docs{} = module_docs} -> {:ok, Markdown.Module.content(module_docs)}
+      _ -> {:error, :not_found}
+    end
+  end
+
+  defp hover_content({:struct, module}, %Project{} = project) do
+    case EngineApi.docs(project, module, exclude_hidden: false) do
+      {:ok, %Docs{} = module_docs} -> {:ok, Markdown.Struct.content(module_docs)}
       _ -> {:error, :not_found}
     end
   end
@@ -126,7 +134,7 @@ defmodule Expert.Provider.Handlers.Hover do
         entries
         |> Enum.sort_by(& &1.arity)
         |> Enum.filter(&(&1.arity >= target_arity))
-        |> Enum.map(&entry_content/1)
+        |> Enum.map(&Markdown.Entry.content/1)
 
       {:ok, Markdown.join_sections(sections, Markdown.separator())}
     else
@@ -145,7 +153,7 @@ defmodule Expert.Provider.Handlers.Hover do
         entries
         |> Enum.sort_by(& &1.arity)
         |> Enum.filter(&(&1.arity >= arity))
-        |> Enum.map(&entry_content/1)
+        |> Enum.map(&Markdown.Entry.content/1)
 
       {:ok, Markdown.join_sections(sections, Markdown.separator())}
     end
@@ -155,7 +163,9 @@ defmodule Expert.Provider.Handlers.Hover do
     with false <- reserved_attribute?(attribute_name),
          {:ok, definition_text} <-
            module_attribute_definition_text(project, module, attribute_name) do
-      {:ok, attribute_content(definition_text)}
+      module_attribute = ModuleAttribute.from_use(definition_text)
+
+      {:ok, Markdown.ModuleAttribute.content(module_attribute)}
     else
       true ->
         # Fall back to using ElixirSense for reserved attributes
@@ -163,7 +173,9 @@ defmodule Expert.Provider.Handlers.Hover do
 
       {:error, _} ->
         # Fall back to just showing the attribute name
-        {:ok, attribute_content("@#{attribute_name}")}
+        module_attribute = ModuleAttribute.from_use("@#{attribute_name}")
+
+        {:ok, Markdown.ModuleAttribute.content(module_attribute)}
     end
   end
 
@@ -173,206 +185,6 @@ defmodule Expert.Provider.Handlers.Hover do
 
   defp resolve_call_target(project, module, fun, arity) do
     Store.resolve_mfa(project, module, fun, arity)
-  end
-
-  defp module_content(%Docs{} = docs, kind) do
-    module_header = docs |> module_header(kind) |> String.trim() |> Markdown.code_block()
-
-    module_defs =
-      docs
-      |> module_defs(kind)
-      |> String.trim()
-      |> Markdown.code_block()
-
-    protocol? = protocol?(docs, kind)
-
-    module_callbacks_header =
-      cond do
-        protocol? and map_size(docs.callbacks) > 1 -> "Functions"
-        protocol? -> "Function"
-        map_size(docs.callbacks) > 1 -> "Callbacks"
-        true -> "Callback"
-      end
-
-    module_callbacks =
-      docs
-      |> module_callbacks(kind)
-      |> Markdown.section(header: module_callbacks_header)
-
-    module_docs =
-      [entry_doc_content(docs.doc), module_callbacks]
-      |> Markdown.join_sections()
-
-    [
-      module_header,
-      module_metadata(docs, kind),
-      module_defs,
-      module_docs
-    ]
-    |> Markdown.join_sections(Markdown.separator())
-  end
-
-  defp module_header(%Docs{module: module}, :module) do
-    Ast.Module.name(module)
-  end
-
-  defp module_header(%Docs{module: module}, :struct) do
-    "%#{Ast.Module.name(module)}{}"
-  end
-
-  defp module_defs(%Docs{}, :module), do: ""
-
-  defp module_defs(%Docs{} = docs, :struct) do
-    docs.types
-    |> Map.get(:t, [])
-    |> sort_entries()
-    |> Enum.flat_map(& &1.defs)
-    |> Enum.join("\n\n")
-  end
-
-  defp module_callbacks(%Docs{} = docs, :module) do
-    if protocol?(docs, :module) do
-      docs.functions_and_macros
-      |> Map.values()
-      |> List.flatten()
-      |> sort_entries()
-      |> Enum.filter(fn %Docs.Entry{} = entry ->
-        docs.callbacks
-        |> Map.get(entry.name, [])
-        |> MapSet.new(& &1.arity)
-        |> MapSet.member?(entry.arity)
-      end)
-      |> Enum.map_join("\n", fn %Docs.Entry{} = entry ->
-        header =
-          entry
-          |> protocol_defs()
-          |> String.trim()
-          |> Markdown.code_block()
-
-        [header, entry_doc_content(entry.doc)]
-        |> Markdown.join_sections()
-      end)
-    else
-      docs.callbacks
-      |> Map.values()
-      |> List.flatten()
-      |> sort_entries()
-      |> Enum.map_join("\n", fn %Docs.Entry{} = entry ->
-        header =
-          entry
-          |> entry_defs()
-          |> String.trim()
-          |> Markdown.code_block()
-
-        [header, entry_doc_content(entry.doc)]
-        |> Markdown.join_sections()
-      end)
-    end
-  end
-
-  defp module_callbacks(_docs, :struct), do: ""
-
-  defp behaviour?(%Docs{} = docs, :module), do: map_size(docs.callbacks) > 0
-  defp behaviour?(%Docs{}, :struct), do: false
-
-  defp protocol?(%Docs{metadata: metadata}, :module) do
-    Protocol in Map.get(metadata, :behaviours, [])
-  end
-
-  defp protocol?(%Docs{}, :struct), do: false
-
-  defp exception?(%Docs{metadata: metadata}, :module) do
-    Exception in Map.get(metadata, :behaviours, [])
-  end
-
-  defp exception?(%Docs{}, :struct), do: false
-
-  defp protocol_defs(%Docs.Entry{} = entry) do
-    [entry_defs(entry), "def #{entry_signature(entry)}"]
-    |> Markdown.join_sections("\n")
-  end
-
-  defp module_metadata(%Docs{metadata: metadata} = docs, kind) do
-    module_kind =
-      [module_kind(docs, kind), entry_doc_since(metadata)]
-      |> Markdown.join_sections(" ")
-
-    [
-      module_kind,
-      module_doc_deprecated(docs, kind),
-      module_behaviours(docs, kind)
-    ]
-    |> Markdown.join_sections()
-  end
-
-  defp module_kind(%Docs{} = docs, kind) do
-    cond do
-      protocol?(docs, kind) -> "**Kind:** _protocol_"
-      exception?(docs, kind) -> "**Kind:** _exception_"
-      behaviour?(docs, kind) -> "**Kind:** _behaviour_"
-      true -> "**Kind:** _#{kind}_"
-    end
-  end
-
-  defp module_doc_deprecated(%Docs{metadata: metadata} = docs, kind) do
-    cond do
-      metadata[:deprecated] && protocol?(docs, kind) ->
-        "**This protocol is deprecated. #{metadata[:deprecated]}.**"
-
-      metadata[:deprecated] && exception?(docs, kind) ->
-        "**This exception is deprecated. #{metadata[:deprecated]}.**"
-
-      metadata[:deprecated] && behaviour?(docs, kind) ->
-        "**This behaviour is deprecated. #{metadata[:deprecated]}.**"
-
-      metadata[:deprecated] ->
-        "**This #{kind} is deprecated. #{metadata[:deprecated]}.**"
-
-      true ->
-        ""
-    end
-  end
-
-  defp module_behaviours(%Docs{metadata: metadata}, :module) do
-    with [_ | _] = behaviours <- metadata[:behaviours],
-         [_ | _] = names <- behaviour_names(behaviours) do
-      "**Implements:** #{Enum.join(names, ", ")}"
-    else
-      _ -> ""
-    end
-  end
-
-  defp module_behaviours(%Docs{}, :struct), do: ""
-
-  defp behaviour_names(behaviours) do
-    for behaviour <- behaviours, behaviour not in [Protocol, Exception] do
-      "`#{Ast.Module.name(behaviour)}`"
-    end
-  end
-
-  defp entry_content(%Docs.Entry{} = entry) do
-    entry_header = entry |> entry_header() |> String.trim() |> Markdown.code_block()
-
-    defs =
-      entry
-      |> entry_defs()
-      |> String.trim()
-      |> Markdown.code_block()
-
-    [
-      entry_header,
-      entry_metadata(entry),
-      defs,
-      entry_doc_content(entry.doc)
-    ]
-    |> Markdown.join_sections(Markdown.separator())
-  end
-
-  defp attribute_content(attribute) do
-    header = attribute |> String.trim() |> Markdown.code_block()
-
-    [header, "**Kind:** _module attribute_"]
-    |> Markdown.join_sections(Markdown.separator())
   end
 
   defp reserved_attribute?(attribute_name) do
@@ -423,113 +235,5 @@ defmodule Expert.Provider.Handlers.Hover do
       error ->
         error
     end
-  end
-
-  @one_line_header_cutoff 50
-
-  defp entry_header(%Docs.Entry{} = entry) do
-    signature = entry_signature(entry)
-    module_name = Ast.Module.name(entry.module)
-
-    case {module_name, last_module_name(module_name)} do
-      {module_name, module_name} ->
-        "#{module_name}.#{signature}"
-
-      {module_name, last_module_name} ->
-        one_line_header = "#{module_name}.#{signature}"
-
-        if String.length(one_line_header) >= @one_line_header_cutoff do
-          "#{module_name}\n\n#{last_module_name}.#{signature}"
-        else
-          one_line_header
-        end
-    end
-  end
-
-  defp entry_signature(%Docs.Entry{kind: kind} = entry) do
-    case {entry.signature, kind} do
-      {[signature | _], _kind} ->
-        signature
-
-      {_signature, :type} ->
-        entry.defs
-        |> List.first()
-        |> String.split("::", parts: 2)
-        |> List.first()
-        |> String.split(" ", parts: 2)
-        |> List.last()
-        |> String.trim()
-    end
-  end
-
-  defp last_module_name(module_name) do
-    module_name
-    |> String.split(".")
-    |> List.last()
-  end
-
-  defp entry_metadata(%Docs.Entry{metadata: metadata} = entry) do
-    kind =
-      [entry_kind(entry), entry_doc_since(metadata)]
-      |> Markdown.join_sections(" ")
-
-    [kind, entry_doc_deprecated(entry)]
-    |> Markdown.join_sections()
-  end
-
-  defp entry_kind(%Docs.Entry{kind: kind, metadata: metadata}) do
-    kind = if metadata[:guard], do: "guard", else: kind
-    "**Kind:** _#{kind}_"
-  end
-
-  defp entry_doc_content(s) when is_binary(s), do: String.trim(s)
-  defp entry_doc_content(_), do: nil
-
-  defp entry_doc_since(%{since: nil}), do: ""
-  defp entry_doc_since(%{since: ""}), do: ""
-  defp entry_doc_since(%{since: version}), do: "(_since_ `#{version}`)"
-  defp entry_doc_since(_medatada), do: ""
-
-  defp entry_doc_deprecated(%Docs.Entry{kind: kind, metadata: metadata}) do
-    cond do
-      metadata[:deprecated] && metadata[:guard] ->
-        "**This guard is deprecated. #{metadata[:deprecated]}.**"
-
-      metadata[:deprecated] ->
-        "**This #{kind} is deprecated. #{metadata[:deprecated]}.**"
-
-      true ->
-        ""
-    end
-  end
-
-  defp entry_defs(%Docs.Entry{kind: :type, metadata: %{opaque: true}} = entry) do
-    Enum.map_join(entry.defs, "\n", fn def ->
-      def
-      |> String.split("::", parts: 2)
-      |> List.first()
-      |> String.trim()
-    end)
-  end
-
-  defp entry_defs(%Docs.Entry{kind: :type} = entry) do
-    Enum.join(entry.defs, "\n")
-  end
-
-  defp entry_defs(%Docs.Entry{kind: kind} = entry)
-       when kind in [:function, :macro] do
-    Enum.map_join(entry.defs, "\n", &("@spec " <> &1))
-  end
-
-  defp entry_defs(%Docs.Entry{kind: :callback} = entry) do
-    Enum.map_join(entry.defs, "\n", &("@callback " <> &1))
-  end
-
-  defp entry_defs(%Docs.Entry{kind: :macrocallback} = entry) do
-    Enum.map_join(entry.defs, "\n", &("@macrocallback " <> &1))
-  end
-
-  defp sort_entries(entries) do
-    Enum.sort_by(entries, &{&1.name, &1.arity})
   end
 end
