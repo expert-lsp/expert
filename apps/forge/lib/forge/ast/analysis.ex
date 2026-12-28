@@ -246,10 +246,11 @@ defmodule Forge.Ast.Analysis do
 
   defp instrument_uses(ast) do
     Macro.postwalk(ast, 0, fn
-      {:use, meta, [{:__aliases__, _, _} | _]} = use, count ->
+      {:use, meta, [{:__aliases__, _, _} = module | args]} = use, count ->
         case use_id(meta) do
           {line, column} = id when is_integer(line) and is_integer(column) ->
             cursor = {:__cursor__, [cursor_id: id], []}
+            use = {:use, meta, [module | unwrap_literals(args)]}
             {{:__block__, [], [use, cursor]}, count + 1}
 
           _ ->
