@@ -25,7 +25,8 @@ defmodule Engine.Modules do
 
   @typedoc "A type, spec, or callback definition"
   @type definition ::
-          {name :: atom(), arity :: arity(), formatted :: String.t(), quoted :: Macro.t()}
+          {kind :: :function | :macro | :callback | :macrocallback | :type, name :: atom(),
+           arity :: arity(), formatted :: String.t()}
 
   @cache_timeout Application.compile_env(:engine, :modules_cache_expiry, {10, :second})
 
@@ -96,72 +97,64 @@ defmodule Engine.Modules do
   end
 
   @doc """
-  Fetch the specs from BEAM object code.
+  Gets the specs from BEAM object code.
   """
-  @spec fetch_specs(beam :: binary()) :: {:ok, [definition()]} | :error
-  def fetch_specs(beam) when is_binary(beam) do
+  @spec get_specs(beam :: binary()) :: [definition()]
+  def get_specs(beam) when is_binary(beam) do
     case Typespec.fetch_specs(beam) do
       {:ok, specs} ->
-        defs =
-          for {{name, arity}, defs} <- specs,
-              def <- defs do
-            {name, arity, quoted} = def_to_quoted(name, arity, def)
-            formatted = format_definition(quoted)
+        for {{name, arity}, defs} <- specs,
+            def <- defs do
+          {name, arity, quoted, macro?} = def_to_quoted(name, arity, def)
+          kind = if macro?, do: :macro, else: :function
+          formatted = {:@, [], [{:spec, [], [quoted]}]} |> format_definition()
 
-            {name, arity, formatted, quoted}
-          end
+          {kind, name, arity, formatted}
+        end
 
-        {:ok, defs}
-
-      _ ->
-        :error
+      :error ->
+        []
     end
   end
 
   @doc """
-  Fetch the types from BEAM object code.
+  Get the types from BEAM object code.
   """
-  @spec fetch_types(beam :: binary()) :: {:ok, [definition()]} | :error
-  def fetch_types(beam) when is_binary(beam) do
+  @spec get_types(beam :: binary()) :: [definition()]
+  def get_types(beam) when is_binary(beam) do
     case Typespec.fetch_types(beam) do
       {:ok, types} ->
-        defs =
-          for {kind, {name, _body, args} = type} <- types do
-            arity = length(args)
-            quoted_type = Typespec.type_to_quoted(type)
-            quoted = {:@, [], [{kind, [], [quoted_type]}]}
-            formatted = format_definition(quoted)
+        for {kind, {name, _body, args} = type} <- types do
+          arity = length(args)
+          quoted = Typespec.type_to_quoted(type)
+          formatted = {:@, [], [{kind, [], [quoted]}]} |> format_definition()
 
-            {name, arity, formatted, quoted}
-          end
+          {:type, name, arity, formatted}
+        end
 
-        {:ok, defs}
-
-      _ ->
-        :error
+      :error ->
+        []
     end
   end
 
   @doc """
-  Fetch the specs from BEAM object code.
+  Get the specs from BEAM object code.
   """
-  @spec fetch_callbacks(beam :: binary()) :: {:ok, [definition()]} | :error
-  def fetch_callbacks(beam) when is_binary(beam) do
+  @spec get_callbacks(beam :: binary()) :: [definition()]
+  def get_callbacks(beam) when is_binary(beam) do
     case Typespec.fetch_callbacks(beam) do
       {:ok, callbacks} ->
-        defs =
-          for {{name, arity}, defs} <- callbacks,
-              def <- defs do
-            {name, arity, quoted} = def_to_quoted(name, arity, def)
-            formatted = format_definition(quoted)
+        for {{name, arity}, defs} <- callbacks,
+            def <- defs do
+          {name, arity, quoted, macro?} = def_to_quoted(name, arity, def)
+          kind = if macro?, do: :macrocallback, else: :callback
+          formatted = {:@, [], [{kind, [], [quoted]}]} |> format_definition()
 
-            {name, arity, formatted, quoted}
-          end
+          {kind, name, arity, formatted}
+        end
 
-        {:ok, defs}
-
-      _ ->
-        :error
+      :error ->
+        []
     end
   end
 
@@ -202,10 +195,10 @@ defmodule Engine.Modules do
         name = String.to_existing_atom(macro_name)
         quoted = name |> Typespec.spec_to_quoted(def) |> remove_first_arg()
 
-        {name, arity - 1, quoted}
+        {name, arity - 1, quoted, true}
 
       _ ->
-        {name, arity, Typespec.spec_to_quoted(name, def)}
+        {name, arity, Typespec.spec_to_quoted(name, def), false}
     end
   end
 
