@@ -7,6 +7,8 @@ defmodule Engine.CodeIntelligence.Declaration do
   alias ElixirSense.Core.State.{ModFunInfo, SpecInfo}
   alias ElixirSense.Core.SurroundContext
   alias ElixirSense.Providers.Location, as: SenseLocation
+  alias Engine.CodeIntelligence.Entity
+  alias Forge.Ast
   alias Forge.Document
   alias Forge.Document.Location
   alias Forge.Document.Position
@@ -17,27 +19,38 @@ defmodule Engine.CodeIntelligence.Declaration do
   @spec declaration(Document.t(), Position.t()) ::
           {:ok, Location.t() | [Location.t()] | nil}
   def declaration(%Document{} = document, %Position{} = position) do
-    source = Document.to_string(document)
-    cursor = {position.line, position.character}
-
     locations =
-      case Code.Fragment.surround_context(source, cursor) do
-        :none ->
-          []
-
-        context ->
-          metadata = Parser.parse_string(source, true, false, cursor)
-          env = Metadata.get_cursor_env(metadata, cursor, {context.begin, context.end})
-
+      case lookup(document, position) do
+        {:ok, context, env, metadata} ->
           context
           |> declarations(env, metadata)
           |> Enum.flat_map(&to_location(&1, document))
+
+        :error ->
+          []
       end
 
     case Enum.uniq_by(locations, &{&1.uri, &1.range}) do
       [] -> {:ok, nil}
       [location] -> {:ok, location}
       locations -> {:ok, locations}
+    end
+  end
+
+  defp lookup(document, position) do
+    with :error <- document |> Ast.analyze() |> Entity.sigil_lookup(position) do
+      source = Document.to_string(document)
+      cursor = {position.line, position.character}
+
+      case Code.Fragment.surround_context(source, cursor) do
+        :none ->
+          :error
+
+        context ->
+          metadata = Parser.parse_string(source, true, false, cursor)
+          env = Metadata.get_cursor_env(metadata, cursor, {context.begin, context.end})
+          {:ok, context, env, metadata}
+      end
     end
   end
 

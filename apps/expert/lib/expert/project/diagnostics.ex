@@ -49,13 +49,43 @@ defmodule Expert.Project.Diagnostics do
     {:ok, State.new(project)}
   end
 
+  def replace_extension_diagnostics(%Project{} = project, source, diagnostics_by_uri) do
+    GenServer.cast(name(project), {:replace_extension_diagnostics, source, diagnostics_by_uri})
+  end
+
+  def clear_extension_diagnostics(%Project{} = project, app, uri, kept_handlers) do
+    GenServer.cast(name(project), {:clear_extension_diagnostics, app, uri, kept_handlers})
+  end
+
   # GenServer callbacks
 
   @impl GenServer
   def handle_call(:register, _from, %State{} = state) do
     register_listener(state.project)
 
+    # Extensions stop with the engine, so a new engine starts without their diagnostics.
+    {uris, state} = State.clear_extension_diagnostics(state)
+    for uri <- uris, do: publish(uri, State.get(state, uri))
+
     {:reply, :ok, State.reset_build_numbers(state)}
+  end
+
+  @impl GenServer
+  def handle_cast({:replace_extension_diagnostics, source, diagnostics_by_uri}, %State{} = state) do
+    {uris, state} = State.replace_extension_diagnostics(state, source, diagnostics_by_uri)
+    for uri <- uris, do: publish(uri, State.get(state, uri))
+    {:noreply, state}
+  end
+
+  def handle_cast({:clear_extension_diagnostics, app, uri, kept_handlers}, %State{} = state) do
+    case State.clear_extension_diagnostics(state, app, uri, kept_handlers) do
+      ^state ->
+        {:noreply, state}
+
+      state ->
+        publish(uri, State.get(state, uri))
+        {:noreply, state}
+    end
   end
 
   @impl GenServer

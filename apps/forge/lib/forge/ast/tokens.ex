@@ -174,16 +174,8 @@ defmodule Forge.Ast.Tokens do
     Enum.reverse(ranges)
   end
 
-  defp get_start_pos([{:eol, {start_line, start_column, _}} | _]) do
-    {start_line, start_column}
-  end
-
-  defp get_start_pos([{token, {start_line, start_column, _}} | _])
-       when token in [:"(", :"[", :"{", :"<<", :%, :%{}] do
-    {start_line, start_column}
-  end
-
-  defp get_start_pos([{_, {start_line, start_column, _}, _} | _]) do
+  defp get_start_pos([token | _]) do
+    {start_line, start_column, _} = elem(token, 1)
     {start_line, start_column}
   end
 end

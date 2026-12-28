@@ -70,8 +70,11 @@ defmodule Engine.Build.Project do
            Engine.Mix.record_deps(project)
            Mix.Task.clear()
            Progress.report(token, message: "Compiling #{Project.display_name(project)}")
+           build_path = Mix.Project.build_path()
+           force? = force? or Engine.Compilation.Tracer.force_info?(build_path)
            result = Mix.Task.run(:compile, Build.State.mix_compile_opts(force?))
-           Engine.Compilation.Tracer.prune_imported_calls(Mix.Project.build_path())
+           Engine.Compilation.Tracer.prune_info(build_path)
+           Engine.Compilation.Tracer.tag(build_path, result)
            Engine.Mix.ensure_hex_and_rebar()
            Mix.Task.run(:loadpaths)
            result
@@ -88,7 +91,7 @@ defmodule Engine.Build.Project do
   end
 
   def maybe_load_modules do
-    if Elixir.Features.lazy_loading?() do
+    if Elixir.Features.lazy_loading?() and load_modules?() do
       modules_to_load =
         for {mod, _, false} <- :code.all_available() do
           List.to_atom(mod)
@@ -97,6 +100,10 @@ defmodule Engine.Build.Project do
       Logger.info("Loading #{length(modules_to_load)} modules")
       Loader.load_all(modules_to_load)
     end
+  end
+
+  defp load_modules? do
+    Application.get_env(:engine, :load_modules_after_build?, true)
   end
 
   defp prepare_for_project_build(project, token) do

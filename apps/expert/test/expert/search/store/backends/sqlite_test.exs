@@ -2,20 +2,22 @@ defmodule Expert.Search.Store.Backends.SqliteTest do
   use ExUnit.Case, async: false
   use Patch
 
-  import Forge.Test.Fixtures
-
   alias Expert.Search.Store.Backends.Sqlite
   alias Forge.Document
   alias Forge.Document.Position
   alias Forge.Document.Range
+  alias Forge.Project
   alias Forge.Search.Indexer.Entry
 
   setup do
-    project = project()
+    {:ok, _} = Application.ensure_all_started(:briefly)
+    # Test-name directories can exceed Windows' path limit once SQLite appends its journal suffix.
+    {:ok, root} = Briefly.create(directory: true)
+    {:ok, supervisor} = ExUnit.fetch_test_supervisor()
+    # Delete the directory after the supervised SQLite connection has closed.
+    :ok = Briefly.give_away(root, supervisor)
+    project = root |> Document.Path.to_uri() |> Project.new()
     runtime_versions = %{erlang: "engine-erlang", elixir: "engine-elixir"}
-
-    Sqlite.destroy_all(project)
-    on_exit(fn -> Sqlite.destroy_all(project) end)
 
     {:ok, project: project, runtime_versions: runtime_versions}
   end
@@ -263,7 +265,7 @@ defmodule Expert.Search.Store.Backends.SqliteTest do
 
       {:ok, conn} = Exqlite.Basic.open(database_path)
       result = Exqlite.Basic.exec(conn, "SELECT version FROM schema")
-      assert {:ok, [[12]], ["version"]} = Exqlite.Basic.rows(result)
+      assert {:ok, [[13]], ["version"]} = Exqlite.Basic.rows(result)
       assert :ok = Exqlite.Basic.close(conn)
     end
   end
@@ -2067,9 +2069,20 @@ defmodule Expert.Search.Store.Backends.SqliteTest do
       assert %{} = paths = Sqlite.path_to_ids(project)
       assert Map.has_key?(paths, entry.path)
 
-      assert {:ok, _deleted_ids} = Sqlite.apply_index_update(project, [], [entry.path])
+      update = fn _write_batch -> {:ok, :updated} end
+
+      assert {:ok, _deleted_ids, :updated} =
+               Sqlite.apply_index_update(project, update, [entry.path])
 
       assert [] == Sqlite.find_by_subject(project, entry.subject, :metadata, :integration)
+    end
+
+    test "stay when the source of their file is updated", %{project: project, entry: entry} do
+      assert :ok = Sqlite.replace_all(project, [entry])
+
+      assert {:ok, _deleted_ids} = Sqlite.apply_index_update(project, [], [entry.path])
+
+      assert [entry] == Sqlite.find_by_subject(project, entry.subject, :metadata, :integration)
     end
   end
 end

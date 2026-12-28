@@ -2,13 +2,13 @@ defmodule Expert.Provider.Handlers.Hover do
   @behaviour Expert.Provider.Handler
 
   alias Expert.CodeIntelligence.Hex
-  alias Expert.CodeIntelligence.References
   alias Expert.Document.Context
   alias Expert.EngineApi
   alias Expert.Integrations
+  alias Expert.Integrations.SemanticMetadata
+  alias Expert.Integrations.SemanticMetadata.Entity
   alias Expert.Search.Store
   alias Forge.Ast
-  alias Forge.Ast.Analysis
   alias Forge.Ast.Env
   alias Forge.CodeIntelligence.Docs
   alias Forge.CodeIntelligence.ModuleAttribute
@@ -31,15 +31,16 @@ defmodule Expert.Provider.Handlers.Hover do
       with {:ok, _document, %Ast.Analysis{} = analysis} <-
              Document.Store.fetch(document.uri, :analysis),
            nil <- hex_hover(document, analysis, params.position, project) do
+        cursor = SemanticMetadata.cursor(project, analysis, params.position)
         integration_hovers = integration_hovers(project, analysis, params.position)
-        generic_hover = generic_hover(project, document, analysis, params.position)
-        combine_hovers(integration_hovers, generic_hover)
+        generic_hover = generic_hover(project, document, analysis, params.position, cursor)
+        combine_hovers(SemanticMetadata.hover(cursor), integration_hovers, generic_hover)
       else
         %Structures.Hover{} = hover ->
           hover
 
         _ ->
-          combine_hovers([], elixir_sense_hover(project, document, params.position))
+          combine_hovers([], [], elixir_sense_hover(project, document, params.position))
       end
 
     {:ok, maybe_hover}
@@ -52,8 +53,8 @@ defmodule Expert.Provider.Handlers.Hover do
     end
   end
 
-  defp generic_hover(project, document, analysis, position) do
-    with {:ok, entity, range} <- resolve_entity(project, analysis, position),
+  defp generic_hover(project, document, analysis, position, cursor) do
+    with {:ok, entity, range} <- Entity.resolve(project, analysis, position, cursor),
          {:ok, markdown} <- hover_content(entity, project) do
       {:ok, markdown, range}
     else
@@ -63,11 +64,12 @@ defmodule Expert.Provider.Handlers.Hover do
     end
   end
 
-  defp combine_hovers(integration_hovers, generic_hover) do
+  defp combine_hovers(semantic_hovers, integration_hovers, generic_hover) do
     hovers =
-      integration_hovers
-      |> prepend_hover(generic_hover)
-      |> Enum.uniq_by(&elem(&1, 0))
+      Enum.uniq_by(
+        semantic_hovers ++ prepend_hover(integration_hovers, generic_hover),
+        &elem(&1, 0)
+      )
 
     case hovers do
       [] ->
@@ -97,12 +99,6 @@ defmodule Expert.Provider.Handlers.Hover do
     end
   end
 
-  defp resolve_entity(%Project{} = project, %Analysis{} = analysis, %Position{} = position) do
-    with :error <- References.indexed_call(project, analysis, position) do
-      EngineApi.resolve_entity(project, analysis, position)
-    end
-  end
-
   defp elixir_sense_hover(project, document, position) do
     case EngineApi.hover(project, document, position) do
       {:ok, markdown, range} -> {:ok, markdown, range}
@@ -125,8 +121,7 @@ defmodule Expert.Provider.Handlers.Hover do
   end
 
   defp hover_content({:call, module, fun, arity}, %Project{} = project) do
-    {target_module, target_fun, target_arity, indexed?, resolved_delegate?} =
-      resolve_call_target(project, module, fun, arity)
+    {target_module, target_fun, target_arity} = resolve_call_target(project, module, fun, arity)
 
     with {:ok, %Docs{} = module_docs} <- EngineApi.docs(project, target_module),
          {:ok, entries} <- Map.fetch(module_docs.functions_and_macros, target_fun) do
@@ -138,9 +133,6 @@ defmodule Expert.Provider.Handlers.Hover do
 
       {:ok, Markdown.join_sections(sections, Markdown.separator())}
     else
-      :error when indexed? and not resolved_delegate? ->
-        :error
-
       _ ->
         {:error, :not_found}
     end

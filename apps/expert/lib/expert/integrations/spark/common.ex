@@ -13,7 +13,7 @@ defmodule Expert.Integrations.Spark.Common do
   def use_context(cursor_path, env) do
     Enum.find_value(cursor_path, :error, fn
       {:use, _, [module_ast | arguments]} ->
-        with {:ok, module} <- expand_module(module_ast, env),
+        with {:ok, module} <- Analyzer.expand_module(module_ast, env.analysis, env.position),
              do: {:ok, module, List.last(arguments)}
 
       _ ->
@@ -24,7 +24,7 @@ defmodule Expert.Integrations.Spark.Common do
   def function_context(cursor_path, env) do
     with {:ok, module_ast, name, arity, argument_index, argument} <-
            Ast.remote_call_at_cursor(cursor_path),
-         {:ok, module} <- expand_module(module_ast, env) do
+         {:ok, module} <- Analyzer.expand_module(module_ast, env.analysis, env.position) do
       {:ok, module, name, arity, argument_index, argument}
     end
   end
@@ -88,7 +88,8 @@ defmodule Expert.Integrations.Spark.Common do
   end
 
   def selected_type_module(value, _type, env) do
-    with {:ok, module} <- expand_module(value, env), do: {:ok, module_name(module)}
+    with {:ok, module} <- Analyzer.expand_module(value, env.analysis, env.position),
+         do: {:ok, module_name(module)}
   end
 
   # Spark schemas don't say how an option relates to a type, so an option without
@@ -287,22 +288,11 @@ defmodule Expert.Integrations.Spark.Common do
   defp modules_from_ast({:__block__, _, [value]}, env), do: modules_from_ast(value, env)
 
   defp modules_from_ast(ast, env) do
-    case expand_module(ast, env) do
+    case Analyzer.expand_module(ast, env.analysis, env.position) do
       {:ok, module} -> [module_name(module)]
       :error -> []
     end
   end
-
-  defp expand_module({:__aliases__, _, segments}, env),
-    do: Analyzer.expand_alias(segments, env.analysis, env.position)
-
-  defp expand_module({:__block__, _, [value]}, env), do: expand_module(value, env)
-
-  defp expand_module({:__MODULE__, _, _}, env),
-    do: Analyzer.current_module(env.analysis, env.position)
-
-  defp expand_module(module, _env) when is_atom(module), do: {:ok, module}
-  defp expand_module(_, _env), do: :error
 
   defp fetch_extensions(project) do
     case Store.prefix(

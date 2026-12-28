@@ -119,7 +119,7 @@ defmodule Expert.MixProject do
       # artifacts, but we need it as a test dependency to set up tests that
       # assume a roundtrip to a project node is made.
       {:engine, path: "../engine", only: [:test]},
-      {:exqlite, "~> 0.36.0"},
+      {:exqlite, "~> 0.44.0"},
       {:forge, path: "../forge"},
       {:gen_lsp, "~> 0.11.4"},
       {:gen_stage, "~> 1.3"},
@@ -128,7 +128,7 @@ defmodule Expert.MixProject do
       {:patch, "~> 0.15", runtime: false, only: [:dev, :test]},
       {:quokka, "~> 2.12", only: [:dev, :test], runtime: false},
       {:path_glob, "~> 0.2"},
-      {:phoenix_live_view, "~> 1.1.33", only: [:test], runtime: false},
+      {:phoenix_live_view, "~> 1.2.18", only: [:test], runtime: false},
       {:schematic, "~> 0.2"},
       {:sourceror, "~> 1.13"},
       {:telemetry, "~> 1.3", manager: :mix, optional: false, override: true}

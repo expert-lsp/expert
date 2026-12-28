@@ -54,6 +54,84 @@ defmodule Forge.Project.Diagnostics.StateTest do
     Diagnostic.new(file_uri, position, message, severity, "Elixir")
   end
 
+  describe "replace_extension_diagnostics/3" do
+    test "replaces the diagnostics of the source", %{state: state} do
+      first = diagnostic(message: "first")
+      second = diagnostic(message: "second")
+      other = diagnostic(message: "other")
+
+      {_uris, state} =
+        State.replace_extension_diagnostics(state, {"lint", :other}, %{first.uri => [other]})
+
+      {_uris, state} =
+        State.replace_extension_diagnostics(state, {"lint", :lint}, %{first.uri => [first]})
+
+      {_uris, state} =
+        State.replace_extension_diagnostics(state, {"lint", :lint}, %{first.uri => [second]})
+
+      assert Enum.sort_by(State.get(state, first.uri), & &1.message) == [other, second]
+    end
+
+    test "returns the uris of the old and the new diagnostics", %{state: state} do
+      old = diagnostic(file: file_path(project(), "lib/old.ex"))
+      new = diagnostic(file: file_path(project(), "lib/new.ex"))
+
+      {uris, state} =
+        State.replace_extension_diagnostics(state, {"lint", :lint}, %{old.uri => [old]})
+
+      assert uris == [old.uri]
+
+      {uris, state} =
+        State.replace_extension_diagnostics(state, {"lint", :lint}, %{new.uri => [new]})
+
+      assert Enum.sort(uris) == Enum.sort([old.uri, new.uri])
+      assert State.get(state, old.uri) == []
+      assert State.get(state, new.uri) == [new]
+    end
+
+    test "keeps the diagnostics when the project compiles", %{state: state} do
+      diagnostic = diagnostic(message: "lint")
+
+      {_uris, state} =
+        State.replace_extension_diagnostics(state, {"lint", :lint}, %{
+          diagnostic.uri => [diagnostic]
+        })
+
+      assert [^diagnostic] = state |> State.clear_all_flushed() |> State.get(diagnostic.uri)
+    end
+  end
+
+  describe "clear_extension_diagnostics/4" do
+    test "clears the file of the handlers that aren't kept", %{state: state} do
+      %{uri: uri} = diagnostic = diagnostic(message: "lint")
+      other_file = diagnostic(file: file_path(project(), "lib/other.ex"))
+      kept = diagnostic(message: "kept")
+      other_app = diagnostic(message: "other app")
+
+      state =
+        Enum.reduce(
+          [
+            {{"lint", :lint, uri}, %{uri => [diagnostic]}},
+            {{"lint", :compile}, %{uri => [diagnostic], other_file.uri => [other_file]}},
+            {{"lint", :kept, uri}, %{uri => [kept]}},
+            {{"format", :lint, uri}, %{uri => [other_app]}}
+          ],
+          state,
+          fn {source, diagnostics_by_uri}, state ->
+            {_uris, state} =
+              State.replace_extension_diagnostics(state, source, diagnostics_by_uri)
+
+            state
+          end
+        )
+
+      state = State.clear_extension_diagnostics(state, "lint", uri, [:kept])
+
+      assert Enum.sort_by(State.get(state, uri), & &1.message) == [kept, other_app]
+      assert State.get(state, other_file.uri) == [other_file]
+    end
+  end
+
   describe "add/3" do
     test "allows you to add a diagnostic to a new uri", %{state: state} do
       diagnostic = diagnostic(message: "this code is bad!")

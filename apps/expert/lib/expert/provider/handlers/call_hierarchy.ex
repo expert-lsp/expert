@@ -20,8 +20,8 @@ defmodule Expert.Provider.Handlers.CallHierarchy do
 
   import Forge.Document.Line, only: [line: 1]
 
-  alias Expert.CodeIntelligence.References
   alias Expert.Document.Context
+  alias Expert.Integrations.SemanticMetadata
   alias Forge.Ast
   alias Forge.Document
   alias Forge.Document.Position
@@ -157,9 +157,9 @@ defmodule Expert.Provider.Handlers.CallHierarchy do
   end
 
   defp resolve_call(project, analysis, position) do
-    with :error <- References.indexed_call(project, analysis, position) do
-      Expert.EngineApi.resolve_entity(project, analysis, position)
-    end
+    cursor = SemanticMetadata.cursor(project, analysis, position)
+
+    SemanticMetadata.Entity.resolve(project, analysis, position, cursor)
   end
 
   defp caller_item({path, caller}, _definitions, project) when path == caller do

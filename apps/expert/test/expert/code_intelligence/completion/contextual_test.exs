@@ -4,6 +4,8 @@ defmodule Expert.CodeIntelligence.Completion.ContextualTest do
 
   alias Expert.EngineApi
   alias Expert.Integrations
+  alias Expert.Integrations.SemanticMetadata
+  alias Expert.Integrations.SemanticMetadata.Completion.Result
   alias Forge.Completion.Candidate
   alias GenLSP.Structures.CompletionList
 
@@ -51,6 +53,33 @@ defmodule Expert.CodeIntelligence.Completion.ContextualTest do
 
     assert [%{label: ":read"} = item] = complete(project, ":r|")
     assert apply_completion(item) == "[:read]"
+  end
+
+  test "contextual completions go in at the cursor where nothing is typed", %{project: project} do
+    contextual(%Result{
+      mode: :augment,
+      candidates: [%Candidate.Generic{label: "where", snippet: "where: $0", kind: :field}],
+      incomplete?: true
+    })
+
+    assert [item] = complete(project, "    My.Query.from(User, |")
+    assert apply_completion(item) == "    My.Query.from(User, where: $0"
+
+    assert [item] = complete(project, "    from(|")
+    assert apply_completion(item) == "    from(where: $0"
+  end
+
+  test "contextual completions replace the whole alias before the cursor", %{project: project} do
+    contextual(%Result{
+      mode: :augment,
+      candidates: [
+        %Candidate.Generic{label: "Ecto.Enum", insert_text: "Ecto.Enum", kind: :type_parameter}
+      ],
+      incomplete?: true
+    })
+
+    assert [item] = complete(project, "    field(:status, Ecto.En|)")
+    assert apply_completion(item) == "    field(:status, Ecto.Enum)"
   end
 
   test "indexed callable placeholders survive contextual translation", %{project: project} do
@@ -105,5 +134,10 @@ defmodule Expert.CodeIntelligence.Completion.ContextualTest do
       priority: :contextual,
       kind: :field
     }
+  end
+
+  defp contextual(%Result{} = result) do
+    patch(EngineApi, :complete, [])
+    patch(SemanticMetadata, :complete, result)
   end
 end

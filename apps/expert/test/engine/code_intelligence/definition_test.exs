@@ -15,7 +15,9 @@ defmodule Expert.Engine.CodeIntelligence.DefinitionTest do
   alias Expert.Search.Indexer.Beams
   alias Expert.Search.Store
   alias Expert.Search.Store.Backends.Sqlite
+  alias Forge.Ast
   alias Forge.Document
+  alias Forge.Document.Position
 
   @project_compile_timeout :timer.seconds(15)
   @project_index_timeout :timer.seconds(30)
@@ -77,6 +79,7 @@ defmodule Expert.Engine.CodeIntelligence.DefinitionTest do
     {:ok, _} = start_supervised({EngineSupervisor, project})
     {:ok, _, _} = EngineNode.start(project)
     Expert.Project.Store.transition(project, :ready)
+    Expert.Configuration.new() |> Expert.Configuration.set()
     start_supervised!({Sqlite, project})
 
     start_supervised!({Store, [project, Sqlite]})
@@ -601,6 +604,49 @@ defmodule Expert.Engine.CodeIntelligence.DefinitionTest do
     end
   end
 
+  describe "definition/2 when looking for sigils" do
+    setup [:with_referenced_file]
+
+    test "find the definition of a multi-letter sigil that is not indexed", %{
+      project: project,
+      uri: uri,
+      subject_uri: subject_uri
+    } do
+      subject_module = ~q[
+        defmodule SIGIL do
+        end
+
+        defmodule MySigils do
+          def sigil_SIGIL(string, _modifiers), do: string
+
+          def greeting, do: ~SIG|IL(hello)
+        end
+      ]
+
+      assert {:ok, ^subject_uri, definition} = definition(project, subject_module, uri)
+      assert definition == "  def «sigil_SIGIL»(string, _modifiers), do: string"
+    end
+
+    test "find the definition of a multi-letter sigil when the file has a syntax error", %{
+      project: project,
+      uri: uri,
+      subject_uri: subject_uri
+    } do
+      subject_module = ~q[
+        defmodule MySigils do
+          def sigil_SIGIL(string, _modifiers), do: string
+
+          def greeting, do: ~SIG|IL(hello)
+
+          def broken(
+        end
+      ]
+
+      assert {:ok, ^subject_uri, definition} = definition(project, subject_module, uri)
+      assert definition =~ "sigil_SIGIL(string, _modifiers), do: string"
+    end
+  end
+
   describe "definition/2 within LiveView's ~H sigil" do
     setup [:with_referenced_file]
 
@@ -729,6 +775,56 @@ defmodule Expert.Engine.CodeIntelligence.DefinitionTest do
       ]
 
       assert {:ok, _file, _definition} = definition(project, subject_module, [uri])
+    end
+  end
+
+  describe "definition/3 in a source that a handler delegates to" do
+    setup [:with_referenced_file]
+
+    test "finds a module that only the source names", %{project: project, uri: referenced_uri} do
+      assert :ok = index(project, referenced_uri)
+      {:ok, document} = subject_module(project, "<%= MyDefinition %>")
+      delegated = Document.new(document.uri, "    MyDefinition ; ", 1)
+
+      assert {:ok, location} =
+               EngineApi.definition(
+                 project,
+                 Ast.analyze(delegated),
+                 Position.new(delegated, 1, 6)
+               )
+
+      assert location.document.uri == referenced_uri
+      assert decorate(location.document, location.range) =~ "defmodule «MyDefinition» do"
+    end
+  end
+
+  describe "entity_definition/3" do
+    setup [:with_referenced_file]
+
+    test "finds a type", %{project: project, uri: referenced_uri} do
+      assert {:ok, ^referenced_uri, definition} =
+               entity_definition(project, {:type, MyDefinition, :result, 0})
+
+      assert definition == "  «@type» result :: String.t()"
+    end
+
+    test "finds a function outside the index", %{project: project} do
+      assert {:ok, uri, definition} = entity_definition(project, {:call, String, :length, 1})
+      assert String.ends_with?(uri, "string.ex")
+      assert definition =~ "def «length»"
+    end
+
+    test "finds a module outside the index", %{project: project} do
+      assert {:ok, uri, definition} = entity_definition(project, {:module, String})
+      assert String.ends_with?(uri, "string.ex")
+      assert definition =~ "defmodule «String» do"
+    end
+  end
+
+  defp entity_definition(project, entity) do
+    with {:ok, document} <- subject_module(project, "defmodule MyTest do\nend\n"),
+         {:ok, location} <- EngineApi.entity_definition(project, document, entity) do
+      {:ok, location.document.uri, decorate(location.document, location.range)}
     end
   end
 

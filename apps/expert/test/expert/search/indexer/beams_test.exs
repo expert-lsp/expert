@@ -182,6 +182,30 @@ defmodule Expert.Search.Indexer.BeamsTest do
       assert integration_entry in entries
     end
 
+    test "integration entries belong to the application of their module", %{tmp_dir: tmp_dir} do
+      module = unique_module("IntegrationApplication")
+      project = tmp_dir |> Forge.Document.Path.to_uri() |> Project.new()
+
+      %{beam_paths: [beam_path], source_path: source_path} =
+        compile_source!(tmp_dir, "defmodule #{inspect(module)}, do: nil",
+          expected_modules: [module],
+          rewrite_source?: false
+        )
+
+      integration_entry = Entry.integration(source_path, "test", :metadata, module, %{})
+
+      patch(Integrations, :index_beam, [integration_entry])
+      patch(ModuleRegistry, :put_all, fn ^project, _modules -> :ok end)
+
+      {entries, _manifest_entries} =
+        index_beams([beam_path],
+          project: project,
+          applications: %{Path.dirname(beam_path) => :my_app}
+        )
+
+      assert %{integration_entry | application: :my_app} in entries
+    end
+
     test "synthesizes contextual ranges for macro-generated definitions from beam metadata", %{
       tmp_dir: tmp_dir
     } do

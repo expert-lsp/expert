@@ -4,6 +4,8 @@ defmodule Expert.CodeIntelligence.CompletionTest do
 
   alias Expert.CodeIntelligence.Completion.SortScope
   alias Expert.EngineApi
+  alias Expert.Integrations.SemanticMetadata
+  alias Expert.Integrations.SemanticMetadata.Completion.Result
   alias Forge.Completion.Candidate
   alias GenLSP.Enumerations.CompletionItemKind
   alias GenLSP.Structures.CompletionItem
@@ -69,6 +71,24 @@ defmodule Expert.CodeIntelligence.CompletionTest do
     refute [] == complete(project, "Project.|")
   end
 
+  test "prefers an integration item over an ordinary item with the same label", %{
+    project: project
+  } do
+    contextual = %Candidate.Generic{label: "where", kind: :field}
+    ordinary = %Candidate.Generic{label: "where", kind: :function}
+
+    patch(SemanticMetadata, :complete, %Result{
+      mode: :augment,
+      candidates: [contextual],
+      incomplete?: true
+    })
+
+    patch(EngineApi, :complete, [ordinary])
+
+    assert [%CompletionItem{label: "where", kind: kind}] = complete(project, "w|")
+    assert kind == CompletionItemKind.field()
+  end
+
   describe "single character atom completions" do
     test "complete elixir modules", %{project: project} do
       assert [_ | _] = completions = complete(project, "E|")
@@ -120,6 +140,24 @@ defmodule Expert.CodeIntelligence.CompletionTest do
 
     test "returns no completions inside multi-letter sigils", %{project: project} do
       assert [] = complete(project, ~S/~SIGIL[ IO.in|]/)
+    end
+
+    test "returns no completions for the name of a multi-letter sigil", %{project: project} do
+      assert [] = complete(project, "~IO|")
+      assert [] = complete(project, "foo(~IO|")
+    end
+
+    test "returns completions after an operator that ends with a tilde", %{project: project} do
+      assert [%{label: "IO"} | _] = complete(project, "foo =~IO|")
+    end
+
+    test "returns completions after a sigil inside interpolation", %{project: project} do
+      source = ~q[
+        "#{~s(hello)}"
+        IO|
+      ]
+
+      assert [%{label: "IO"} | _] = complete(project, source)
     end
 
     test "returns completions inside HEEx templates", %{project: project} do

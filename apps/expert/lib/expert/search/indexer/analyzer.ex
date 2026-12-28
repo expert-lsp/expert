@@ -176,6 +176,22 @@ defmodule Expert.Search.Indexer.Analyzer do
     expand_alias([:__MODULE__], analysis, position)
   end
 
+  @doc """
+  Returns the module that a quoted alias, `__MODULE__` or atom names at the given position
+  """
+  @spec expand_module(Macro.t(), Analysis.t(), Position.t()) :: {:ok, module()} | :error
+  def expand_module({:__aliases__, _, segments}, %Analysis{} = analysis, %Position{} = position),
+    do: expand_alias(segments, analysis, position)
+
+  def expand_module({:__block__, _, [value]}, %Analysis{} = analysis, %Position{} = position),
+    do: expand_module(value, analysis, position)
+
+  def expand_module({:__MODULE__, _, _}, %Analysis{} = analysis, %Position{} = position),
+    do: current_module(analysis, position)
+
+  def expand_module(module, %Analysis{}, %Position{}) when is_atom(module), do: {:ok, module}
+  def expand_module(_quoted, %Analysis{}, %Position{}), do: :error
+
   defp resolve_alias([{:@, _, [{:protocol, _, _}]} | rest], aliases) do
     with {:ok, protocol} <- Aliases.fetch(aliases, [:"@protocol"]) do
       Ast.reify_alias(protocol, rest)

@@ -113,17 +113,17 @@ defmodule Expert.Search.Store do
   end
 
   @spec resolve_mfa(Project.t(), module(), atom(), non_neg_integer()) ::
-          {module(), atom(), non_neg_integer(), boolean(), boolean()}
+          {module(), atom(), non_neg_integer()}
   def resolve_mfa(%Project{} = project, module, function, arity) do
     call_or_default(
       project,
       {:resolve_mfa, module, function, arity},
-      {module, function, arity, false, false}
+      {module, function, arity}
     )
   end
 
   def clear(%Project{} = project, path),
-    do: GenServer.call(name(project), {:update, path, []}, :infinity)
+    do: GenServer.call(name(project), {:update, path, :deleted}, :infinity)
 
   def update(%Project{} = project, path, entries),
     do: GenServer.call(name(project), {:update, path, entries}, :infinity)

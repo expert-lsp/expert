@@ -7,9 +7,11 @@ defmodule ExpertTest do
   import GenLSP.Test
 
   alias Forge.Document
+  alias Forge.EngineApi.Messages
   alias Forge.Project
 
   require Logger
+  require Messages
 
   setup_all do
     start_supervised!({Document.Store, derive: [analysis: &Forge.Ast.analyze/1]})
@@ -67,6 +69,7 @@ defmodule ExpertTest do
     :logger.update_handler_config(:default, :level, :none)
 
     on_exit(fn ->
+      :persistent_term.erase(Expert.Configuration)
       Expert.Workspace.set_workspace(nil)
       Logger.configure(level: :none)
       :logger.update_handler_config(:default, :level, :all)
@@ -1204,6 +1207,41 @@ defmodule ExpertTest do
 
       refute_any_call(Expert.EngineApi.broadcast())
       refute_any_call(Expert.EngineApi.compile_document())
+    end
+  end
+
+  describe "watched file changes" do
+    test "broadcasts the deletion of a file to its project", %{
+      client: client,
+      project_root: project_root,
+      main_project: main_project
+    } do
+      test_pid = self()
+
+      patch(Expert.EngineApi, :broadcast, fn _project, message ->
+        send(test_pid, message)
+        :ok
+      end)
+
+      assert :ok =
+               request(
+                 client,
+                 initialize_request(project_root, id: 1, projects: [main_project])
+               )
+
+      assert_result(1, _)
+      patch(Expert.Project.EngineRuntime, :available?, fn _project -> true end)
+
+      file_uri = Document.Path.to_uri(Path.join([project_root, "main", "lib", "gone.ex"]))
+
+      assert :ok =
+               notify(client, %{
+                 method: "workspace/didChangeWatchedFiles",
+                 jsonrpc: "2.0",
+                 params: %{changes: [%{uri: file_uri, type: 3}]}
+               })
+
+      assert_receive Messages.filesystem_event(uri: ^file_uri, event_type: :deleted)
     end
   end
 

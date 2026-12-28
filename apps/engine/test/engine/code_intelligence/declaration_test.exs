@@ -61,6 +61,25 @@ defmodule Engine.CodeIntelligence.DeclarationTest do
     assert location.range.start.line == 2
   end
 
+  test "finds a declaration from a multi-letter sigil" do
+    source = """
+    defmodule Example.SigilBehaviour do
+      @callback sigil_SIGIL(term(), term()) :: term()
+    end
+
+    defmodule Example.SigilImplementation do
+      @behaviour Example.SigilBehaviour
+      def sigil_SIGIL(string, _modifiers), do: string
+      def greeting, do: ~SIGIL(hello)
+    end
+    """
+
+    for character <- [21, 23] do
+      assert {:ok, %Location{} = location} = declaration(source, 8, character)
+      assert location_line(location) =~ "@callback sigil_SIGIL"
+    end
+  end
+
   test "finds a local protocol function" do
     source = """
     defprotocol Example.Protocol do

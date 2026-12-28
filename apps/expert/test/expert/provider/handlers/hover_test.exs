@@ -6,11 +6,14 @@ defmodule Expert.Provider.Handlers.HoverTest do
   import Forge.Test.CursorSupport
   import Forge.Test.RangeSupport
 
+  alias Expert.CodeIntelligence.References
   alias Expert.Document.Context
   alias Expert.EngineApi
   alias Expert.Integrations
+  alias Expert.Integrations.SemanticMetadata
   alias Expert.Protocol.Convert
   alias Expert.Provider.Handlers
+  alias Expert.Provider.Markdown
   alias Expert.Search
   alias Expert.Search.Store
   alias Forge.Document
@@ -74,6 +77,40 @@ defmodule Expert.Provider.Handlers.HoverTest do
     assert contents.value =~ "---"
     assert range.start.character == 1
     assert range.end.character == 7
+  end
+
+  test "lists semantic hovers before the generic hover", %{project: project} do
+    patch(SemanticMetadata, :hover, fn _cursor ->
+      [{"Semantic documentation", hover_range(Document.Lines.new("option"), 1, 2, 1, 6)}]
+    end)
+
+    patch(EngineApi, :resolve_entity, {:error, :not_found})
+
+    patch(EngineApi, :hover, fn _project, document, _position ->
+      {:ok, "Generic documentation", hover_range(document, 1, 1, 1, 7)}
+    end)
+
+    assert {:ok, %Structures.Hover{contents: contents, range: range}} = hover(project, "|option")
+
+    assert contents.value ==
+             Markdown.join_sections(
+               ["Semantic documentation", "Generic documentation"],
+               Markdown.separator()
+             )
+
+    assert range.start.character == 2
+    assert range.end.character == 6
+  end
+
+  test "hovers the entity that integrations resolve at an indexed call", %{project: project} do
+    patch(SemanticMetadata, :resolve, {:entity, {:call, String, :upcase, 1}, nil})
+
+    patch(References, :indexed_call, fn _project, analysis, _position ->
+      {:ok, {:call, MyDoc, :format, 1}, hover_range(analysis.document, 1, 1, 1, 7)}
+    end)
+
+    assert {:ok, %Structures.Hover{contents: contents}} = hover(project, "for|mat(date)")
+    assert contents.value =~ "Converts all characters in the given string to uppercase"
   end
 
   test "deduplicates identical integration and generic hover documentation", %{project: project} do
@@ -3698,6 +3735,60 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
         assert ~S"«~SIGIL»(hello #{String})" =
                  hovered |> strip_cursor() |> decorate(result.range) |> String.trim()
+      end)
+    end
+
+    test "returns a result for a multi-letter sigil that is not compiled", %{project: project} do
+      hovered = ~Q[
+        defmodule SIGIL do
+          @moduledoc "The module"
+        end
+        defmodule SigilHover do
+          @doc "The sigil"
+          def sigil_SIGIL(string, _opts), do: string
+
+          def foo do
+            ~|SIGIL(hello #{String})
+          end
+        end
+      ]
+
+      for hovered <- [
+            hovered,
+            String.replace(hovered, "~|SIGIL", "~SIG|IL"),
+            hovered <> "\ndef broken("
+          ] do
+        assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
+
+        assert result.contents.value =~ "SigilHover.sigil_SIGIL(string, _opts)"
+        assert result.contents.value =~ "The sigil"
+
+        assert ~S"«~SIGIL»(hello #{String})" =
+                 hovered |> strip_cursor() |> decorate(result.range) |> String.trim()
+      end
+    end
+
+    test "returns a result for a sigil added after the module was compiled", %{project: project} do
+      compiled = ~q[
+        defmodule SigilHover do
+        end
+      ]
+
+      hovered = ~q[
+        defmodule SigilHover do
+          @doc "The sigil"
+          def sigil_SIGIL(string, _opts), do: string
+
+          def foo, do: ~|SIGIL(hello)
+        end
+      ]
+
+      with_compiled_in(project, compiled, fn ->
+        with_indexed(project, strip_cursor(hovered), fn ->
+          assert {:ok, %Structures.Hover{} = result} = hover(project, hovered)
+          assert result.contents.value =~ "SigilHover.sigil_SIGIL(string, _opts)"
+          assert result.contents.value =~ "The sigil"
+        end)
       end)
     end
 

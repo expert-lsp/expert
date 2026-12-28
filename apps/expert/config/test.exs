@@ -4,4 +4,4 @@ import Config
 # erratically.
 config :gen_lsp, :exit_on_end, false
 
-config :engine, edit_window_millis: 10
+config :engine, edit_window_millis: 10, load_modules_after_build?: false

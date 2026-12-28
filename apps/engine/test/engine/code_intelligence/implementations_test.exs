@@ -90,6 +90,36 @@ defmodule Engine.CodeIntelligence.ImplementationsTest do
     end
   end
 
+  test "finds implementations from a multi-letter sigil" do
+    source = ~q"""
+      defmodule SIGIL do
+        @callback other() :: term()
+      end
+
+      defmodule OtherImplementation do
+        @behaviour SIGIL
+        def other, do: :ok
+      end
+
+      defmodule SigilBehaviour do
+        @callback sigil_SIGIL(term(), term()) :: term()
+      end
+
+      defmodule SigilImplementation do
+        @behaviour SigilBehaviour
+        def sigil_SIGIL(string, _modifiers), do: string
+        def greeting, do: ~|SIGIL(hello)
+      end
+    """
+
+    for source <- [source, String.replace(source, "~|SIGIL", "~SIG|IL")] do
+      assert {:ok, [location]} = implementations(source)
+
+      assert decorate(location.document, location.range) ==
+               "  «def sigil_SIGIL(string, _modifiers), do: string»"
+    end
+  end
+
   test "finds protocol modules and functions defined in the current buffer" do
     sources = [
       {~q"""

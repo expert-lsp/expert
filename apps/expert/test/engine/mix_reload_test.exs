@@ -299,6 +299,93 @@ defmodule Engine.MixReloadTest do
     assert implementation.uri == document.uri
   end
 
+  test "a build sends the extension settings of a saved root", %{root: root} do
+    context = start_project(root)
+    project = context.project
+    EngineApi.register_listener(project, self(), [extension_projects()])
+    assert [] = initial_build(context)
+    assert_receive extension_projects(mix_projects: [%{app: "saved_reload", settings: settings}])
+    assert settings == %{}
+
+    source =
+      project_source("Root", """
+      app: :saved_reload, deps: [],
+      expert: [extensions: [lint: false, credo: [did_change: false]]]
+      """)
+
+    assert [] = save(context, Project.mix_exs_path(project), source)
+    assert_receive extension_projects(mix_projects: [%{app: "saved_reload", settings: settings}])
+    assert settings == %{"lint" => false, "credo" => [did_change: false]}
+  end
+
+  test "a build sends the build path and the configuration of the project", %{root: root} do
+    context = start_project(root)
+    EngineApi.register_listener(context.project, self(), [extension_projects()])
+    assert [] = initial_build(context)
+
+    assert_receive extension_projects(build_path: build_path, config: config)
+    assert File.dir?(Path.join(build_path, "lib/saved_reload/ebin"))
+    assert config == [app: :saved_reload, version: "0.1.0", elixirc_paths: ["lib"], deps: []]
+  end
+
+  test "a build sends the dependencies of each umbrella child", %{root: root} do
+    write(root, "lint/mix.exs", project_source("Lint", "app: :lint, deps: []"))
+
+    linted_path =
+      write(
+        root,
+        "apps/linted/mix.exs",
+        project_source("Linted", """
+        app: :linted, build_path: "../../_build", deps: [{:lint, path: "../../lint"}]
+        """)
+      )
+
+    plain_path =
+      write(
+        root,
+        "apps/plain/mix.exs",
+        project_source("Plain", "app: :plain, build_path: \"../../_build\", deps: []")
+      )
+
+    context = start_project(root, project_source("Umbrella", "apps_path: \"apps\", deps: []"))
+    EngineApi.register_listener(context.project, self(), [extension_projects()])
+    assert [] = initial_build(context)
+
+    assert_receive extension_projects(mix_projects: [root_project | children])
+    assert root_project.app == nil
+    assert root_project.path == Forge.Path.native(root)
+    assert Enum.sort(root_project.dependencies) == ["lint", "linted", "plain"]
+
+    assert [linted, plain] = Enum.sort_by(children, & &1.app)
+    assert linted.path == Path.dirname(linted_path)
+    assert Enum.sort(linted.dependencies) == ["lint", "linted"]
+    assert plain.path == Path.dirname(plain_path)
+    assert plain.dependencies == ["plain"]
+  end
+
+  test "the extension settings of an umbrella child replace those of the root", %{root: root} do
+    write(
+      root,
+      "apps/linted/mix.exs",
+      project_source("Linted", """
+      app: :linted, build_path: "../../_build", deps: [],
+      expert: [extensions: [lint: [did_save: false]]]
+      """)
+    )
+
+    umbrella = """
+    apps_path: "apps", deps: [], expert: [extensions: [lint: false, credo: false]]
+    """
+
+    context = start_project(root, project_source("Umbrella", umbrella))
+    EngineApi.register_listener(context.project, self(), [extension_projects()])
+    assert [] = initial_build(context)
+
+    assert_receive extension_projects(mix_projects: [root_project, linted])
+    assert root_project.settings == %{"lint" => false, "credo" => false}
+    assert linted.settings == %{"lint" => [did_save: false], "credo" => false}
+  end
+
   defp open_dependent(root) do
     source = """
     defmodule Dependent do
@@ -357,5 +444,14 @@ defmodule Engine.MixReloadTest do
   defp git(path, args) do
     {output, 0} = System.cmd("git", args, cd: path, stderr_to_stdout: true)
     output
+  end
+
+  defp project_source(name, options) do
+    """
+    defmodule SavedReload.#{name}.MixProject do
+      use Mix.Project
+      def project, do: [version: "0.1.0", #{options}]
+    end
+    """
   end
 end

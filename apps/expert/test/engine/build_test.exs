@@ -80,7 +80,6 @@ defmodule Engine.BuildTest do
   describe "compiling a project" do
     test "sends a message when complete " do
       {:ok, project} = with_project(:project_metadata)
-      patch(Engine.Build.Project, :maybe_load_modules, :ok)
       EngineApi.schedule_compile(project, true)
 
       assert_receive project_compiled(status: :success), @project_compile_timeout
@@ -90,7 +89,8 @@ defmodule Engine.BuildTest do
       {:ok, project} = with_project(:project_metadata)
 
       EngineApi.schedule_compile(project, true)
-      assert_receive module_updated(name: ProjectMetadata, functions: functions)
+      assert_receive project_compiled(status: :success), @project_compile_timeout
+      assert_received module_updated(name: ProjectMetadata, functions: functions)
 
       assert {:zero_arity, 0} in functions
       assert {:one_arity, 1} in functions
@@ -149,7 +149,7 @@ defmodule Engine.BuildTest do
       assert {:arity_2, 2} in functions
     end
 
-    test "writes each app's imported calls next to its beams" do
+    test "writes each app's imported calls next to its beams by file" do
       {:ok, project} = with_project(:umbrella)
       EngineApi.schedule_compile(project, true)
       assert_receive project_compiled(status: :success), :timer.seconds(15)
@@ -158,15 +158,16 @@ defmodule Engine.BuildTest do
         assert [path] =
                  Forge.Path.glob([
                    Project.versioned_build_path(project),
-                   "*/lib/#{app}/ebin/#{module}.imported_calls"
+                   "*/lib/#{app}/ebin/#{module}.expert_info"
                  ])
 
-        assert {file, calls} = path |> File.read!() |> :erlang.binary_to_term()
+        file =
+          Forge.Path.normalize(
+            Path.join(Project.root_path(project), "apps/#{app}/lib/umbrella/#{app}.ex")
+          )
 
-        assert Forge.Path.native(file) ==
-                 Forge.Path.native(
-                   Path.join(Project.root_path(project), "apps/#{app}/lib/umbrella/#{app}.ex")
-                 )
+        assert %{^file => %{calls: calls, environments: []}} =
+                 path |> File.read!() |> :erlang.binary_to_term()
 
         assert {2, 3, "Elixir.Kernel", "def", 2} in calls
       end
@@ -260,7 +261,6 @@ defmodule Engine.BuildTest do
   describe "when compiling a project that has warnings" do
     test "it reports them" do
       {:ok, project} = with_project(:compilation_warnings)
-      patch(Engine.Build.Project, :maybe_load_modules, :ok)
       EngineApi.schedule_compile(project, true)
 
       assert_receive project_compiled(status: :success), @project_compile_timeout
@@ -844,7 +844,6 @@ defmodule Engine.BuildTest do
     describe "exceptions during compilation" do
       test "compiling a project with callback errors" do
         {:ok, project} = with_project(:compilation_callback_errors)
-        patch(Engine.Build.Project, :maybe_load_modules, :ok)
         EngineApi.schedule_compile(project, false)
         assert_receive project_compiled(status: :error), @project_compile_timeout
         assert_receive project_diagnostics(diagnostics: [diagnostic])

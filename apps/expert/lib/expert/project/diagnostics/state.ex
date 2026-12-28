@@ -34,7 +34,10 @@ defmodule Expert.Project.Diagnostics.State do
     end
   end
 
-  defstruct project: nil, entries_by_uri: %{}, file_entries_by_uri: %{}
+  defstruct project: nil,
+            entries_by_uri: %{},
+            file_entries_by_uri: %{},
+            extension_diagnostics: %{}
 
   def new(%Project{} = project) do
     %__MODULE__{project: project}
@@ -51,7 +54,12 @@ defmodule Expert.Project.Diagnostics.State do
       |> Map.get(source_uri, Entry.new(0))
       |> Entry.diagnostics()
 
-    project_diagnostics ++ file_diagnostics
+    extension_diagnostics =
+      Enum.flat_map(state.extension_diagnostics, fn {_source, diagnostics_by_uri} ->
+        Map.get(diagnostics_by_uri, source_uri, [])
+      end)
+
+    project_diagnostics ++ file_diagnostics ++ extension_diagnostics
   end
 
   def diagnostics_by_uri(%__MODULE__{} = state) do
@@ -76,6 +84,39 @@ defmodule Expert.Project.Diagnostics.State do
     file_entries = Map.put(state.file_entries_by_uri, source_uri, Entry.new(0))
 
     %__MODULE__{state | file_entries_by_uri: file_entries}
+  end
+
+  @doc """
+  Replaces all the diagnostics of a source, in every file.
+  Returns the uris of the old and the new diagnostics.
+  """
+  def replace_extension_diagnostics(%__MODULE__{} = state, source, diagnostics_by_uri) do
+    previous = Map.get(state.extension_diagnostics, source, %{})
+    uris = previous |> Map.merge(diagnostics_by_uri) |> Map.keys()
+    {uris, put_in(state.extension_diagnostics[source], diagnostics_by_uri)}
+  end
+
+  @doc "Clears the diagnostics of an extension in a file, except those of the kept handlers."
+  def clear_extension_diagnostics(%__MODULE__{} = state, app, source_uri, kept_handlers) do
+    extension_diagnostics =
+      Map.new(state.extension_diagnostics, fn {source, diagnostics_by_uri} ->
+        if elem(source, 0) == app and elem(source, 1) not in kept_handlers,
+          do: {source, Map.delete(diagnostics_by_uri, source_uri)},
+          else: {source, diagnostics_by_uri}
+      end)
+
+    %__MODULE__{state | extension_diagnostics: extension_diagnostics}
+  end
+
+  @doc "Clears the diagnostics of every extension. Returns the uris that had them."
+  def clear_extension_diagnostics(%__MODULE__{} = state) do
+    uris =
+      for {_source, diagnostics_by_uri} <- state.extension_diagnostics,
+          {uri, _diagnostics} <- diagnostics_by_uri,
+          uniq: true,
+          do: uri
+
+    {uris, %__MODULE__{state | extension_diagnostics: %{}}}
   end
 
   def clear_stale_project_diagnostics(%__MODULE__{} = state, source_uri) do

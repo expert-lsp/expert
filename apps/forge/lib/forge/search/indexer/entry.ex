@@ -24,7 +24,7 @@ defmodule Forge.Search.Indexer.Entry do
   @type version :: String.t()
   @type entry_id :: pos_integer() | nil
   @type block_id :: pos_integer() | :root
-  @type subject_query :: subject() | :_
+  @type subject_query :: subject() | {:name, String.t()} | :_
   @type entry_type_query ::
           entry_type()
           | {:protocol, protocol_type() | :_}

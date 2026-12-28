@@ -40,6 +40,10 @@ defmodule Engine do
 
   defdelegate complete(env), to: Engine.Completion, as: :elixir_sense_expand
 
+  defdelegate callables(project, path, callables), to: Engine.Completion
+
+  defdelegate print_atoms(names), to: Engine.Completion
+
   defdelegate complete_struct_fields(analysis, position),
     to: Engine.Completion,
     as: :struct_fields
@@ -73,6 +77,8 @@ defmodule Engine do
   defdelegate prepare_rename(analysis, position), to: Engine.CodeMod.Rename, as: :prepare
 
   defdelegate rename(analysis, position, new_name), to: Engine.CodeMod.Rename
+
+  defdelegate entity_definition(entity, document), to: CodeIntelligence.Definition
 
   def list_apps do
     for {app, _, _} <- :application.loaded_applications(),

@@ -178,6 +178,21 @@ defmodule Engine.Build.State do
             diagnostics: diagnostics
           )
 
+        case Engine.Mix.extension_projects(project) do
+          {:ok, projects} ->
+            Engine.broadcast(
+              extension_projects(
+                project: project,
+                build_path: projects.build_path,
+                config: projects.config,
+                mix_projects: projects.mix_projects
+              )
+            )
+
+          {:error, reason} ->
+            Logger.warning("Could not read the projects of the extensions: #{inspect(reason)}")
+        end
+
         Engine.broadcast(compile_message)
         Engine.broadcast(diagnostics_message)
 

@@ -198,22 +198,16 @@ defmodule Expert.Search.Store.State do
          }
          | _
        ]} ->
-        {original_module, original_function, original_arity, true, true}
+        {original_module, original_function, original_arity}
 
       {:ok, [%Entry{type: {:function, :delegate}, metadata: %{original_mfa: original_mfa}} | _]} ->
         case Forge.Code.parse_mfa(original_mfa) do
-          {target_module, target_fun, target_arity} ->
-            {target_module, target_fun, target_arity, true, true}
-
-          nil ->
-            {module, function, arity, true, false}
+          {_module, _function, _arity} = target -> target
+          nil -> {module, function, arity}
         end
 
-      {:ok, [%Entry{type: {:function, _}} | _]} ->
-        {module, function, arity, true, false}
-
       _ ->
-        {module, function, arity, false, false}
+        {module, function, arity}
     end
   end
 
@@ -263,11 +257,16 @@ defmodule Expert.Search.Store.State do
   end
 
   def update_nosync(%__MODULE__{} = state, path, entries) do
-    with {:ok, _deleted_ids} <-
-           state.backend.apply_index_update(state.project, entries, [path]) do
+    with {:ok, _deleted_ids} <- update_path(state, path, entries) do
       {:ok, %__MODULE__{state | loaded?: true, load_status: :ready}}
     end
   end
+
+  defp update_path(%__MODULE__{} = state, path, :deleted),
+    do: state.backend.delete_by_path(state.project, path)
+
+  defp update_path(%__MODULE__{} = state, path, entries),
+    do: state.backend.apply_index_update(state.project, entries, [path])
 
   def apply_index_update(
         %__MODULE__{} = state,

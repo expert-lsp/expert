@@ -1,4 +1,5 @@
 defmodule Expert.EngineApi do
+  alias Engine.ExtensionHandlers
   alias Expert.EngineNode
   alias Forge.Ast
   alias Forge.Ast.Analysis
@@ -17,6 +18,13 @@ defmodule Expert.EngineApi do
     |> :erpc.call(m, f, a)
   end
 
+  @doc "Calls a handler in a task linked to the caller, so it stops when the caller stops."
+  def call_handler(%Project{} = project, handler, request) do
+    {ExtensionHandlers.Supervisor, Project.node_name(project)}
+    |> Task.Supervisor.async(ExtensionHandlers, :run, [handler, request])
+    |> Task.await(:infinity)
+  end
+
   def schedule_compile(%Project{} = project, force?) do
     call(project, Engine, :schedule_compile, [force?])
   end
@@ -31,6 +39,10 @@ defmodule Expert.EngineApi do
 
   def analyze(%Project{} = project, %Document{} = document, opts \\ []) do
     call(project, Ast, :analyze, [document, opts])
+  end
+
+  def cursor_env(%Project{} = project, %Document{} = document, %Position{} = position) do
+    call(project, Analysis, :cursor_env, [document, position])
   end
 
   def expand_alias(
@@ -91,6 +103,14 @@ defmodule Expert.EngineApi do
     call(project, Engine, :complete, [%Env{env | analysis: nil}])
   end
 
+  def callables(%Project{} = project, path, callables) do
+    call(project, Engine, :callables, [project, path, callables])
+  end
+
+  def print_atoms(%Project{} = project, names) do
+    call(project, Engine, :print_atoms, [names])
+  end
+
   def complete_struct_fields(%Project{} = project, %Analysis{} = analysis, %Position{} = position) do
     call(project, Engine, :complete_struct_fields, [
       analysis,
@@ -102,8 +122,13 @@ defmodule Expert.EngineApi do
     call(project, Engine, :declaration, [document, position])
   end
 
-  def definition(%Project{} = project, %Document{} = document, %Position{} = position) do
+  def definition(%Project{} = project, %source{} = document, %Position{} = position)
+      when source in [Document, Analysis] do
     call(project, Engine, :definition, [document, position])
+  end
+
+  def entity_definition(%Project{} = project, %Document{} = document, entity) do
+    call(project, Engine, :entity_definition, [entity, document])
   end
 
   def implementation(%Project{} = project, %Document{} = document, %Position{} = position) do
