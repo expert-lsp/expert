@@ -1250,6 +1250,77 @@ defmodule Engine.CodeIntelligence.EntityTest do
       assert {:ok, {:call, LabelGenerator, :for_button, 2}, _} = resolve(code)
     end
 
+    test "resolves remote component tag" do
+      code = ~q[
+        defmodule MyLiveView do
+          use Phoenix.Component
+
+          def render(assigns) do
+            ~H"""
+            <MyComponents.but|ton label="Click" />
+            """
+          end
+        end
+      ]
+
+      assert {:ok, {:call, MyComponents, :button, 1}, _} = resolve(code)
+    end
+
+    test "resolves remote component tag in a LiveView" do
+      code = ~q[
+        defmodule MyLiveViewDirect do
+          use Phoenix.LiveView
+
+          def render(assigns) do
+            ~H"""
+            <MyComponents.but|ton label="Click" />
+            """
+          end
+        end
+      ]
+
+      assert {:ok, {:call, MyComponents, :button, 1}, _} = resolve(code)
+    end
+
+    test "resolves remote component tag when sigil_H comes from a wrapper `use`" do
+      wrapper = ~q[
+        defmodule MyAppWebForEntityTest do
+          def live_view do
+            quote do
+              use Phoenix.LiveView
+              unquote(html_helpers())
+            end
+          end
+
+          defp html_helpers do
+            quote do
+              import Phoenix.Component
+            end
+          end
+
+          defmacro __using__(:live_view) do
+            live_view()
+          end
+        end
+      ]
+
+      Code.compile_string(wrapper)
+
+      code = ~q[
+        defmodule MyLiveViewWrapped do
+          use MyAppWebForEntityTest, :live_view
+
+          def render(assigns) do
+            ~H"""
+            <MyComponents.but|ton label="Click" />
+            """
+          end
+        end
+      ]
+
+      assert {:ok, {:call, MyComponents, :button, 1}, _} = resolve(code)
+    end
+
     test "resolves EEx expression with arity 1" do
       code = ~q[
         defmodule MyLiveView do
