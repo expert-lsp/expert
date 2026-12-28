@@ -25,7 +25,7 @@ defmodule Expert.Search.Indexer.BeamsTest do
   end
 
   describe "stream/1" do
-    if match?({:unix, _}, :os.type()) do
+    if Forge.OS.os_family() == :unix do
       test "keeps the workspace path when a parent directory is a symlink", %{tmp_dir: tmp_dir} do
         module = unique_module("Symlink")
         root = Path.join(tmp_dir, "real/project")

@@ -16,7 +16,7 @@ defmodule Expert.Search.Indexer.PathsTest do
 
   defp source_paths(project), do: Paths.for_project(project).source_paths
 
-  if match?({:unix, _}, :os.type()) do
+  if Forge.OS.os_family() == :unix do
     @tag :tmp_dir
     test "uses the physical Mix root for both local and engine indexing", %{tmp_dir: root} do
       physical = Path.join(root, "real/project")
