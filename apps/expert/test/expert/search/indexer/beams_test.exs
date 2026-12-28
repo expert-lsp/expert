@@ -25,6 +25,29 @@ defmodule Expert.Search.Indexer.BeamsTest do
   end
 
   describe "stream/1" do
+    if match?({:unix, _}, :os.type()) do
+      test "keeps the workspace path when a parent directory is a symlink", %{tmp_dir: tmp_dir} do
+        module = unique_module("Symlink")
+        root = Path.join(tmp_dir, "real/project")
+        link = Path.join(tmp_dir, "link")
+
+        %{beam_paths: paths, source_path: source} =
+          compile_source!(root, "defmodule #{inspect(module)}, do: nil",
+            expected_modules: [module],
+            rewrite_source?: false
+          )
+
+        File.ln_s!("real", link)
+        workspace = Path.join(link, "project")
+        {entries, manifest} = index_beams(paths, root_mapping: {root, workspace})
+        expected = Path.join(workspace, Path.relative_to(source, root))
+
+        assert [%{output_path: ^expected, source_path: ^expected}] = manifest
+        assert entries != []
+        assert Enum.all?(entries, &(&1.path == expected))
+      end
+    end
+
     test "uses native source paths from BEAM metadata", %{tmp_dir: tmp_dir} do
       module = unique_module("NativeSourcePath")
 

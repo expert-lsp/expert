@@ -16,6 +16,23 @@ defmodule Expert.Search.Indexer.PathsTest do
 
   defp source_paths(project), do: Paths.for_project(project).source_paths
 
+  if match?({:unix, _}, :os.type()) do
+    @tag :tmp_dir
+    test "uses the physical Mix root for both local and engine indexing", %{tmp_dir: root} do
+      physical = Path.join(root, "real/project")
+      workspace = Path.join(root, "link/project")
+      write_mix_project!(physical, "Linked.MixProject", ~s([app: :linked, version: "0.1.0"]))
+      File.ln_s!("real", Path.join(root, "link"))
+      project = workspace |> Forge.Document.Path.to_uri() |> Project.new()
+
+      for paths <- [Paths.from_disk(project), Paths.for_project(project)] do
+        assert paths.root_mapping == {physical, workspace}
+        assert Paths.workspace_path(workspace, paths.root_mapping) == workspace
+        assert Paths.workspace_path(root, paths.root_mapping) == root
+      end
+    end
+  end
+
   describe "for_project/1" do
     @tag :tmp_dir
     test "discovers files locally from configuration without executing project code", %{
@@ -46,6 +63,7 @@ defmodule Expert.Search.Indexer.PathsTest do
           do: write_file!(path, "fixture")
 
       info = %{
+        root_path: root,
         config: [
           app: :example,
           deps: [
@@ -71,6 +89,7 @@ defmodule Expert.Search.Indexer.PathsTest do
 
       cwd = File.cwd!()
       paths = Paths.for_project(project, fn ^project -> {:ok, info} end)
+      assert paths.root_mapping == nil
       assert paths.source_paths == [source]
 
       assert Enum.sort(paths.beam_paths) ==
@@ -358,6 +377,7 @@ defmodule Expert.Search.Indexer.PathsTest do
       end
 
       info = %{
+        root_path: root,
         config: [app: :unicode_app],
         project_config: [],
         build_root: "_build",

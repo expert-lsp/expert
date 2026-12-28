@@ -6,12 +6,13 @@ defmodule Expert.Search.Indexer.Paths do
 
   @indexable_extensions [".ex", ".exs"]
 
-  defstruct source_paths: [], beam_paths: [], applications: %{}, deps_path: nil
+  defstruct source_paths: [], beam_paths: [], applications: %{}, deps_path: nil, root_mapping: nil
 
   @type t :: %__MODULE__{
           source_paths: [Path.t()],
           beam_paths: [Path.t()],
           applications: %{optional(Path.t()) => atom()},
+          root_mapping: {Path.t(), Path.t()} | nil,
           deps_path: Path.t() | nil
         }
 
@@ -69,6 +70,7 @@ defmodule Expert.Search.Indexer.Paths do
           source_paths: sources,
           beam_paths: Enum.map(artifacts, &elem(&1, 0)),
           applications: applications,
+          root_mapping: root_mapping(root, info.root_path),
           deps_path: info.deps_path
         }
 
@@ -80,6 +82,21 @@ defmodule Expert.Search.Indexer.Paths do
         ]
 
         %__MODULE__{source_paths: source_files(root, excluded, [Path.join(root, "lib")])}
+    end
+  end
+
+  # Mix records physical paths in BEAM metadata. Keep the same paths as the
+  # source index when the workspace was opened through a symlink.
+  defp root_mapping(root, root), do: nil
+  defp root_mapping(root, physical), do: {physical, root}
+
+  def workspace_path(path, nil), do: path
+
+  def workspace_path(path, {physical, root}) do
+    if Forge.Path.contains?(path, physical) and not Forge.Path.contains?(path, root) do
+      root |> Path.join(Path.relative_to(path, physical)) |> Forge.Path.native()
+    else
+      path
     end
   end
 

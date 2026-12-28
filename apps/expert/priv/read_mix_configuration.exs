@@ -63,6 +63,7 @@ else
           end
 
         %{
+          root_path: File.cwd!(),
           config: [app: config[:app], deps: Enum.map(config[:deps] || [], normalize_dependency)],
           project_config: Keyword.take(module.project(), [:build_path, :deps_build_path]),
           build_path: Mix.Project.build_path(),
