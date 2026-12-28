@@ -262,6 +262,22 @@ defmodule Forge.Ast.Analysis do
     end)
   end
 
+  # The parser wraps literals in `__block__` nodes to keep their metadata.
+  # Macros expect plain literals, such as `:name` in `field :name, :string`.
+  defp unwrap_literals(ast) do
+    Macro.prewalk(ast, fn
+      {:__block__, _meta, [literal]}
+      when is_atom(literal) or is_number(literal) or is_binary(literal) or is_list(literal) ->
+        literal
+
+      {:__block__, _meta, [{_left, _right} = pair]} ->
+        pair
+
+      node ->
+        node
+    end)
+  end
+
   defp imported_mfas(%{module: current_module, functions: functions, macros: macros}) do
     for {module, functions} <- functions ++ macros,
         module != current_module,
