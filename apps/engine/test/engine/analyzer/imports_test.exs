@@ -59,6 +59,32 @@ defmodule ImportsViaUse.Using do
   end
 end
 
+defmodule ImportsViaUse.Dispatching do
+  defmacro __using__(which) when is_atom(which) do
+    apply(__MODULE__, which, [])
+  end
+
+  def web do
+    quote do
+      import ImportsViaUse.Imported
+    end
+  end
+end
+
+defmodule ImportsViaUse.Matching do
+  defmacro __using__(:web) do
+    quote do
+      import ImportsViaUse.Imported
+    end
+  end
+
+  defmacro __using__(opts) when is_list(opts) do
+    quote do
+      import ImportsViaUse.Imported, only: unquote(Keyword.fetch!(opts, :only))
+    end
+  end
+end
+
 defmodule ImportsViaUse.Counting do
   defmacro __using__(_opts) do
     if pid = Process.whereis(ImportsViaUse.Observer) do
@@ -491,6 +517,33 @@ defmodule Engine.Ast.Analysis.ImportsTest do
 
       assert {:ok, ImportsViaUse.Imported} =
                Analyzer.import_module_for(analysis, position, :injected_function, 0)
+    end
+
+    test "finds functions imported through use with an atom argument guarded by is_atom" do
+      assert {:ok, ImportsViaUse.Imported} = module_for_cursor(~q[
+        defmodule Foo do
+          use ImportsViaUse.Dispatching, :web
+          |
+        end
+      ], :injected_function, 0, expand_uses: true)
+    end
+
+    test "finds functions imported through use with an atom argument matched literally" do
+      assert {:ok, ImportsViaUse.Imported} = module_for_cursor(~q[
+        defmodule Foo do
+          use ImportsViaUse.Matching, :web
+          |
+        end
+      ], :injected_function, 0, expand_uses: true)
+    end
+
+    test "finds functions imported through use with a keyword list argument" do
+      assert {:ok, ImportsViaUse.Imported} = module_for_cursor(~q{
+        defmodule Foo do
+          use ImportsViaUse.Matching, only: [injected_function: 0]
+          |
+        end
+      }, :injected_function, 0, expand_uses: true)
     end
 
     test "finds macros imported through use" do
