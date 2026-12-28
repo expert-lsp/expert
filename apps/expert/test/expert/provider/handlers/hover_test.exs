@@ -13,12 +13,12 @@ defmodule Expert.Provider.Handlers.HoverTest do
   alias Expert.Integrations.SemanticMetadata
   alias Expert.Protocol.Convert
   alias Expert.Provider.Handlers
-  alias Expert.Provider.Markdown
   alias Expert.Search
   alias Expert.Search.Store
   alias Forge.Document
   alias Forge.Document.Position
   alias Forge.EngineApi.Messages
+  alias Forge.Markdown
   alias Forge.Test.Fixtures
   alias GenLSP.Requests
   alias GenLSP.Structures

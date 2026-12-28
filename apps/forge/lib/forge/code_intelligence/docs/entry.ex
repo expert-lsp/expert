@@ -8,7 +8,7 @@ defmodule Forge.CodeIntelligence.Docs.Entry do
     :kind,
     :name,
     :arity,
-    :signature,
+    signature: [],
     doc: :none,
     metadata: %{},
     defs: []
@@ -40,7 +40,7 @@ defmodule Forge.CodeIntelligence.Docs.Entry do
   @known_metadata [:defaults, :since, :guard, :opaque, :deprecated]
 
   @doc false
-  def from_docs_v1(module, {{kind, name, arity} = def, _anno, signature, doc, meta}, defs) do
+  def from_docs_v1(module, {{kind, name, arity} = def, _anno, signature, doc, meta}, defs \\ %{}) do
     defs = Map.get(defs, def, [])
 
     %__MODULE__{
@@ -133,6 +133,7 @@ defmodule Forge.CodeIntelligence.Docs.Entry do
   end
 
   defp parse_signature([_ | _] = signature, _defs), do: signature
+  defp parse_signature(_signature, _defs), do: []
 
   @doc false
   def parse_doc(%{"en" => doc}), do: doc
