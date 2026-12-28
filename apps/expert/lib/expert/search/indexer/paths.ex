@@ -87,8 +87,9 @@ defmodule Expert.Search.Indexer.Paths do
 
   # Mix records physical paths in BEAM metadata. Keep the same paths as the
   # source index when the workspace was opened through a symlink.
-  defp root_mapping(root, root), do: nil
-  defp root_mapping(root, physical), do: {physical, root}
+  defp root_mapping(root, physical) do
+    if Forge.Path.normalize(root) != Forge.Path.normalize(physical), do: {physical, root}
+  end
 
   def workspace_path(path, nil), do: path
 
