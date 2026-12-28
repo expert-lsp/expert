@@ -1,8 +1,9 @@
 defmodule Forge.Markdown.ReservedKeyword do
-  import Forge.Markdown
+  use Forge.Markdown
 
   alias Forge.CodeIntelligence.ReservedKeyword
 
+  @impl Forge.Markdown
   def content(%ReservedKeyword{} = keyword) do
     header = keyword.name |> String.trim() |> code_block()
 

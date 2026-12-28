@@ -1,8 +1,9 @@
 defmodule Forge.Markdown.ModuleAttribute do
-  import Forge.Markdown
+  use Forge.Markdown
 
   alias Forge.CodeIntelligence.ModuleAttribute
 
+  @impl Forge.Markdown
   def content(%ModuleAttribute{} = module_attribute) do
     header = module_attribute.definition |> String.trim() |> code_block()
 

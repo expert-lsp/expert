@@ -233,6 +233,7 @@ defmodule Engine.Mix do
         end)
 
       %{
+        root_path: File.cwd!(),
         config: Mix.Project.config(),
         project_config: project_module.project(),
         build_path: Mix.Project.build_path(),
