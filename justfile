@@ -67,7 +67,7 @@ lint *project="all":
 
 [doc('Build a burrito release for the local system')]
 [unix]
-burrito-local: (deps "engine") (deps "expert")
+burrito-local: (deps "engine" "--only" env('MIX_ENV', 'prod')) (deps "expert" "--only" env('MIX_ENV', 'prod'))
     #!/usr/bin/env bash
     cd apps/expert
 
@@ -80,7 +80,7 @@ burrito-local: (deps "engine") (deps "expert")
     MIX_ENV={{ env('MIX_ENV', 'prod') }} EXPERT_RELEASE_MODE=burrito BURRITO_TARGET="{{ local_target }}" mix release --overwrite
 
 [windows]
-burrito-local: (deps "engine") (deps "expert")
+burrito-local: (deps "engine" "--only" env('MIX_ENV', 'prod')) (deps "expert" "--only" env('MIX_ENV', 'prod'))
     export EXPERT_RELEASE_MODE=burrito && \
     export BURRITO_TARGET="windows_amd64" && \
     export MIX_ENV={{ env('MIX_ENV', 'prod') }} && \
@@ -88,7 +88,7 @@ burrito-local: (deps "engine") (deps "expert")
     mix release --overwrite
 
 [doc('Build releases for all target platforms')]
-burrito: (deps "engine") (deps "expert")
+burrito: (deps "engine" "--only" env('MIX_ENV', 'prod')) (deps "expert" "--only" env('MIX_ENV', 'prod'))
     #!/usr/bin/env bash
     cd apps/expert
 
@@ -98,13 +98,13 @@ burrito: (deps "engine") (deps "expert")
 
 [doc('Build a plain release for the local system')]
 [unix]
-release: (deps "engine") (deps "expert")
+release: (deps "engine" "--only" env('MIX_ENV', 'prod')) (deps "expert" "--only" env('MIX_ENV', 'prod'))
     #!/usr/bin/env bash
     cd apps/expert
     MIX_ENV={{ env('MIX_ENV', 'prod') }} mix release plain --overwrite
 
 [windows]
-release: (deps "engine") (deps "expert")
+release: (deps "engine" "--only" env('MIX_ENV', 'prod')) (deps "expert" "--only" env('MIX_ENV', 'prod'))
     cd apps/expert && export MIX_ENV={{ env('MIX_ENV', 'prod') }} && mix release plain --overwrite
 
 [doc('Compiles .github/matrix.json')]
