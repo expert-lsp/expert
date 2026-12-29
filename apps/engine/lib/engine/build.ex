@@ -5,6 +5,7 @@ defmodule Engine.Build do
 
   alias Engine.Build.Document.Compilers.HEEx
   alias Engine.Build.State
+  alias Forge.Ast.Analysis.Scope
   alias Forge.Document
   alias Forge.Project
 
@@ -65,7 +66,13 @@ defmodule Engine.Build do
     with :ok <- State.set_compiler_options() do
       :persistent_term.put({__MODULE__, :type_options}, cache: ElixirTypes.Cache.new())
 
-      Engine.register_listener(self(), [filesystem_event(), module_updated()])
+      Engine.register_listener(self(), [
+        filesystem_event(),
+        file_opened(),
+        module_updated(),
+        project_compiled()
+      ])
+
       {:ok, state, {:continue, :ensure_build_directory}}
     end
   end
@@ -120,8 +127,46 @@ defmodule Engine.Build do
   end
 
   @impl GenServer
+  def handle_info(file_opened(uri: uri), %State{} = state) do
+    Task.start(fn -> warm_types([uri]) end)
+    {:noreply, state, State.edit_window_millis()}
+  end
+
+  @impl GenServer
+  def handle_info(project_compiled(status: :success), %State{} = state) do
+    root_path = Project.root_path(state.project)
+
+    Task.start(fn ->
+      warm_types(
+        for document <- Document.Store.open_documents(),
+            Forge.Path.contains?(document.path, root_path),
+            do: document.uri
+      )
+    end)
+
+    {:noreply, state, State.edit_window_millis()}
+  end
+
+  @impl GenServer
+  def handle_info(project_compiled(), %State{} = state) do
+    {:noreply, state, State.edit_window_millis()}
+  end
+
+  @impl GenServer
   def handle_info(msg, %Project{} = project) do
     Logger.warning("Undefined message: #{inspect(msg)}")
     {:noreply, project}
+  end
+
+  # Infers the signatures that type queries on the open documents need
+  defp warm_types(uris) do
+    modules =
+      for uri <- uris,
+          {:ok, _document, analysis} <- [Document.Store.fetch(uri, :analysis)],
+          %Scope{module: [_ | _] = module} <- analysis.scopes,
+          uniq: true,
+          do: Module.concat(module)
+
+    ElixirTypes.Cache.warm(type_options()[:cache], modules)
   end
 end

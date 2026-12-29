@@ -20,6 +20,8 @@ defmodule Forge.EngineApi.Messages do
 
   defrecord :filesystem_event, project: nil, uri: nil, event_type: nil
 
+  defrecord :file_opened, uri: nil
+
   defrecord :file_changed, uri: nil, from_version: nil, to_version: nil, open?: false
 
   defrecord :file_compile_requested, project: nil, build_number: 0, uri: nil
@@ -85,6 +87,8 @@ defmodule Forge.EngineApi.Messages do
             uri: Forge.uri(),
             event_type: :created | :updated | :deleted
           )
+
+  @type file_opened :: record(:file_opened, uri: Forge.uri())
 
   @type file_changed ::
           record(:file_changed,
