@@ -14,6 +14,7 @@ defmodule Expert.Integrations.SemanticMetadata.Completion do
 
   @calls %{
     "callback" => {Candidate.Callback, :callback},
+    "macrocallback" => {Candidate.Macrocallback, :macrocallback},
     "function" => {Candidate.Function, :function},
     "macro" => {Candidate.Macro, :macro},
     "typespec" => {Candidate.Typespec, :type}

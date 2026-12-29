@@ -332,6 +332,7 @@ kinds have a defined meaning, and any other kind is defined by the library:
 | `:function` | A function. |
 | `:macro` | A macro. |
 | `:callback` | A callback of a behaviour. |
+| `:macrocallback` | A macro callback of a behaviour. |
 | `:typespec` | A type. |
 
 Call entries have this field:
@@ -636,7 +637,7 @@ The `:kind` of a [call entry](#call-entry) sets the form of its completion:
 |---|---|
 | `:function`, `:macro` | The call, as Elixir completes functions and macros. |
 | `:typespec` | The type, as Elixir completes types. |
-| `:callback` | The definition of the callback, as Elixir completes callbacks. |
+| `:callback`, `:macrocallback` | The definition of the callback, as Elixir completes callbacks and macro callbacks. |
 | any other kind | The call, labeled `name/arity`. Its icon is the one of the kind when the kind is also a [completion item kind](#completion-items), and the one of `:text` otherwise. |
 
 #### Completion items
