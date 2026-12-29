@@ -557,6 +557,33 @@ defmodule Expert.Provider.Handlers.CallHierarchyTest do
 
       assert function.from.name == "Checkout.submit/1"
       assert Enum.map(function.from_ranges, &text_at(document, &1)) == ["Payments.charge(cart)"]
+    end
+
+    test "file and module callers have no callers and no outgoing calls", %{project: project} do
+      documents =
+        index(project, [
+          {"boot.exs",
+           """
+           Payments.charge(:script)
+
+           defmodule Checkout do
+             Payments.charge(:module)
+
+             def submit(cart), do: Payments.charge(cart)
+           end
+           """},
+          {"payments.ex",
+           """
+           defmodule Payments do
+             def cha|rge(value), do: value
+           end
+           """}
+        ])
+
+      assert [charge] = prepare(documents["payments.ex"], project)
+
+      assert [file, module, function] =
+               charge |> incoming(project) |> Enum.sort_by(& &1.from.kind)
 
       assert [] = outgoing(file.from, project)
       assert [] = outgoing(module.from, project)

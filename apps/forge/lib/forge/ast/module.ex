@@ -33,7 +33,7 @@ defmodule Forge.Ast.Module do
   local module name is the last part of a module name
 
   ## Examples:
-      iex> local_name('Forge.Ast.Module')
+      iex> Forge.Ast.Module.local_name(~c"Forge.Ast.Module")
       "Module"
   """
   def local_name(entity) when is_list(entity) do

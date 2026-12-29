@@ -55,11 +55,16 @@ defmodule Forge.Ast.TokensTest do
     test "does not crash on mixed-script identifiers" do
       {position, document} = pop_cursor("# сx|", as: :document)
 
-      assert Enum.to_list(Tokens.prefix_stream(document, position)) != nil
+      assert Enum.to_list(Tokens.prefix_stream(document, position)) == []
 
       {position, document} = pop_cursor("defmodule Foo do\n  сx|\nend", as: :document)
 
-      assert Enum.to_list(Tokens.prefix_stream(document, position)) != nil
+      assert Enum.to_list(Tokens.prefix_stream(document, position)) == [
+               {:eol, ~c"\n", []},
+               {:operator, :do, {1, 15}},
+               {:alias, ~c"Foo", {1, 11}},
+               {:identifier, ~c"defmodule", {1, 1}}
+             ]
     end
 
     test "preserves token order when a closing delimiter is missing" do
@@ -147,7 +152,13 @@ defmodule Forge.Ast.TokensTest do
           {prefix, suffix} = String.split_at(source, length)
           {position, document} = pop_cursor(prefix <> "|" <> suffix, as: :document)
 
-          assert is_list(Enum.to_list(Tokens.prefix_stream(document, position)))
+          tokens = Enum.to_list(Tokens.prefix_stream(document, position))
+
+          assert Enum.all?(tokens, fn
+                   {:sigil, [_name], {_line, _column}, _delimiter} -> true
+                   {_type, _value, _position} -> true
+                   _ -> false
+                 end)
         end
       end
     end

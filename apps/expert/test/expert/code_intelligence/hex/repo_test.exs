@@ -103,7 +103,7 @@ defmodule Expert.CodeIntelligence.Hex.RepoTest do
       assert {:ok, config} = Repo.resolve("internal", project: project)
       assert config[:repo_url] == "https://hex.internal.example/repo"
       assert config[:repo_key] == "tok-int-789"
-      refute is_nil(config[:repo_public_key])
+      assert config[:repo_public_key] == Repo.default()[:repo_public_key]
     end
 
     test "treats a missing `url` in the repo entry as :error",

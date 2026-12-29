@@ -22,9 +22,6 @@ defmodule Expert.Provider.Handlers.GoToDefinitionTest do
   alias GenLSP.Requests.TextDocumentDefinition
   alias GenLSP.Structures
 
-  @project_compile_timeout :timer.seconds(15)
-  @project_index_timeout :timer.seconds(30)
-
   setup_all do
     project = project(:navigations)
 
@@ -59,8 +56,8 @@ defmodule Expert.Provider.Handlers.GoToDefinitionTest do
     ])
 
     EngineApi.schedule_compile(project, true)
-    assert_receive project_compiled(), @project_compile_timeout
-    assert_receive project_index_ready(project: ^project), @project_index_timeout
+    assert_receive project_compiled()
+    assert_receive project_index_ready(project: ^project)
 
     {:ok, project: project}
   end

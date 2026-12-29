@@ -25,9 +25,6 @@ defmodule Expert.Provider.Handlers.HoverTest do
 
   require Messages
 
-  @project_compile_timeout :timer.seconds(15)
-  @project_index_timeout :timer.seconds(30)
-
   setup_all do
     project = Fixtures.project()
 
@@ -47,8 +44,8 @@ defmodule Expert.Provider.Handlers.HoverTest do
         Messages.project_index_ready()
       ])
 
-    assert_receive Messages.project_compiled(), @project_compile_timeout
-    assert_receive Messages.project_index_ready(project: ^project), @project_index_timeout
+    assert_receive Messages.project_compiled()
+    assert_receive Messages.project_index_ready(project: ^project)
 
     {:ok, project: project}
   end

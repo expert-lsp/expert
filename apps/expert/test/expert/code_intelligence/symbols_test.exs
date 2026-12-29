@@ -736,7 +736,6 @@ defmodule Expert.CodeIntelligence.SymbolsTest do
         "}{]["
         |> document_symbols()
 
-      assert is_list(symbols)
       assert symbols == []
     end
 

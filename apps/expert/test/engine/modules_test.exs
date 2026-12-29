@@ -50,7 +50,6 @@ defmodule Expert.Engine.ModulesTest do
       # This triggers Engine.Modules.rebuild_cache/0 which uses DateTime.add
       result = EngineApi.call(project, Engine.Modules, :with_prefix, ["Enum"])
 
-      assert is_list(result)
       assert Enum in result
     end
   end

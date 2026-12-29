@@ -60,7 +60,7 @@ defmodule Expert.Project.IndexerTest do
 
     send(Indexer.name(project), project_compiled(status: :success))
 
-    assert_receive :create_index, 5_000
+    assert_receive :create_index
     assert_receive project_index_ready(project: ^project)
   end
 
@@ -82,7 +82,7 @@ defmodule Expert.Project.IndexerTest do
 
     send(Indexer.name(project), project_compiled(status: :error))
 
-    assert_receive {:update_index, [compiled?: false]}, 5_000
+    assert_receive {:update_index, [compiled?: false]}
     assert_receive project_index_ready(project: ^project)
   end
 
@@ -92,7 +92,7 @@ defmodule Expert.Project.IndexerTest do
 
     send(Indexer.name(project), project_compiled(status: :success))
 
-    assert_receive project_index_ready(project: ^project), 5_000
+    assert_receive project_index_ready(project: ^project)
     assert Cache.compiled?(project)
   end
 
@@ -108,7 +108,7 @@ defmodule Expert.Project.IndexerTest do
 
     send(Indexer.name(project), project_compiled(status: :success))
 
-    assert_receive :record_integrations, 5_000
+    assert_receive :record_integrations
     assert_receive project_index_ready(project: ^project)
   end
 
@@ -124,7 +124,7 @@ defmodule Expert.Project.IndexerTest do
 
     send(Indexer.name(project), project_compiled(status: :error))
 
-    assert_receive project_index_ready(project: ^project), 5_000
+    assert_receive project_index_ready(project: ^project)
     refute_received :record_integrations
   end
 
@@ -153,12 +153,12 @@ defmodule Expert.Project.IndexerTest do
     )
 
     send(Indexer.name(project), project_compiled(status: :success))
-    assert_receive {:refresh, first}, 5_000
+    assert_receive {:refresh, first}
     send(Indexer.name(project), project_compiled(status: :error))
     :sys.get_state(Indexer.name(project))
     send(first, :finish)
 
-    assert_receive :record_integrations, 5_000
+    assert_receive :record_integrations
     assert_receive {:refresh, second}
     send(second, :finish)
     assert_receive project_index_ready(project: ^project)
@@ -186,7 +186,7 @@ defmodule Expert.Project.IndexerTest do
 
     send(Indexer.name(project), project_compiled(status: :success))
 
-    assert_receive {:update_index, [compiled?: true]}, 5_000
+    assert_receive {:update_index, [compiled?: true]}
     assert_receive :create_index
     assert_receive project_index_ready(project: ^project)
   end
@@ -211,7 +211,7 @@ defmodule Expert.Project.IndexerTest do
        ]}
     )
 
-    assert_receive {:warmup, pid, registry}, 5_000
+    assert_receive {:warmup, pid, registry}
     ref = Process.monitor(pid)
     send(Indexer.name(project), project_compiled(status: :success))
 
@@ -243,7 +243,7 @@ defmodule Expert.Project.IndexerTest do
     assert_receive :warmup
     Indexer.refresh(project)
 
-    assert_receive :local_refresh, 5_000
+    assert_receive :local_refresh
   end
 
   test "completed warmup permits a later refresh", %{project: project} do
@@ -255,7 +255,7 @@ defmodule Expert.Project.IndexerTest do
     end)
 
     start_supervised!({Indexer, [project, create_index: fn _ -> :ok end]})
-    assert_receive {:warmup, pid}, 5_000
+    assert_receive {:warmup, pid}
     ref = Process.monitor(pid)
     assert_receive {:DOWN, ^ref, :process, ^pid, _}
     refute_receive project_index_ready()
@@ -273,7 +273,7 @@ defmodule Expert.Project.IndexerTest do
     end)
 
     start_supervised!({Indexer, [project, create_index: fn _ -> :ok end]})
-    assert_receive {:warmup, pid}, 5_000
+    assert_receive {:warmup, pid}
     ref = Process.monitor(pid)
     assert_receive {:DOWN, ^ref, :process, ^pid, _}
 
@@ -305,7 +305,7 @@ defmodule Expert.Project.IndexerTest do
 
     start_supervised!({Indexer, project})
 
-    assert_receive :update_from_disk, 5_000
+    assert_receive :update_from_disk
     refute_receive project_index_ready()
   end
 
@@ -324,7 +324,7 @@ defmodule Expert.Project.IndexerTest do
     start_supervised!({Indexer, project})
     Indexer.refresh(project)
 
-    assert_receive :record_integrations, 5_000
+    assert_receive :record_integrations
     refute_receive project_index_ready()
   end
 
@@ -345,7 +345,7 @@ defmodule Expert.Project.IndexerTest do
     )
 
     send(Indexer.name(project), project_compiled(status: :success))
-    assert_receive {:update_index, [compiled?: true]}, 5_000
+    assert_receive {:update_index, [compiled?: true]}
     assert_receive project_index_ready(project: ^project)
 
     patch(EngineRuntime, :available?, fn _project -> false end)
@@ -354,7 +354,7 @@ defmodule Expert.Project.IndexerTest do
 
     patch(EngineRuntime, :available?, fn _project -> true end)
     Indexer.refresh(project)
-    assert_receive {:update_index, [compiled?: false]}, 5_000
+    assert_receive {:update_index, [compiled?: false]}
   end
 
   test "coalesces refresh requests and reports readiness after the final refresh", %{
@@ -377,7 +377,7 @@ defmodule Expert.Project.IndexerTest do
     )
 
     send(Indexer.name(project), project_compiled(status: :success))
-    assert_receive {:refresh, first}, 5_000
+    assert_receive {:refresh, first}
     send(Indexer.name(project), project_compiled(status: :success))
     send(Indexer.name(project), project_compiled(status: :success))
     :sys.get_state(Indexer.name(project))

@@ -3,6 +3,8 @@ defmodule Forge.Ast.ModuleTest do
 
   import Forge.Ast.Module
 
+  doctest Forge.Ast.Module
+
   describe "safe_split/2" do
     test "splits elixir modules into binaries by default" do
       assert {:elixir, ~w(Forge Document Store)} == safe_split(Forge.Document.Store)

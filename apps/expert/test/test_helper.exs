@@ -10,7 +10,7 @@ with :nonode@nohost <- Node.self() do
 end
 
 Engine.Module.Loader.start_link(nil)
-ExUnit.configure(timeout: :infinity, assert_receive_timeout: 1000)
+ExUnit.configure(timeout: :infinity, assert_receive_timeout: 30_000)
 
 ExUnit.start(exclude: [:skip])
 

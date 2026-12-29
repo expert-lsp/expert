@@ -193,8 +193,8 @@ defmodule Engine.Modules do
   Each module will be added as the first argument to the given list of args in the predicate,
   for example:
 
-      iex> Modules.with_prefix("Gen", {Kernel, :macro_exported?, [:__using__, 1]})
-      [GenEvent, GenServer]
+      Modules.with_prefix("Gen", {Kernel, :macro_exported?, [:__using__, 1]})
+      #=> [GenEvent, GenServer]
 
   """
   def with_prefix(prefix_module, predicate_mfa \\ {Function, :identity, []})

@@ -26,7 +26,7 @@ defmodule Engine.Build.IsolationTest do
              Isolation.invoke(fn -> raise ArgumentError, "boom" end)
 
     assert %ArgumentError{message: "boom"} = exception
-    assert is_list(stacktrace)
+    assert [{_module, _function, _arity, _location} | _] = stacktrace
   end
 
   test "handles an exit" do

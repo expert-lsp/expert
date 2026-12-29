@@ -19,9 +19,6 @@ defmodule Expert.Engine.CodeIntelligence.DefinitionTest do
   alias Forge.Document
   alias Forge.Document.Position
 
-  @project_compile_timeout :timer.seconds(15)
-  @project_index_timeout :timer.seconds(30)
-
   defp with_referenced_file(%{project: project}) do
     uri =
       project
@@ -97,13 +94,13 @@ defmodule Expert.Engine.CodeIntelligence.DefinitionTest do
     EngineApi.schedule_compile(project, true)
 
     elixir_src = EngineApi.call(project, Engine.CodeIntelligence.ElixirSource, :detect, [])
-    assert is_binary(elixir_src)
+    assert File.dir?(elixir_src)
 
     :ok =
       EngineApi.call(project, Application, :put_env, [:language_server, :elixir_src, elixir_src])
 
-    assert_receive project_compiled(), @project_compile_timeout
-    assert_receive project_index_ready(project: ^project), @project_index_timeout
+    assert_receive project_compiled()
+    assert_receive project_index_ready(project: ^project)
 
     %{project: project}
   end

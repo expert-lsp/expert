@@ -14,9 +14,6 @@ defmodule Expert.Project.ExtensionTest do
 
   require Messages
 
-  @project_compile_timeout :timer.seconds(15)
-  @project_index_timeout :timer.seconds(30)
-
   setup do
     project = project(:extension)
     on_exit(fn -> File.rm_rf!(Project.workspace_path(project)) end)
@@ -38,8 +35,8 @@ defmodule Expert.Project.ExtensionTest do
         Messages.project_index_ready()
       ])
 
-    assert_receive Messages.project_compiled(), @project_compile_timeout
-    assert_receive Messages.project_index_ready(project: ^project), @project_index_timeout
+    assert_receive Messages.project_compiled()
+    assert_receive Messages.project_index_ready(project: ^project)
 
     {:ok, project: project}
   end
@@ -53,8 +50,7 @@ defmodule Expert.Project.ExtensionTest do
     assert_receive {:transport,
                     %TextDocumentPublishDiagnostics{
                       params: %{uri: ^uri, diagnostics: [diagnostic]}
-                    }},
-                   5000
+                    }}
 
     assert diagnostic.message == "opened in extension"
     assert diagnostic.source == "extension"
@@ -66,8 +62,7 @@ defmodule Expert.Project.ExtensionTest do
     assert_receive {:transport,
                     %TextDocumentPublishDiagnostics{
                       params: %{uri: ^uri, diagnostics: [diagnostic]}
-                    }},
-                   5000
+                    }}
 
     assert diagnostic.message == "compiled extension"
   end

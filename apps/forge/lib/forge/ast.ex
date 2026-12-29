@@ -28,20 +28,20 @@ defmodule Forge.Ast do
 
   Consider these two semantically-equivalent lists, for instance:
 
-      iex> list_with_kw_syntax = "[foo: :bar]"
-      iex> list_with_tuple_syntax = "[{:foo, :bar}]"
+      [foo: :bar]
+      [{:foo, :bar}]
 
   By default, `Code.string_to_quoted/1` does not differentiate between them:
 
-      iex> list_with_kw_syntax |> Code.string_to_quoted()
+      iex> Code.string_to_quoted("[foo: :bar]")
       {:ok, [foo: :bar]}
 
-      iex> list_with_tuple_syntax |> Code.string_to_quoted()
+      iex> Code.string_to_quoted("[{:foo, :bar}]")
       {:ok, [foo: :bar]}
 
   In contrast, `Forge.Ast.from/1` does:
 
-      iex> list_with_kw_syntax |> Forge.Ast.from()
+      iex> Forge.Ast.from("[foo: :bar]")
       {:ok,
        {:__block__, [closing: [line: 1, column: 11], line: 1, column: 1],
         [
@@ -49,9 +49,9 @@ defmodule Forge.Ast do
             {{:__block__, [format: :keyword, line: 1, column: 2], [:foo]},
              {:__block__, [line: 1, column: 7], [:bar]}}
           ]
-        ]}}
+        ]}, []}
 
-      iex> list_with_tuple_syntax |> Forge.Ast.from()
+      iex> Forge.Ast.from("[{:foo, :bar}]")
       {:ok,
        {:__block__, [closing: [line: 1, column: 14], line: 1, column: 1],
         [
@@ -62,7 +62,7 @@ defmodule Forge.Ast do
                 {:__block__, [line: 1, column: 9], [:bar]}}
              ]}
           ]
-        ]}}
+        ]}, []}
 
   """
 
@@ -134,11 +134,12 @@ defmodule Forge.Ast do
 
   ## Examples
 
-      iex> analysis = Ast.analyze(invalid_document)
-      %Ast.Analysis{valid?: false}
-
-      iex> Ast.reanalyze_to(analysis, cursor_position)
-      %Ast.Analysis{} # may be valid or invalid
+      iex> document = Forge.Document.new("file:///file.ex", "foo(1, 2) + bar(", 0)
+      iex> analysis = Forge.Ast.analyze(document)
+      iex> analysis.valid?
+      false
+      iex> Forge.Ast.reanalyze_to(analysis, {1, 10}).valid?
+      true
 
   """
   @spec reanalyze_to(Analysis.t(), position, keyword()) :: Analysis.t()

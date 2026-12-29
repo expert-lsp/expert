@@ -91,8 +91,7 @@ defmodule Engine.CodeMod.RequiresTest do
 
       edits = Requires.to_edits([require_a, require_b], insert_position, trailer)
 
-      block_edit = Enum.find(edits, &String.contains?(&1.text, "require"))
-      assert block_edit != nil
+      assert block_edit = Enum.find(edits, &String.contains?(&1.text, "require"))
       assert block_edit.text =~ ~r/require A\.B.*require B\.A/s
     end
   end

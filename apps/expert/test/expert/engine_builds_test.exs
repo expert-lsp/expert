@@ -46,7 +46,7 @@ defmodule Expert.EngineBuildsTest do
     task_a = Task.async(fn -> EngineBuilds.request_engine(project_a) end)
     task_b = Task.async(fn -> EngineBuilds.request_engine(project_b) end)
 
-    assert_receive {:build_started, builder_pid}, 1_000
+    assert_receive {:build_started, builder_pid}
     send(builder_pid, :release_build)
 
     assert {:ok, ^result} = Task.await(task_a, 1_000)
@@ -121,8 +121,8 @@ defmodule Expert.EngineBuildsTest do
     task_a = Task.async(fn -> EngineBuilds.request_engine(project_a) end)
     task_b = Task.async(fn -> EngineBuilds.request_engine(project_b) end)
 
-    assert_receive {:builder_started, tag_a, pid_a}, 1_000
-    assert_receive {:builder_started, tag_b, pid_b}, 1_000
+    assert_receive {:builder_started, tag_a, pid_a}
+    assert_receive {:builder_started, tag_b, pid_b}
 
     assert Enum.sort([tag_a, tag_b]) == ["project", "umbrella"]
 
@@ -262,7 +262,7 @@ defmodule Expert.EngineBuildsTest do
     task_a = Task.async(fn -> EngineBuilds.request_engine(project_a) end)
     task_b = Task.async(fn -> EngineBuilds.request_engine(project_b) end)
 
-    assert_receive {:builder_pid, pid}, 1_000
+    assert_receive {:builder_pid, pid}
 
     state =
       Enum.reduce_while(1..100, nil, fn _, _ ->

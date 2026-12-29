@@ -137,31 +137,24 @@ defmodule Expert.Search.Indexer.Extractors.ProtocolTest do
      end»
     ]t
 
-    assert protocol_impl_def.type == {:protocol, :implementation}
-    assert protocol_impl_def.subtype == :definition
-    assert protocol_impl_def.subject == Protocol
+    assert %{type: {:protocol, :implementation}, subtype: :definition, subject: Protocol} =
+             protocol_impl_def
+
     assert decorate(doc, protocol_impl_def.range) =~ "«defimpl Protocol, for: Target do»"
     assert decorate(doc, protocol_impl_def.block_range) =~ expected_block
 
-    assert module_def.type == :module
-    assert module_def.subtype == :definition
-    assert module_def.subject == Protocol.Target
+    assert %{type: :module, subtype: :definition, subject: Protocol.Target} = module_def
     assert decorate(doc, module_def.range) =~ "«defimpl Protocol, for: Target do»"
     assert decorate(doc, module_def.block_range) =~ expected_block
 
-    assert protocol_ref.type == :module
-    assert protocol_ref.subtype == :reference
-    assert protocol_ref.subject == Protocol
+    assert %{type: :module, subtype: :reference, subject: Protocol} = protocol_ref
     assert decorate(doc, protocol_ref.range) =~ "defimpl «Protocol», "
 
-    assert target_ref.type == :module
-    assert target_ref.subtype == :reference
-    assert target_ref.subject == Target
+    assert %{type: :module, subtype: :reference, subject: Target} = target_ref
     assert decorate(doc, target_ref.range) =~ "defimpl Protocol, for: «Target» do"
 
     assert function_def.type == {:function, :public}
 
-    assert proto_module_ref.type == :module
-    assert proto_module_ref.subject == Protocol.Target
+    assert %{type: :module, subject: Protocol.Target} = proto_module_ref
   end
 end
