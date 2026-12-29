@@ -36,12 +36,12 @@ defmodule Forge.Completion.Candidate do
     defstruct [
       :argument_names,
       :arity,
-      :metadata,
       :name,
       :origin,
+      :type,
       :spec,
       :summary,
-      :type,
+      :metadata,
       parens?: true
     ]
 
@@ -67,6 +67,33 @@ defmodule Forge.Completion.Candidate do
       :origin,
       :type,
       :visibility,
+      :spec,
+      :summary,
+      :metadata,
+      parens?: true
+    ]
+
+    def new(%{} = elixir_sense_map) do
+      arg_names =
+        case ArgumentNames.from_elixir_sense_map(elixir_sense_map) do
+          :error -> []
+          names -> names
+        end
+
+      __MODULE__
+      |> struct(elixir_sense_map)
+      |> Map.put(:argument_names, arg_names)
+    end
+  end
+
+  defmodule Macrocallback do
+    @moduledoc false
+    defstruct [
+      :argument_names,
+      :arity,
+      :name,
+      :origin,
+      :type,
       :spec,
       :summary,
       :metadata,
@@ -340,6 +367,10 @@ defmodule Forge.Completion.Candidate do
 
   def from_elixir_sense(%{type: :callback} = elixir_sense_map) do
     Callback.new(elixir_sense_map)
+  end
+
+  def from_elixir_sense(%{type: :macrocallback} = elixir_sense_map) do
+    Macrocallback.new(elixir_sense_map)
   end
 
   def from_elixir_sense(elixir_sense_map) do
