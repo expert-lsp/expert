@@ -135,7 +135,7 @@ defmodule Expert.CodeIntelligence.Completion.Builder do
         length(charlist)
 
       {:dot_arity, _inside_dot, charlist} ->
-        length(charlist)
+        length(charlist) + arity_slash_length(env)
 
       {:dot_call, _inside_dot, _charlist} ->
         0
@@ -147,7 +147,7 @@ defmodule Expert.CodeIntelligence.Completion.Builder do
         length(local)
 
       {:local_arity, local} ->
-        length(local)
+        length(local) + arity_slash_length(env)
 
       {:local_call, call} ->
         length(call)
@@ -185,6 +185,12 @@ defmodule Expert.CodeIntelligence.Completion.Builder do
         # in the atom charlist
         length(atom) + 1
     end
+  end
+
+  # The charlist of `&inspect /` is `inspect`, without the slash and the spaces
+  defp arity_slash_length(%Env{} = env) do
+    [slash] = Regex.run(~r/\s*\/\s*$/, env.prefix)
+    String.length(slash)
   end
 
   @sort_prefix_re ~r/^[0-9_]+/

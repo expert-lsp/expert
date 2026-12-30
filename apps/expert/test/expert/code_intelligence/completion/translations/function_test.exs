@@ -223,6 +223,17 @@ defmodule Expert.CodeIntelligence.Completion.Translations.FunctionTest do
       assert apply_completion(is_map_key_args) == "&is_map_key(${1:map}, ${2:key})"
     end
 
+    test "replace the slash that is typed before the arity", %{project: project} do
+      for {source, name} <- [
+            {"&is_map_key/|", "&is_map_key"},
+            {"&is_map_key /|", "&is_map_key"},
+            {"&Enum.map/|", "&Enum.map"}
+          ] do
+        assert [capture | _] = complete(project, source)
+        assert apply_completion(capture) == name <> "/2"
+      end
+    end
+
     test "keep the capture operator when nothing is typed after it", %{project: project} do
       source = ~q[
         Enum.map(1..10, &|)
