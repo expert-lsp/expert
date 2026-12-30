@@ -1,6 +1,7 @@
 defmodule Engine.Completion.Fields do
   @moduledoc """
-  Struct and map field candidates.
+  Struct and map field candidates, and what the type checker gives for the
+  code at the cursor.
   """
 
   alias Engine.Completion.Callables
@@ -57,25 +58,136 @@ defmodule Engine.Completion.Fields do
   Returns the keys of `state` in `state[:na|`, for a map and for a keyword list.
   """
   def in_access(context, hint) do
+    for {name, type} <- context.access_keys, Candidate.matches?(name, hint) do
+      label = inspect(String.to_atom(name))
+      %Candidate.Generic{kind: :enum_member, label: label, detail: type || label}
+    end
+  end
+
+  @doc """
+  Returns the keys of `state` in `state[na|`, each with the type of its value.
+  """
+  def access_keys(context) do
     case Ast.cursor_path(context.source.code) do
       [cursor, {{:., _, [Access, :get]}, _, [value, cursor]} = access | _] ->
         type = checked_type(context, value, access)
 
         map_keys =
-          for %Candidate.MapField{name: name} <- value_fields(context, value, type), do: name
+          for %Candidate.MapField{} = field <- value_fields(context, value, type),
+              do: {field.name, field.type}
 
         keyword_keys =
           for type <- List.wrap(type),
               key <- ElixirTypes.Type.keyword_keys(type),
-              do: Atom.to_string(key)
+              do: {Atom.to_string(key), nil}
 
-        for name <- Enum.uniq(map_keys ++ keyword_keys),
-            Candidate.matches?(name, hint),
-            do: %Candidate.MapField{name: inspect(String.to_atom(name)), call?: false}
+        Enum.uniq_by(map_keys ++ keyword_keys, &elem(&1, 0))
 
       _path ->
         []
     end
+  end
+
+  @doc """
+  Returns the types that the variables `names` have at the cursor.
+  """
+  def variable_types(context, names) do
+    # The type checker reads the variables in a tuple that takes the place of the cursor
+    value = {:{}, [], for(name <- names, do: {String.to_atom(name), [], nil})}
+    checked = checked(context, value, List.first(Ast.cursor_path(context.source.code)))
+
+    case Enum.find(checked, &(&1.name == :value_at_cursor)) do
+      %{line: line} ->
+        types = Map.new(checked, &{&1.line, &1.type})
+
+        for {name, line} <- Enum.with_index(names, line + 2),
+            type = types[line],
+            into: %{},
+            do: {name, type}
+
+      nil ->
+        %{}
+    end
+  end
+
+  @doc """
+  Returns the patterns of `value` for the first clause of `case value do`.
+  """
+  def case_patterns(context) do
+    patterns =
+      case Enum.reject(Ast.cursor_path(context.source.code), &is_list/1) do
+        [cursor, {:do, cursor}, {:case, _, [value, _clauses]} = replaced | _] ->
+          for type <- List.wrap(checked_type(context, value, replaced)),
+              alternative <- alternatives(ElixirTypes.Type.to_quoted(type)),
+              pattern <- patterns(alternative),
+              do: pattern
+
+        _path ->
+          []
+      end
+
+    clauses =
+      for pattern <- patterns,
+          do: %Candidate.Generic{
+            kind: :enum_member,
+            label: label(pattern),
+            snippet: elem(clause(pattern, 1), 0)
+          }
+
+    all =
+      for [_, _ | _] <- [patterns] do
+        {snippets, _stop} = Enum.map_reduce(patterns, 1, &clause/2)
+
+        %Candidate.Generic{
+          kind: :enum_member,
+          label: Enum.map_join(patterns, " ", &(label(&1) <> " …")),
+          snippet: Enum.join(snippets, "\n")
+        }
+      end
+
+    all ++ clauses
+  end
+
+  defp label(pattern), do: String.replace(pattern, "\0", "value") <> " ->"
+
+  # Returns the clause as a snippet with its tab stops numbered from `stop`
+  defp clause(pattern, stop) do
+    [first | rest] = String.split(pattern, "\0")
+    {values, stop} = Enum.map_reduce(rest, stop, &{"${#{&2}:value}" <> &1, &2 + 1})
+    {IO.iodata_to_binary([first, values, " ->\n  $#{stop}"]), stop + 1}
+  end
+
+  defp alternatives({:dynamic, _, [type]}), do: alternatives(type)
+  defp alternatives({:or, _, [left, right]}), do: alternatives(left) ++ alternatives(right)
+  defp alternatives(type), do: [type]
+
+  # A value that has no literal is printed as a null byte
+  defp patterns({:__block__, _, [atom]}) when is_atom(atom), do: [inspect(atom)]
+  defp patterns({:empty_list, _, []}), do: ["[]"]
+
+  defp patterns({:%, _, [{:__aliases__, _, segments}, _fields]}),
+    do: ["%#{inspect(Module.concat(segments))}{}"]
+
+  # `{:ok or :error, term()}` has one pattern for each atom
+  defp patterns({:{}, _, elements}) do
+    if {:..., [], nil} in elements, do: [], else: tuple_patterns(elements)
+  end
+
+  defp patterns(_type), do: []
+
+  defp tuple_patterns(elements) do
+    elements
+    |> Enum.reduce([[]], fn element, tuples ->
+      parts = alternatives(element)
+
+      printed =
+        if Enum.all?(parts, &match?({:__block__, _, [_atom]}, &1)),
+          do: Enum.flat_map(parts, &patterns/1),
+          else: ["\0"]
+
+      for tuple <- tuples, element <- printed, do: tuple ++ [element]
+    end)
+    |> Enum.map(&("{" <> Enum.join(&1, ", ") <> "}"))
   end
 
   @doc """
@@ -100,7 +212,7 @@ defmodule Engine.Completion.Fields do
       for type <- List.wrap(type),
           {struct, keys} <- ElixirTypes.Type.maps(type),
           field <- checked_fields(context, struct, keys),
-          do: field
+          do: typed(field, type)
 
     declared =
       context
@@ -120,16 +232,37 @@ defmodule Engine.Completion.Fields do
     Enum.uniq_by(checked ++ declared, & &1.name)
   end
 
+  defp typed(%Candidate.MapField{} = field, type),
+    do: %{field | type: value_type(type, field.name)}
+
+  defp typed(%Candidate.StructField{type_spec: nil} = field, type),
+    do: %{field | type_spec: value_type(type, field.name)}
+
+  defp typed(field, _type), do: field
+
+  defp value_type(type, name) do
+    case ElixirTypes.Type.map_fetch(type, String.to_atom(name)) do
+      {:ok, type} -> Callables.printed(type)
+      :error -> nil
+    end
+  end
+
   defp checked_fields(_context, nil, keys),
     do: for(key <- keys, do: %Candidate.MapField{name: Atom.to_string(key), call?: true})
 
   defp checked_fields(context, struct, _keys), do: struct_fields(context, struct)
 
-  defp checked_type(_context, value, replaced) when nil in [value, replaced], do: nil
+  defp checked_type(context, value, replaced) do
+    with %{type: type} <-
+           Enum.find(checked(context, value, replaced), &(&1.name == :value_at_cursor)),
+         do: type
+  end
+
+  defp checked(_context, value, replaced) when nil in [value, replaced], do: []
 
   # The type checker reads the value from a variable that takes the place of
   # `replaced`. The code has no positions, so each node gets a line of its own.
-  defp checked_type(context, value, replaced) do
+  defp checked(context, value, replaced) do
     {quoted, {_next, line}} =
       Macro.prewalk(context.source.code, {1, nil}, fn
         ^replaced, {line, _found} ->
@@ -149,10 +282,10 @@ defmodule Engine.Completion.Fields do
     options = [file: context.env.document.path] ++ Engine.Build.type_options()
 
     with true <- is_integer(line),
-         {:ok, found} <- ElixirTypes.type_at(quoted, line, 1, options) do
-      found.type
+         {:ok, variables} <- ElixirTypes.variables_at(quoted, line, options) do
+      variables
     else
-      _no_type -> nil
+      _no_types -> []
     end
   end
 

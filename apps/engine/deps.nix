@@ -228,7 +228,7 @@ let
 
       elixir_types =
         let
-          version = "0.3.0";
+          version = "0.4.0";
           drv = buildMix {
             inherit version;
             name = "elixir_types";
@@ -237,7 +237,7 @@ let
             src = fetchHex {
               inherit version;
               pkg = "elixir_types";
-              sha256 = "ebeac1e1357ddf07c5e043930aa503c45afc554bfe15995fa62582ae73fa5a4a";
+              sha256 = "a54fb5151f2d5a92a8e930300d6c9e3ed628f45c8522c259ce7366e58b960812";
             };
           };
         in

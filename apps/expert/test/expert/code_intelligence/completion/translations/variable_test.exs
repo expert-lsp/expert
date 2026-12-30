@@ -27,6 +27,81 @@ defmodule Expert.CodeIntelligence.Completion.Translations.VariableTest do
     ]
   end
 
+  test "variables that hold a key of the value in the brackets come first", %{project: project} do
+    source = ~q"""
+      defmodule MyModule do
+        def my_function(count) do
+          settings = %{theme: count}
+          theme_key = :theme
+          settings[|]
+        end
+      end
+    """
+
+    labels =
+      for %{kind: kind, label: label} <- Enum.sort_by(complete(project, source), & &1.sort_text),
+          kind == CompletionItemKind.variable(),
+          do: label
+
+    assert labels == ["theme_key", "count", "settings"]
+  end
+
+  test "variables are inserted at the cursor when nothing is typed", %{project: project} do
+    for {line, completed} <- [
+          {"|", "stinky"},
+          {"inspect(|)", "inspect(stinky)"},
+          {"stinky[|]", "stinky[stinky]"},
+          {"{stinky, |}", "{stinky, stinky}"}
+        ] do
+      source = "def my_function do\n  stinky = :smelly\n  #{line}\nend\n"
+
+      assert {:ok, completion} =
+               project
+               |> complete(source)
+               |> fetch_completion(label: "stinky")
+
+      assert apply_completion(completion) ==
+               "def my_function do\n  stinky = :smelly\n  #{completed}\nend\n"
+    end
+  end
+
+  test "variables show their type", %{project: project} do
+    source = ~q[
+      defmodule MyModule do
+        def my_function(argument) do
+          stinky = {:smelly, argument}
+          st|
+        end
+      end
+    ]
+
+    assert {:ok, completion} =
+             project
+             |> complete(source)
+             |> fetch_completion(kind: CompletionItemKind.variable())
+
+    assert completion.detail == "dynamic({:smelly, term()})"
+  end
+
+  test "variables that the argument rejects come last", %{project: project} do
+    source = ~q[
+      defmodule MyModule do
+        def my_function(argument) do
+          count = 1
+          name = "Ada"
+          count + |
+        end
+      end
+    ]
+
+    labels =
+      for %{kind: kind, label: label} <- Enum.sort_by(complete(project, source), & &1.sort_text),
+          kind == CompletionItemKind.variable(),
+          do: label
+
+    assert labels == ["argument", "count", "name"]
+  end
+
   if Version.match?(System.version(), ">= 1.18.0") do
     test "capture arguments are completed", %{project: project} do
       source = ~q[

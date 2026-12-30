@@ -183,6 +183,59 @@ defmodule Engine.Completion.Callables do
     end)
   end
 
+  @doc """
+  Returns the atoms that the function called at the cursor names for the
+  argument at the cursor, as in `String.upcase(name, :as|`.
+  """
+  def argument_atoms(context, hint) do
+    for type <- argument_types(context),
+        atom <- ElixirTypes.Type.atoms(type),
+        atom not in [nil, true, false],
+        Candidate.matches?(Atom.to_string(atom), hint),
+        uniq: true,
+        do: %Candidate.Generic{kind: :enum_member, label: inspect(atom)}
+  end
+
+  @doc """
+  Returns the types that the clauses of the function called at the cursor
+  take for the argument at the cursor, as in `String.pad_leading(name, co|`.
+  """
+  def argument_types(context) do
+    with [cursor, call | parents] <-
+           Enum.reject(Ast.cursor_path(context.source.code), &is_list/1),
+         {modules, name, arguments} <- called(context, call),
+         index when is_integer(index) <- Enum.find_index(arguments, &(&1 == cursor)) do
+      # The value in front of a pipe is the first argument
+      piped = if match?([{:|>, _, [_value, ^call]} | _], parents), do: 1, else: 0
+
+      exports =
+        for module <- modules,
+            {:function, ^name, arity} <- module_exports(module),
+            arity >= length(arguments) + piped,
+            do: %{module: module, name: name, arity: arity}
+
+      for {:ok, %{clauses: clauses}} <- signatures(exports),
+          {arguments, _returns} <- clauses,
+          do: Enum.at(arguments, index + piped)
+    else
+      _other -> []
+    end
+  end
+
+  defp called(context, {{:., _, [module, name]}, _, arguments})
+       when is_atom(name) and is_list(arguments) do
+    with {:ok, module} <- Context.written_module(context, module),
+         do: {[module], Atom.to_string(name), arguments}
+  end
+
+  defp called(context, {name, _, arguments}) when is_atom(name) and is_list(arguments) do
+    name = Atom.to_string(name)
+    imported = for {module, ^name, _arity} <- context.cursor_env.imports, uniq: true, do: module
+    {imported ++ List.wrap(context.cursor_env.module), name, arguments}
+  end
+
+  defp called(_context, _call), do: :error
+
   # Reads the signatures that the type checker has inferred, and infers the
   # other ones for the next request
   defp signatures(exports) do
@@ -219,12 +272,16 @@ defmodule Engine.Completion.Callables do
 
   defp rejects?({[], _returns}, _piped), do: true
 
-  # The type is printed on one line, and a long one is cut
-  defp returns(clauses) do
+  defp returns(clauses),
+    do: clauses |> Enum.map(&elem(&1, 1)) |> ElixirTypes.Type.union() |> printed()
+
+  @doc """
+  Returns the type on one line, with a long one cut. The type `dynamic()`
+  gives `nil`.
+  """
+  def printed(type) do
     printed =
-      clauses
-      |> Enum.map(&elem(&1, 1))
-      |> ElixirTypes.Type.union()
+      type
       |> ElixirTypes.Type.to_quoted()
       |> Code.quoted_to_algebra()
       |> Inspect.Algebra.format(:infinity)

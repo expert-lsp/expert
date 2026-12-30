@@ -768,14 +768,171 @@ defmodule Engine.CompletionTest do
         code = in_function("settings = %{theme: url, role: :admin}\n" <> access)
         {candidates, _lookups} = complete(code, cursor: "^")
 
-        assert Enum.sort(for %Candidate.MapField{name: name} <- candidates, do: name) == keys
+        assert Enum.sort(for %Candidate.Generic{label: label} <- candidates, do: label) == keys
+      end
+    end
+
+    test "returns the type of the value of each key" do
+      code = in_function("settings = %{theme: \"dark\", size: 1}\nsettings.^")
+      {candidates, _lookups} = complete(code, cursor: "^")
+
+      assert %{"theme" => "binary()", "size" => "integer()"} =
+               for(
+                 %Candidate.MapField{} = field <- candidates,
+                 into: %{},
+                 do: {field.name, field.type}
+               )
+
+      code = in_function("settings = %{theme: \"dark\", size: 1}\nsettings[:^]")
+      {candidates, _lookups} = complete(code, cursor: "^")
+
+      assert %Candidate.Generic{kind: :enum_member, label: ":size", detail: "integer()"} in candidates
+
+      {candidates, _lookups} = complete(in_function("URI.parse(url).^"), cursor: "^")
+
+      assert %Candidate.StructField{type_spec: type} = Enum.find(candidates, &(&1.name == "port"))
+      assert is_binary(type)
+    end
+
+    test "marks the variables that the argument at the cursor rejects" do
+      cache = ElixirTypes.Cache.new()
+      ElixirTypes.Cache.warm(cache, [String, Integer, Kernel])
+      :persistent_term.put({Engine.Build, :type_options}, cache: cache)
+      on_exit(fn -> :persistent_term.erase({Engine.Build, :type_options}) end)
+
+      for {call, rejected} <- [
+            {"String.upcase(^)", ["count", "settings"]},
+            {"Integer.to_string(count, ^)", ["name", "settings"]},
+            {"count |> Integer.to_string(^)", ["name", "settings"]},
+            {"count + ^", ["name", "settings"]},
+            {"to_string(^)", []},
+            {"inspect(^)", []},
+            {"unknown(^)", []},
+            {"^", []}
+          ] do
+        code =
+          in_function("""
+          count = 1
+          name = "Ada"
+          settings = %{theme: url}
+          #{call}
+          """)
+
+        {candidates, _lookups} = complete(code, cursor: "^")
+
+        assert Enum.sort(
+                 for(%Candidate.Variable{rejected?: true, name: name} <- candidates, do: name)
+               ) == rejected
+      end
+    end
+
+    test "returns the atoms that the argument at the cursor names" do
+      cache = ElixirTypes.Cache.new()
+      ElixirTypes.Cache.warm(cache, [String])
+      :persistent_term.put({Engine.Build, :type_options}, cache: cache)
+      on_exit(fn -> :persistent_term.erase({Engine.Build, :type_options}) end)
+
+      for {call, atoms} <- [
+            {"String.normalize(url, :^)", [":nfc", ":nfd", ":nfkc", ":nfkd"]},
+            {"String.normalize(url, :nfk^)", [":nfkc", ":nfkd"]},
+            {"String.normalize(url, ^)", [":nfc", ":nfd", ":nfkc", ":nfkd"]},
+            {"url |> String.normalize(:^)", [":nfc", ":nfd", ":nfkc", ":nfkd"]},
+            {"String.normalize(:^)", []},
+            {"String.trim(url, :^)", []}
+          ] do
+        {candidates, _lookups} = complete(in_function(call), cursor: "^")
+        assert Enum.sort(for %Candidate.Generic{label: label} <- candidates, do: label) == atoms
+      end
+
+      {candidates, _lookups} = complete(in_function("String.normalize(url, :^)"), cursor: "^")
+      assert Enum.any?(candidates, &match?(%Candidate.Module{name: ":lists"}, &1))
+    end
+
+    test "returns the patterns of the value for the first clause of a case" do
+      code = in_function("case Map.fetch(%{id: 1}, :id) do\n  ^\nend")
+      {candidates, _lookups} = complete(code, cursor: "^")
+
+      assert Enum.sort(
+               for %Candidate.Generic{} = value <- candidates, do: {value.label, value.snippet}
+             ) ==
+               [
+                 {":error ->", ":error ->\n  $1"},
+                 {":error -> … {:ok, value} -> …", ":error ->\n  $1\n{:ok, ${2:value}} ->\n  $3"},
+                 {"{:ok, value} ->", "{:ok, ${1:value}} ->\n  $2"}
+               ]
+
+      for {body, names} <- [
+            {"case URI.new(url) do\n  ^\nend",
+             ["{:error, value} ->", "{:error, value} -> … {:ok, value} -> …", "{:ok, value} ->"]},
+            {"case url do\n  ^\nend", []},
+            {"case 1 do\n  ^\nend", []},
+            {"if elem(url, 0) == :ok do\n  case url do\n    ^\n  end\nend", []},
+            {"if is_atom(url) do\n  case url do\n    ^\n  end\nend", []},
+            {"case Map.fetch(%{id: 1}, :id) do\n  :error -> 1\n  ^\nend", []},
+            {"Map.fetch(%{id: 1}, :id)\n^", []}
+          ] do
+        {candidates, _lookups} = complete(in_function(body), cursor: "^")
+        assert Enum.sort(for %Candidate.Generic{label: label} <- candidates, do: label) == names
+      end
+    end
+
+    test "returns the type that each variable has at the cursor" do
+      code =
+        in_function("""
+        count = 1
+        settings = %{theme: url, role: :admin}
+        if url, do: (count = "one"; count)
+        ^
+        """)
+
+      {candidates, _lookups} = complete(code, cursor: "^")
+
+      assert %{"count" => "integer()", "url" => nil, "settings" => settings} =
+               for(
+                 %Candidate.Variable{} = variable <- candidates,
+                 into: %{},
+                 do: {variable.name, variable.type}
+               )
+
+      assert settings =~ "role: :admin"
+
+      {candidates, _lookups} =
+        complete(in_function("count = 1\nif count > 0, do: co^"), cursor: "^")
+
+      assert %Candidate.Variable{type: "integer()"} = Enum.find(candidates, &(&1.name == "count"))
+    end
+
+    test "marks the variables that hold a key of the value in the brackets" do
+      for {access, keys} <- [
+            {"settings[^]", ["field", "role"]},
+            {"settings[fi^]", ["field"]},
+            {"field = url\nsettings[fi^]", []},
+            {"options = [theme: url]\noptions[^]", ["field"]},
+            {"url[^]", []},
+            {"settings[:th^]", []},
+            {"Map.get(settings, ^)", []}
+          ] do
+        code =
+          in_function("""
+          settings = %{theme: url, role: :admin}
+          field = :theme
+          role = if url, do: :role, else: :missing
+          count = 1
+          missing = :missing
+          #{access}
+          """)
+
+        {candidates, _lookups} = complete(code, cursor: "^")
+
+        assert Enum.sort(for %Candidate.Variable{key?: true, name: name} <- candidates, do: name) ==
+                 keys
       end
     end
 
     test "returns only the keys after a colon in the brackets when they are known" do
       code = in_function("options = [limit: url, order: :asc]\noptions[:^]")
       {candidates, []} = complete(code, cursor: "^")
-      assert Enum.sort(Enum.map(candidates, & &1.name)) == [":limit", ":order"]
+      assert Enum.sort(Enum.map(candidates, & &1.label)) == [":limit", ":order"]
 
       {candidates, []} = complete(in_function("url[:li^]"), cursor: "^")
       assert %Candidate.Module{name: ":lists"} = Enum.find(candidates, &(&1.name == ":lists"))

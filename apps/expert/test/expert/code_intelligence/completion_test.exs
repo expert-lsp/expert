@@ -315,7 +315,7 @@ defmodule Expert.CodeIntelligence.CompletionTest do
     end
 
     test "the keys of a map have higher completion priority than modules", %{project: project} do
-      key = %Candidate.MapField{name: ":theme", call?: false}
+      key = %Candidate.Generic{label: ":theme", kind: :enum_member}
       module = %Candidate.Module{name: ":thoas", full_name: ":thoas", metadata: %{}}
       patch(EngineApi, :complete, {[module, key], []})
 

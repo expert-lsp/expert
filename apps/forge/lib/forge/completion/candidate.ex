@@ -141,7 +141,7 @@ defmodule Forge.Completion.Candidate do
 
   defmodule MapField do
     @moduledoc false
-    defstruct [:call?, :name]
+    defstruct [:call?, :name, :type]
   end
 
   defmodule ModuleAttribute do
@@ -151,7 +151,7 @@ defmodule Forge.Completion.Candidate do
 
   defmodule Variable do
     @moduledoc false
-    defstruct [:name]
+    defstruct [:name, :type, key?: false, rejected?: false]
   end
 
   defmodule Snippet do

@@ -14,7 +14,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.MapFieldTest do
              |> complete(source)
              |> fetch_completion(kind: CompletionItemKind.field())
 
-    assert completion.detail == "first_name"
+    assert completion.detail == "binary()"
     assert apply_completion(completion) =~ "user.first_name"
   end
 

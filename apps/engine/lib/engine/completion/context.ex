@@ -8,7 +8,7 @@ defmodule Engine.Completion.Context do
   alias Forge.Ast.Analysis
   alias Forge.Ast.Env
 
-  defstruct [:env, :source, :cursor_env, :modules, :piped]
+  defstruct [:env, :source, :cursor_env, :modules, :piped, :access_keys]
 
   @empty_cursor_env %{
     module: nil,

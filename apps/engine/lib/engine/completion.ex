@@ -18,7 +18,7 @@ defmodule Engine.Completion do
   def complete(%Env{} = env) do
     context = Context.new(env)
 
-    %{context | piped: Fields.piped_type(context)}
+    %{context | piped: Fields.piped_type(context), access_keys: Fields.access_keys(context)}
     |> suggestions(Code.Fragment.cursor_context(env.prefix))
     |> Enum.split_with(&is_struct/1)
   end
@@ -102,7 +102,8 @@ defmodule Engine.Completion do
     typed = List.to_string(typed)
 
     # The atom in `state[:na|` is one of the keys of `state` when they are known
-    with [] <- Fields.in_access(context, typed), do: Modules.erlang(typed)
+    with [] <- Fields.in_access(context, typed),
+         do: Callables.argument_atoms(context, typed) ++ Modules.erlang(typed)
   end
 
   defp expand({:sigil, hint}, context) do
@@ -203,7 +204,10 @@ defmodule Engine.Completion do
     do: Callables.local(context, "#{operator}/")
 
   defp expand(:expr, context),
-    do: Fields.in_access(context, "") ++ Fields.in_map(context, "") ++ expression(context)
+    do:
+      Fields.in_access(context, "") ++
+        Callables.argument_atoms(context, "") ++
+        Fields.case_patterns(context) ++ Fields.in_map(context, "") ++ expression(context)
 
   defp expand({:local_call, _name}, context), do: expression(context)
   defp expand({:operator_call, _operator}, context), do: expression(context)
@@ -214,9 +218,23 @@ defmodule Engine.Completion do
   defp expression(context), do: variables(context, "") ++ Callables.local(context, "")
 
   defp variables(context, hint) do
-    for name <- context.cursor_env.variables,
-        Candidate.matches?(name, hint),
-        do: %Candidate.Variable{name: name}
+    names = Enum.filter(context.cursor_env.variables, &Candidate.matches?(&1, hint))
+    types = if names == [], do: %{}, else: Fields.variable_types(context, names)
+    expected = if types == %{}, do: [], else: Callables.argument_types(context)
+
+    for name <- names do
+      type = types[name]
+      atoms = for type <- List.wrap(type), atom <- ElixirTypes.Type.atoms(type), do: atom
+
+      %Candidate.Variable{
+        name: name,
+        type: if(type, do: Callables.printed(type)),
+        key?: Enum.any?(atoms, &List.keymember?(context.access_keys, Atom.to_string(&1), 0)),
+        rejected?:
+          type != nil and expected != [] and
+            not Enum.any?(expected, &ElixirTypes.Type.compatible?(type, &1))
+      }
+    end
   end
 
   defp attributes(%{cursor_env: %{module: nil}}, _hint), do: []
