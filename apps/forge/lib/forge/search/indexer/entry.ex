@@ -22,7 +22,7 @@ defmodule Forge.Search.Indexer.Entry do
   @type caller :: String.t()
   @type entry_subtype :: :reference | :definition | :integration | :block_structure
   @type version :: String.t()
-  @type entry_id :: pos_integer() | nil
+  @type entry_id :: pos_integer()
   @type block_id :: pos_integer() | :root
   @type subject_query :: subject() | {:name, String.t()} | :_
   @type entry_type_query ::
@@ -50,6 +50,7 @@ defmodule Forge.Search.Indexer.Entry do
 
   @type t :: %__MODULE__{
           application: module(),
+          id: entry_id(),
           subject: subject(),
           caller: caller() | nil,
           block_id: block_id(),
@@ -81,6 +82,7 @@ defmodule Forge.Search.Indexer.Entry do
 
   def block_structure(path, structure) do
     %__MODULE__{
+      id: Identifier.next_global!(),
       path: path,
       subject: structure,
       type: :metadata,

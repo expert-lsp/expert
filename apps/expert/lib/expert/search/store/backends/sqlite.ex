@@ -1237,7 +1237,7 @@ defmodule Expert.Search.Store.Backends.Sqlite do
 
     max_id =
       references
-      |> Enum.flat_map(fn %Entry{id: id} ->
+      |> Enum.flat_map(fn %Entry{id: id} when is_integer(id) ->
         case folded do
           %{^id => %Entry{id: module_id}} -> [id, module_id]
           %{} -> [id]
@@ -1311,22 +1311,13 @@ defmodule Expert.Search.Store.Backends.Sqlite do
   end
 
   defp max_ids(definitions, refs, integrations) do
-    max_ids =
-      Enum.reduce(integrations, %{}, fn entry, max_ids ->
-        Map.update(max_ids, entry.path, entry.id, &max(&1, entry.id))
-      end)
+    ids =
+      Enum.map(integrations, &{&1.path, &1.id}) ++
+        Enum.map(definitions, fn {_entry, {[id, path | _], _blob}} -> {path, id} end) ++
+        Enum.map(refs, fn [path, _, _, _, id, _, _] -> {path, id} end)
 
-    max_ids =
-      Enum.reduce(definitions, max_ids, fn
-        {_entry, {[id, path | _], _blob}}, max_ids when is_integer(id) ->
-          Map.update(max_ids, path, id, &max(&1, id))
-
-        _definition, max_ids ->
-          max_ids
-      end)
-
-    Enum.reduce(refs, max_ids, fn [path, _, _, _, max_id, _, _], max_ids ->
-      Map.update(max_ids, path, max_id, &max(&1, max_id))
+    Enum.reduce(ids, %{}, fn {path, id}, acc when is_integer(id) ->
+      Map.update(acc, path, id, &max(&1, id))
     end)
   end
 
