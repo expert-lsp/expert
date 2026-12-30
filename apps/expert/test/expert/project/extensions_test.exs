@@ -572,7 +572,7 @@ defmodule Expert.Project.ExtensionsTest do
       assert_receive {:compile, _request, _handler}
       Extensions.notify(project, :did_change, open(project, "lib/edit.ex", ""))
 
-      assert_receive {:lint, %{facet: :did_change}, _handler}, 1000
+      assert_receive {:lint, %{facet: :did_change}, _handler}
     end
 
     test "run while a document handler runs", %{project: project} do

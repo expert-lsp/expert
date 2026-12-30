@@ -2,6 +2,7 @@ defmodule Expert.Search.Indexer.BeamsTest do
   use ExUnit.Case
   use Patch
 
+  import Forge.Document.Line
   import Forge.Test.RangeSupport
 
   alias Expert.Integrations
@@ -172,7 +173,9 @@ defmodule Expert.Search.Indexer.BeamsTest do
       assert start_pos.line == 2
       assert start_pos.valid?
       assert start_pos.document_line_count >= start_pos.line
-      assert start_pos.context_line != nil
+
+      assert start_pos.context_line ==
+               line(text: String.duplicate(" ", 16), ending: "", line_number: 2)
     end
 
     test "indexes integration entries locally", %{tmp_dir: tmp_dir} do
@@ -190,11 +193,10 @@ defmodule Expert.Search.Indexer.BeamsTest do
       module_name = Atom.to_string(module)
 
       patch(Integrations, :index_beam, fn ^project,
-                                          binary,
+                                          <<"FOR1", _::binary>>,
                                           _exports,
                                           %{"module" => ^module_name},
                                           ^source_path ->
-        assert is_binary(binary)
         [integration_entry]
       end)
 
@@ -282,7 +284,13 @@ defmodule Expert.Search.Indexer.BeamsTest do
       assert range.end.character == gen_column + String.length("gen")
       assert range.start.valid?
       assert range.start.document_line_count == range.start.line
-      assert range.start.context_line != nil
+
+      assert range.start.context_line ==
+               line(
+                 text: String.duplicate(" ", range.end.character - 1),
+                 ending: "",
+                 line_number: macro_call_line
+               )
     end
 
     test "does not run the source indexer for BEAM-backed entries", %{tmp_dir: tmp_dir} do

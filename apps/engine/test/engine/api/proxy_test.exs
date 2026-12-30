@@ -79,10 +79,11 @@ defmodule Engine.Api.ProxyTest do
   describe "draining mode" do
     setup [:with_draining_mode]
 
-    test "handles in-flight calls" do
+    test "handles in-flight calls", %{project: project} do
       assert {:draining, %DrainingState{}} = :sys.get_state(Proxy)
       assert_receive {:proxy_result, :ok}
       assert {:buffering, %BufferingState{}} = :sys.get_state(Proxy)
+      assert_called(Build.schedule_compile(^project, false), 1)
     end
 
     test "buffers subsequent calls" do

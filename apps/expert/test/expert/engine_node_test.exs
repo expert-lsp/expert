@@ -64,7 +64,7 @@ defmodule Expert.EngineNodeTest do
         end
       end)
 
-    assert_receive :started, 20_000
+    assert_receive :started
 
     node_process_name = EngineNode.name(project)
 
@@ -213,7 +213,7 @@ defmodule Expert.EngineNodeTest do
     assert {:ok, _state} =
              EngineNode.State.start(state, [], {self(), make_ref()}, tooling_env: tooling_env)
 
-    assert_receive {:open_elixir_opts, opts}, 1_000
+    assert_receive {:open_elixir_opts, opts}
 
     env = Keyword.fetch!(opts, :env)
 
@@ -237,13 +237,13 @@ defmodule Expert.EngineNodeTest do
 
     exit_status = 127
 
+    send(node_pid, {nil, {:data, ~c"command not found"}})
     send(node_pid, {nil, {:exit_status, exit_status}})
 
     assert_receive {:DOWN, _ref, :process, ^node_pid, exit_reason}
 
     assert {:shutdown, {:node_exit, node_exit}} = exit_reason
-    assert %{status: ^exit_status, last_message: last_message} = node_exit
-    assert is_binary(last_message)
+    assert node_exit == %{status: exit_status, last_message: "command not found"}
   end
 
   test "detect_deps_error recognizes Mix dependency errors" do
@@ -280,7 +280,7 @@ defmodule Expert.EngineNodeTest do
 
     EngineApi.schedule_compile(project, true)
 
-    assert_receive project_compiled(status: :error), :timer.seconds(5)
+    assert_receive project_compiled(status: :error)
     assert_receive project_diagnostics(diagnostics: diagnostics)
     diagnostics
   end

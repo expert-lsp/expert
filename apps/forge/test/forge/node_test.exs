@@ -4,6 +4,8 @@ defmodule Forge.NodeTest do
 
   alias Forge.Node
 
+  doctest Forge.Node
+
   describe "sanitize/1" do
     test "sanitized names do not contain problematic characters" do
       check all(name <- string(:utf8, min_length: 1)) do

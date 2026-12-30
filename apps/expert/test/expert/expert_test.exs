@@ -1595,8 +1595,8 @@ defmodule ExpertTest do
         fn _params -> %{"title" => "Yes"} end
       )
 
-      assert_receive :deps_fetched, 5000
-      assert_receive :engine_restarted, 5000
+      assert_receive :deps_fetched
+      assert_receive :engine_restarted
       refute Expert.Project.Store.blocked?(main_project)
     end
 
@@ -1640,7 +1640,7 @@ defmodule ExpertTest do
         fn _params -> %{"title" => "Yes"} end
       )
 
-      assert_receive {:deps_fetch_started, fetch_pid}, 5000
+      assert_receive {:deps_fetch_started, fetch_pid}
 
       send(server.lsp, {:deps_error, main_project, %{last_message: "deps failed again"}})
 
@@ -1648,7 +1648,7 @@ defmodule ExpertTest do
 
       send(fetch_pid, :continue_deps_fetch)
 
-      assert_receive :engine_restarted, 5000
+      assert_receive :engine_restarted
     end
 
     test "does not run deps.get when user declines", %{
@@ -1835,9 +1835,9 @@ defmodule ExpertTest do
         end
       )
 
-      assert_receive :deps_fetch_failed, 5000
-      assert_receive :deps_fetch_succeeded, 5000
-      assert_receive :engine_restarted, 5000
+      assert_receive :deps_fetch_failed
+      assert_receive :deps_fetch_succeeded
+      assert_receive :engine_restarted
     end
   end
 

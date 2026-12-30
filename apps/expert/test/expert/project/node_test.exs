@@ -37,7 +37,7 @@ defmodule Expert.Project.NodeTest do
   end
 
   test "the project should be compiled when the node starts" do
-    assert_receive project_compiled(), :timer.seconds(15)
+    assert_receive project_compiled()
   end
 
   test "trigger_build forwards the requested compile mode", %{project: project} do
@@ -103,9 +103,9 @@ defmodule Expert.Project.NodeTest do
       :timer.seconds(15)
     )
 
-    assert_receive {:registered, new_pid, [project_compiled() | _]}, :timer.seconds(15)
+    assert_receive {:registered, new_pid, [project_compiled() | _]}
     assert new_pid == Process.whereis(Indexer.name(project))
-    assert_receive {:compile, _force?}, :timer.seconds(15)
+    assert_receive {:compile, _force?}
     refute_receive {:compile, _}
     assert EngineRuntime.available?(project)
   end
@@ -154,7 +154,7 @@ defmodule Expert.Project.NodeTest do
     Process.exit(runtime, :kill)
 
     assert_receive {:DOWN, ^ref, :process, ^runtime, :killed}
-    assert_receive {:search_listener_starting, starter}, 15_000
+    assert_receive {:search_listener_starting, starter}
     refute EngineRuntime.available?(project)
 
     send(starter, :continue)

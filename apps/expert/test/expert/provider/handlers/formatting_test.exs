@@ -42,7 +42,7 @@ defmodule Expert.Provider.Handlers.FormattingTest do
       document = document("file:///file.ex", text)
       EngineApi.format(project, document)
 
-      assert_receive file_diagnostics(diagnostics: [diagnostic]), 500
+      assert_receive file_diagnostics(diagnostics: [diagnostic])
       assert diagnostic.message =~ "syntax error"
     end
   end

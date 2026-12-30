@@ -29,7 +29,7 @@ defmodule Expert.Project.Indexer.SupervisorTest do
     end)
 
     start_supervised!({Indexer.Supervisor, project})
-    assert_receive {:warmup, first_task}, 5_000
+    assert_receive {:warmup, first_task}
     first_task_ref = Process.monitor(first_task)
 
     project
@@ -37,8 +37,8 @@ defmodule Expert.Project.Indexer.SupervisorTest do
     |> Process.whereis()
     |> Process.exit(:kill)
 
-    assert_receive {:DOWN, ^first_task_ref, :process, ^first_task, _reason}, 5_000
-    assert_receive {:warmup, second_task}, 5_000
+    assert_receive {:DOWN, ^first_task_ref, :process, ^first_task, _reason}
+    assert_receive {:warmup, second_task}
     assert second_task != first_task
   end
 end

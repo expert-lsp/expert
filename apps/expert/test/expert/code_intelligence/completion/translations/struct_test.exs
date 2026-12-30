@@ -11,8 +11,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.StructTest do
                |> fetch_completion(kind: CompletionItemKind.struct())
 
       assert Enum.find(account_and_user_and_order, &(&1.label == "User"))
-      account = Enum.find(account_and_user_and_order, &(&1.label == "Account"))
-      assert account
+      assert account = Enum.find(account_and_user_and_order, &(&1.label == "Account"))
       assert account.detail == "Project.Structs.Account"
 
       assert apply_completion(account) == "%Project.Structs.Account{$1}"
@@ -24,7 +23,6 @@ defmodule Expert.CodeIntelligence.Completion.Translations.StructTest do
                |> complete("%Project.Structs.A|")
                |> fetch_completion(kind: CompletionItemKind.struct())
 
-      assert account
       assert account.detail == "Project.Structs.Account"
 
       assert apply_completion(account) == "%Project.Structs.Account{$1}"

@@ -1315,14 +1315,10 @@ end")
 
       start_registry(project)
 
-      parent_beam_path =
-        Enum.find(beam_paths, &String.ends_with?(&1, Atom.to_string(parent) <> ".beam"))
+      assert parent_beam_path =
+               Enum.find(beam_paths, &String.ends_with?(&1, Atom.to_string(parent) <> ".beam"))
 
-      child_beam_path =
-        Enum.find(beam_paths, &String.ends_with?(&1, Atom.to_string(child) <> ".beam"))
-
-      assert is_binary(parent_beam_path)
-      assert is_binary(child_beam_path)
+      assert Enum.any?(beam_paths, &String.ends_with?(&1, Atom.to_string(child) <> ".beam"))
 
       {parent_entries, parent_manifest_entries} = index_beams([parent_beam_path])
       FakeBackend.set_entries(parent_entries)

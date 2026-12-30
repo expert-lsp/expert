@@ -598,8 +598,8 @@ defmodule Expert.ConfigurationTest do
       DummyServer.slow_noop(pid, 50)
       DummyServer.update_config(pid, %{"workspaceSymbols" => %{"minQueryLength" => 0}})
 
-      assert_receive :noop_finished, 100
-      assert_receive :update_finished, 100
+      assert_receive :noop_finished
+      assert_receive :update_finished
 
       # The update should persist, not be overwritten by the slow handler
       assert Configuration.get().workspace_symbols.min_query_length == 0

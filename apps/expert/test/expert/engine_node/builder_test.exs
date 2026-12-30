@@ -43,16 +43,15 @@ defmodule Expert.EngineNode.BuilderTest do
 
     {:ok, builder_pid} = start_builder(project)
 
-    assert_receive {:attempt, 1, port}, 1_000
+    assert_receive {:attempt, 1, port}
     send(builder_pid, {nil, {:data, {:eol, "Unchecked dependencies for environment dev:"}}})
 
     refute_receive {:attempt, 2, _port}, 100
     send(builder_pid, {port, {:exit_status, 1}})
 
-    assert_receive {:attempt, 2, _port}, 1_000
+    assert_receive {:attempt, 2, _port}
 
-    assert_receive {:engine_build_complete, :builder_test, ^builder_pid, {:ok, {paths, nil}}},
-                   5_000
+    assert_receive {:engine_build_complete, :builder_test, ^builder_pid, {:ok, {paths, nil}}}
 
     assert paths == test_ebin_entries()
   end
@@ -72,19 +71,18 @@ defmodule Expert.EngineNode.BuilderTest do
     {:ok, builder_pid} = start_builder(project)
     error_line = "Unchecked dependencies for environment dev:"
 
-    assert_receive {:build_started, port}, 1_000
+    assert_receive {:build_started, port}
     send(builder_pid, {nil, {:data, {:eol, error_line}}})
 
     refute_receive {:build_started, _port}, 100
     send(builder_pid, {port, {:exit_status, 1}})
 
-    assert_receive {:build_started, _port}, 1_000
+    assert_receive {:build_started, _port}
     send(builder_pid, {nil, {:data, {:eol, error_line}}})
 
     assert_receive {:engine_build_complete, :builder_test, ^builder_pid,
                     {:error, "Build failed due to dependency errors after 1 attempts",
-                     ^error_line}},
-                   5_000
+                     ^error_line}}
   end
 
   test "retries with --force when hex dependency resolution fails", %{project: project} do
@@ -112,17 +110,16 @@ defmodule Expert.EngineNode.BuilderTest do
 
     {:ok, builder_pid} = start_builder(project)
 
-    assert_receive {:attempt, 1, port}, 1_000
+    assert_receive {:attempt, 1, port}
 
     send(builder_pid, {nil, {:data, {:eol, "** (Mix.Error) Hex dependency resolution failed"}}})
 
     refute_receive {:attempt, 2, _port}, 100
     send(builder_pid, {port, {:exit_status, 1}})
 
-    assert_receive {:attempt, 2, _port}, 1_000
+    assert_receive {:attempt, 2, _port}
 
-    assert_receive {:engine_build_complete, :builder_test, ^builder_pid, {:ok, {paths, nil}}},
-                   5_000
+    assert_receive {:engine_build_complete, :builder_test, ^builder_pid, {:ok, {paths, nil}}}
 
     assert paths == test_ebin_entries()
   end
@@ -146,8 +143,7 @@ defmodule Expert.EngineNode.BuilderTest do
     send(builder_pid, {nil, {:data, {:eol, "engine_meta:#{meta}"}}})
 
     assert_receive {:engine_build_complete, :builder_test, ^builder_pid,
-                    {:ok, {paths, ^tooling_env}}},
-                   5_000
+                    {:ok, {paths, ^tooling_env}}}
 
     assert paths == Forge.Path.glob([engine_path, "lib/**/ebin"])
   end
@@ -162,7 +158,7 @@ defmodule Expert.EngineNode.BuilderTest do
 
     {:ok, builder_pid} = start_builder(project)
 
-    assert_receive :build_started, 1_000
+    assert_receive :build_started
 
     output = [
       "** (Mix.Error) httpc request failed with: {:failed_connect, ...}.",
@@ -180,8 +176,7 @@ defmodule Expert.EngineNode.BuilderTest do
     send(builder_pid, {:fake_port, {:exit_status, 1}})
 
     assert_receive {:engine_build_complete, :builder_test, ^builder_pid,
-                    {:error, "Build script exited with status: 1", captured}},
-                   5_000
+                    {:error, "Build script exited with status: 1", captured}}
 
     # The full multi-line output is forwarded so callers see the actual error
     # instead of just the bottom of the stacktrace.
@@ -201,7 +196,7 @@ defmodule Expert.EngineNode.BuilderTest do
 
     {:ok, builder_pid} = start_builder(project)
 
-    assert_receive :build_started, 1_000
+    assert_receive :build_started
 
     # Set the port that the GenServer is monitoring so the {:EXIT, port, reason}
     # clause matches.
@@ -212,8 +207,7 @@ defmodule Expert.EngineNode.BuilderTest do
     send(builder_pid, {:EXIT, fake_port, :killed})
 
     assert_receive {:engine_build_complete, :builder_test, ^builder_pid,
-                    {:error, :killed, captured}},
-                   5_000
+                    {:error, :killed, captured}}
 
     assert captured =~ "** (RuntimeError) something went wrong"
     assert captured =~ "build_engine.exs:33: (file)"
@@ -229,7 +223,7 @@ defmodule Expert.EngineNode.BuilderTest do
 
     {:ok, builder_pid} = start_builder(project)
 
-    assert_receive :build_started, 1_000
+    assert_receive :build_started
 
     # Send 200 lines (well above the @max_output_lines cap of 50).
     for n <- 1..200 do
@@ -238,9 +232,7 @@ defmodule Expert.EngineNode.BuilderTest do
 
     send(builder_pid, {:fake_port, {:exit_status, 1}})
 
-    assert_receive {:engine_build_complete, :builder_test, ^builder_pid,
-                    {:error, _msg, captured}},
-                   5_000
+    assert_receive {:engine_build_complete, :builder_test, ^builder_pid, {:error, _msg, captured}}
 
     captured_lines = String.split(captured, "\n")
     # 50 retained body lines preceded by a single marker line indicating omission.
@@ -271,8 +263,7 @@ defmodule Expert.EngineNode.BuilderTest do
     send(builder_pid, {nil, {:data, {:eol, second}}})
 
     assert_receive {:engine_build_complete, :builder_test, ^builder_pid,
-                    {:ok, {paths, ^tooling_env}}},
-                   5_000
+                    {:ok, {paths, ^tooling_env}}}
 
     assert paths == Forge.Path.glob([engine_path, "lib/**/ebin"])
   end

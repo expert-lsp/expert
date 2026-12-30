@@ -77,7 +77,7 @@ defmodule Engine.Build.Document.Compilers.EExTest do
       assert result.message =~ "'%>'"
       assert {1, column} = result.position
       # The error's column differs on different elixir versions.
-      assert column == 1 or column == 4
+      assert column in [1, 4]
       assert result.severity == :error
       assert result.source == "EEx"
       assert result.uri

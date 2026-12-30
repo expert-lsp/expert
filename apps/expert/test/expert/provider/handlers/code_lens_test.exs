@@ -17,8 +17,6 @@ defmodule Expert.Provider.Handlers.CodeLensTest do
   alias GenLSP.Requests.TextDocumentCodeLens
   alias GenLSP.Structures
 
-  @project_ready_timeout :timer.seconds(15)
-
   setup_all do
     start_supervised!({DynamicSupervisor, Expert.EngineBuild.DynamicSupervisor.options()})
     start_supervised!(Expert.EngineBuilds)
@@ -35,7 +33,7 @@ defmodule Expert.Provider.Handlers.CodeLensTest do
     EngineApi.register_listener(project, self(), [project_compiled()])
     EngineApi.schedule_compile(project, true)
 
-    assert_receive project_compiled(), @project_ready_timeout
+    assert_receive project_compiled()
 
     {:ok, project: project}
   end

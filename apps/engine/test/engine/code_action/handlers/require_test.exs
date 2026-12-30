@@ -87,8 +87,7 @@ defmodule Engine.CodeAction.Handlers.RequireTest do
       result_text =
         Case.apply_edits(original_text, action.changes.edits, trim: false)
 
-      assert result_text =~ ~r/require Kernel\n\s*require Logger/s or
-               result_text =~ ~r/require Logger\n\s*require Kernel/s
+      assert result_text =~ ~r/require Kernel\n\s*require Logger/s
     end
 
     test "adds require without extra blank lines between existing requires" do

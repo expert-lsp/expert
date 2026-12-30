@@ -42,13 +42,13 @@ defmodule Forge.EPMD do
 
       $ EXPERT_PARENT_NODE=expert_parent_foo@macstudio EXPERT_PARENT_PORT=52914 \
           iex --erl "-start_epmd false -epmd_module Elixir.Forge.EPMD" --sname expert-project-bar
-      iex> Forge.NodePortMapper.register()
+      iex(expert-project-bar@macstudio)> Forge.NodePortMapper.register()
 
   And in another terminal:
 
       $ EXPERT_PARENT_NODE=expert_parent_foo@macstudio EXPERT_PARENT_PORT=52914 \
           iex --erl "-start_epmd false -epmd_module Elixir.Forge.EPMD" --sname expert-project-baz
-      iex> Forge.NodePortMapper.register()
+      iex(expert-project-baz@macstudio)> Forge.NodePortMapper.register()
 
   If you try `Node.ping(:expert-project-bar@HOSTNAME)` from the last node, it should work.
   The child nodes will find each other even without EPMD.

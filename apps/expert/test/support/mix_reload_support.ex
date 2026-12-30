@@ -107,8 +107,7 @@ defmodule Expert.Test.MixReloadSupport do
   def await_build(%{project: project} = context, expected_status) do
     root_uri = project.root_uri
 
-    assert_receive project_compiled(project: %Project{root_uri: ^root_uri}, status: status),
-                   15_000
+    assert_receive project_compiled(project: %Project{root_uri: ^root_uri}, status: status)
 
     assert_receive project_diagnostics(
                      project: %Project{root_uri: ^root_uri},

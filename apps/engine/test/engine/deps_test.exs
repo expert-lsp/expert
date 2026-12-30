@@ -5,9 +5,7 @@ defmodule Engine.DepsTest do
 
   describe "dep_version/1" do
     test "returns the version of a loaded OTP application (atom form)" do
-      assert {:ok, version} = Deps.dep_version(:elixir)
-      assert is_binary(version)
-      assert Regex.match?(~r/^\d+\.\d+/, version)
+      assert Deps.dep_version(:elixir) == {:ok, System.version()}
     end
 
     test "returns :error when the atom does not correspond to a loaded app" do
@@ -15,9 +13,7 @@ defmodule Engine.DepsTest do
     end
 
     test "returns the version when given a string matching a loaded app" do
-      assert {:ok, version} = Deps.dep_version("elixir")
-      assert is_binary(version)
-      assert Regex.match?(~r/^\d+\.\d+/, version)
+      assert Deps.dep_version("elixir") == {:ok, System.version()}
     end
 
     test "returns :error when the string does not match any existing atom" do

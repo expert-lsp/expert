@@ -15,8 +15,6 @@ defmodule Engine.BuildTest do
   alias Forge.Document
   alias Forge.Project
 
-  @project_compile_timeout :timer.seconds(15)
-
   def compile_document(%Project{} = project, file_path \\ nil, source_code) do
     uri =
       if is_binary(file_path) do
@@ -82,14 +80,14 @@ defmodule Engine.BuildTest do
       {:ok, project} = with_project(:project_metadata)
       EngineApi.schedule_compile(project, true)
 
-      assert_receive project_compiled(status: :success), @project_compile_timeout
+      assert_receive project_compiled(status: :success)
     end
 
     test "receives metadata about the defined modules" do
       {:ok, project} = with_project(:project_metadata)
 
       EngineApi.schedule_compile(project, true)
-      assert_receive project_compiled(status: :success), @project_compile_timeout
+      assert_receive project_compiled(status: :success)
       assert_received module_updated(name: ProjectMetadata, functions: functions)
 
       assert {:zero_arity, 0} in functions
@@ -102,7 +100,7 @@ defmodule Engine.BuildTest do
     test "unsaved child mix.exs edits leave the loaded child project intact" do
       {:ok, project} = with_project(:umbrella)
       EngineApi.schedule_compile(project, true)
-      assert_receive project_compiled(status: :success), @project_compile_timeout
+      assert_receive project_compiled(status: :success)
       assert_receive project_diagnostics(diagnostics: [])
 
       mix_path = Path.join([Project.root_path(project), "apps", "first", "mix.exs"])
@@ -125,7 +123,7 @@ defmodule Engine.BuildTest do
       assert EngineApi.call(project, Umbrella.First.MixProject, :project) == original
 
       EngineApi.schedule_compile(project, true)
-      assert_receive project_compiled(status: :success), @project_compile_timeout
+      assert_receive project_compiled(status: :success)
       assert_receive project_diagnostics(diagnostics: [])
     end
 
@@ -133,7 +131,7 @@ defmodule Engine.BuildTest do
       {:ok, project} = with_project(:umbrella)
       EngineApi.schedule_compile(project, true)
 
-      assert_receive project_compiled(status: :success), :timer.seconds(15)
+      assert_receive project_compiled(status: :success)
       assert_receive project_diagnostics(diagnostics: [])
 
       assert_receive module_updated(name: Umbrella.First, functions: functions)
@@ -152,7 +150,7 @@ defmodule Engine.BuildTest do
     test "writes each app's imported calls next to its beams by file" do
       {:ok, project} = with_project(:umbrella)
       EngineApi.schedule_compile(project, true)
-      assert_receive project_compiled(status: :success), :timer.seconds(15)
+      assert_receive project_compiled(status: :success)
 
       for {app, module} <- [first: Umbrella.First, second: Umbrella.Second] do
         assert [path] =
@@ -212,7 +210,7 @@ defmodule Engine.BuildTest do
       {:ok, project} = with_project(:compilation_errors)
       EngineApi.schedule_compile(project, true)
 
-      assert_receive project_compiled(status: :error), @project_compile_timeout
+      assert_receive project_compiled(status: :error)
       assert_receive project_diagnostics(diagnostics: [%Diagnostic{}])
     end
   end
@@ -222,7 +220,7 @@ defmodule Engine.BuildTest do
       {:ok, project} = with_project(:token_metadata_compilation)
       EngineApi.schedule_compile(project, true)
 
-      assert_receive project_compiled(status: :success), @project_compile_timeout
+      assert_receive project_compiled(status: :success)
       assert_receive project_diagnostics(diagnostics: [])
     end
   end
@@ -247,7 +245,7 @@ defmodule Engine.BuildTest do
     test "stuff when #{inspect(@feature_condition)}", %{project: project} do
       EngineApi.schedule_compile(project, true)
 
-      assert_receive project_compiled(status: :error), @project_compile_timeout
+      assert_receive project_compiled(status: :error)
       assert_receive project_diagnostics(diagnostics: [%Diagnostic{} = diagnostic])
 
       assert diagnostic.uri
@@ -263,7 +261,7 @@ defmodule Engine.BuildTest do
       {:ok, project} = with_project(:compilation_warnings)
       EngineApi.schedule_compile(project, true)
 
-      assert_receive project_compiled(status: :success), @project_compile_timeout
+      assert_receive project_compiled(status: :success)
       assert_receive project_diagnostics(diagnostics: diagnostics)
 
       assert [%Diagnostic{}, %Diagnostic{}] = diagnostics
@@ -278,7 +276,7 @@ defmodule Engine.BuildTest do
     {:ok, project} = with_project(:protocol_diagnostics)
     EngineApi.schedule_compile(project, true)
 
-    assert_receive project_compiled(status: :success), @project_compile_timeout
+    assert_receive project_compiled(status: :success)
     assert_receive project_diagnostics(diagnostics: [])
   end
 
@@ -845,7 +843,7 @@ defmodule Engine.BuildTest do
       test "compiling a project with callback errors" do
         {:ok, project} = with_project(:compilation_callback_errors)
         EngineApi.schedule_compile(project, false)
-        assert_receive project_compiled(status: :error), @project_compile_timeout
+        assert_receive project_compiled(status: :error)
         assert_receive project_diagnostics(diagnostics: [diagnostic])
 
         file_name =

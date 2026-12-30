@@ -6,9 +6,8 @@ defmodule Forge.Ast.Parser.SpitfireTest do
 
   describe "string_to_quoted/1" do
     test "returns {:ok, ast, comments} for valid code" do
-      assert {:ok, ast, comments} = Spitfire.string_to_quoted("defmodule Foo do end")
+      assert {:ok, ast, []} = Spitfire.string_to_quoted("defmodule Foo do end")
       assert {:defmodule, _, _} = ast
-      assert is_list(comments)
     end
 
     test "returns {:error, ast, error, comments} for code with syntax errors" do
@@ -24,7 +23,7 @@ defmodule Forge.Ast.Parser.SpitfireTest do
       assert {:error, :crashed, %CaseClauseError{}, stacktrace} =
                Spitfire.string_to_quoted("some code")
 
-      assert is_list(stacktrace)
+      assert [{_module, _function, _arity, _location} | _] = stacktrace
     end
   end
 
@@ -41,7 +40,7 @@ defmodule Forge.Ast.Parser.SpitfireTest do
       assert {:error, :crashed, %CaseClauseError{}, stacktrace} =
                Spitfire.container_cursor_to_quoted("some fragment")
 
-      assert is_list(stacktrace)
+      assert [{_module, _function, _arity, _location} | _] = stacktrace
     end
   end
 end

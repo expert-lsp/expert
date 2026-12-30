@@ -15,6 +15,8 @@ defmodule Forge.AstTest do
   alias Forge.Document.Position
   alias Sourceror.Zipper
 
+  doctest Forge.Ast
+
   describe "cursor_path/2" do
     defp cursor_path(text) do
       {position, document} = pop_cursor(text, as: :document)

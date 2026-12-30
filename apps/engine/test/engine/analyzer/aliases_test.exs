@@ -292,8 +292,7 @@ defmodule Engine.Analyzer.AliasesTest do
         >
         |> aliases_at_cursor()
 
-      assert is_map(aliases)
-      refute Map.has_key?(aliases, :Helpers)
+      assert aliases == %{__MODULE__: TopLevel, TopLevel: TopLevel}
     end
   end
 

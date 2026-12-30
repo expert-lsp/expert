@@ -2066,8 +2066,7 @@ defmodule Expert.Search.Store.Backends.SqliteTest do
 
     test "are replaced with the rest of their file", %{project: project, entry: entry} do
       assert :ok = Sqlite.replace_all(project, [entry])
-      assert %{} = paths = Sqlite.path_to_ids(project)
-      assert Map.has_key?(paths, entry.path)
+      assert Map.has_key?(Sqlite.path_to_ids(project), entry.path)
 
       update = fn _write_batch -> {:ok, :updated} end
 

@@ -96,7 +96,7 @@ defmodule Expert.Project.DiagnosticsTest do
         file_diagnostics(diagnostics: [diagnostic(document.uri)], uri: document.uri)
 
       EngineApi.broadcast(project, file_diagnostics_message)
-      assert_receive {:transport, %TextDocumentPublishDiagnostics{}}, 500
+      assert_receive {:transport, %TextDocumentPublishDiagnostics{}}
 
       Document.Store.close(document.uri)
 
@@ -125,8 +125,7 @@ defmodule Expert.Project.DiagnosticsTest do
       assert_receive {:transport,
                       %TextDocumentPublishDiagnostics{
                         params: %PublishDiagnosticsParams{diagnostics: [diagnostic]}
-                      }},
-                     500
+                      }}
 
       assert %Structures.Diagnostic{} = diagnostic
 

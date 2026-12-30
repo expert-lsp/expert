@@ -38,28 +38,17 @@ defmodule Forge.Test.CursorSupport do
       ...>   alias Foo|
       ...> end
       ...> \"""
-
-      iex> pop_cursor(code)
-      {
-        %Position{line: 2, column: 12},
-        \"""
-        defmodule MyModule do
-          alias Foo
-        end
-        \"""
-      }
-
-      iex> pop_cursor(code, as: :document)
-      {
-        %Position{line: 2, column: 12},
-        %Document{uri: "file:///file.ex", ...}
-      }
-
-      iex> pop_cursor(code, document: "my_doc.ex")
-      {
-        %Position{line: 2, column: 12},
-        %Document{uri: "file:///my_doc.ex", ...}
-      }
+      iex> {position, text} = pop_cursor(code)
+      iex> {position.line, position.character}
+      {2, 12}
+      iex> text
+      "defmodule MyModule do\\n  alias Foo\\nend\\n"
+      iex> {position, document} = pop_cursor(code, as: :document)
+      iex> {position.line, position.character, document.uri}
+      {2, 12, "file:///file.ex"}
+      iex> {_position, document} = pop_cursor(code, document: "file:///my_doc.ex")
+      iex> document.uri
+      "file:///my_doc.ex"
 
   """
   @spec pop_cursor(text :: String.t(), [opt]) ::

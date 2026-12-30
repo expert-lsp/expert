@@ -99,8 +99,8 @@ defmodule Expert.Search.Indexer.Analyzer do
   We could get the expansion for the `Issue` alias at the cursor position
   like so:
 
-      iex> Analyzer.expand_alias([:Issue], analysis, position)
-      {:ok, Project.Issue}
+      Analyzer.expand_alias([:Issue], analysis, position)
+      #=> {:ok, Project.Issue}
 
   Another example:
 
@@ -119,13 +119,13 @@ defmodule Expert.Search.Indexer.Analyzer do
 
   This would yield the same result:
 
-      iex> Analyzer.expand_alias([:MyProject, :Issue], analysis, position)
-      {:ok, Project.Issue}
+      Analyzer.expand_alias([:MyProject, :Issue], analysis, position)
+      #=> {:ok, Project.Issue}
 
   If no aliases are present at the given position, no expansion occurs:
 
-      iex> Analyzer.expand_alias([:Some, :Other, :Module], analysis, position)
-      {:ok, Some.Other.Module}
+      Analyzer.expand_alias([:Some, :Other, :Module], analysis, position)
+      #=> {:ok, Some.Other.Module}
 
   """
   @spec expand_alias(

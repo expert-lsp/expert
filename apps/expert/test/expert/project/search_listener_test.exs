@@ -64,8 +64,9 @@ defmodule Expert.Project.SearchListenerTest do
     assert_receive project_compiled(status: :success)
   end
 
-  test "requests an incremental initial compile" do
+  test "requests an incremental initial compile", %{project: project} do
     assert_receive {:compile, false}
+    assert_called(Expert.Project.Node.trigger_build(^project, false), 1)
   end
 
   describe "registering the diagnostics" do
