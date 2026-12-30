@@ -172,6 +172,22 @@ defmodule Expert.Engine.CodeIntelligence.DefinitionTest do
       assert definition_line == "  «defstruct [:field, another_field: nil]»"
     end
 
+    test "find the struct of a field", %{project: project, uri: referenced_uri} do
+      subject_module = ~q[
+        defmodule UsesRemoteStruct do
+          def uses_field() do
+            value = %MyDefinition{}
+            value.fie|ld
+          end
+        end
+      ]
+
+      assert {:ok, ^referenced_uri, definition_line} =
+               definition(project, subject_module, referenced_uri)
+
+      assert definition_line == "  «defstruct [:field, another_field: nil]»"
+    end
+
     test "find the macro definition", %{project: project, uri: referenced_uri} do
       subject_module = ~q[
         defmodule UsesRemoteFunction do

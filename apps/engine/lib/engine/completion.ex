@@ -16,8 +16,9 @@ defmodule Engine.Completion do
   what to look up in the index for the rest of the project.
   """
   def complete(%Env{} = env) do
-    env
-    |> Context.new()
+    context = Context.new(env)
+
+    %{context | piped: Fields.piped_type(context)}
     |> suggestions(Code.Fragment.cursor_context(env.prefix))
     |> Enum.split_with(&is_struct/1)
   end
@@ -97,8 +98,12 @@ defmodule Engine.Completion do
   defp expand({:alias, {:local_or_var, ~c"__MODULE__"}, typed}, context),
     do: Modules.complete(context, "__MODULE__." <> List.to_string(typed))
 
-  defp expand({:unquoted_atom, typed}, _context),
-    do: Modules.erlang(List.to_string(typed))
+  defp expand({:unquoted_atom, typed}, context) do
+    typed = List.to_string(typed)
+
+    # The atom in `state[:na|` is one of the keys of `state` when they are known
+    with [] <- Fields.in_access(context, typed), do: Modules.erlang(typed)
+  end
 
   defp expand({:sigil, hint}, context) do
     for %{name: "sigil_" <> name} = sigil <- Callables.local(context, "sigil_#{hint}"),
@@ -158,7 +163,7 @@ defmodule Engine.Completion do
         Callables.local(context, hint)
 
       context.cursor_env.function ->
-        Fields.in_update(context, hint) ++
+        Fields.in_map(context, hint) ++
           variables(context, hint) ++ Callables.local(context, hint)
 
       true ->
@@ -197,7 +202,9 @@ defmodule Engine.Completion do
   defp expand({:operator_arity, operator}, context),
     do: Callables.local(context, "#{operator}/")
 
-  defp expand(:expr, context), do: expression(context)
+  defp expand(:expr, context),
+    do: Fields.in_access(context, "") ++ Fields.in_map(context, "") ++ expression(context)
+
   defp expand({:local_call, _name}, context), do: expression(context)
   defp expand({:operator_call, _operator}, context), do: expression(context)
   defp expand({:dot_call, _path, _name}, context), do: expression(context)

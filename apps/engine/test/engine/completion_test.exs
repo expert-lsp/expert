@@ -496,6 +496,11 @@ defmodule Engine.CompletionTest do
   end
 
   describe "complete/1 after a variable" do
+    setup do
+      patch(Cache, :fetch_formatter, :error)
+      :ok
+    end
+
     @tag :tmp_dir
     test "returns the fields of a compiled struct with the types of its t type", %{
       tmp_dir: tmp_dir
@@ -732,6 +737,81 @@ defmodule Engine.CompletionTest do
       assert field_names(source) == []
     end
 
+    test "returns the keys of the value that a map pattern matches" do
+      for pattern <- [
+            "%{ho^} = URI.parse(url)",
+            "%{port: port, ho^} = URI.parse(url)",
+            "{:ok, %{ho^}} = {:ok, URI.parse(url)}",
+            "case URI.parse(url) do\n  %{ho^} -> :ok\nend",
+            "with %{ho^} <- URI.parse(url), do: :ok",
+            "settings = %{host: url}\n%{ho^} = settings"
+          ] do
+        {candidates, _lookups} = complete(in_function(pattern), cursor: "^")
+        assert %Candidate.StructField{name: "host", call?: false} in candidates
+      end
+    end
+
+    test "returns no keys in a map that is not a pattern" do
+      {candidates, _lookups} = complete(in_function("%{ho^}"), cursor: "^")
+      refute Enum.any?(candidates, &is_struct(&1, Candidate.StructField))
+    end
+
+    test "returns the keys of a map as atoms in the brackets" do
+      for {access, keys} <- [
+            {"settings[:th^]", [":theme"]},
+            {"settings[:^]", [":role", ":theme"]},
+            {"settings[^]", [":role", ":theme"]},
+            {"URI.parse(url)[:ho^]", []},
+            {"options = [limit: url, order: :asc]\noptions[:li^]", [":limit"]},
+            {"options = [limit: url, order: :asc]\noptions[:^]", [":limit", ":order"]}
+          ] do
+        code = in_function("settings = %{theme: url, role: :admin}\n" <> access)
+        {candidates, _lookups} = complete(code, cursor: "^")
+
+        assert Enum.sort(for %Candidate.MapField{name: name} <- candidates, do: name) == keys
+      end
+    end
+
+    test "returns only the keys after a colon in the brackets when they are known" do
+      code = in_function("options = [limit: url, order: :asc]\noptions[:^]")
+      {candidates, []} = complete(code, cursor: "^")
+      assert Enum.sort(Enum.map(candidates, & &1.name)) == [":limit", ":order"]
+
+      {candidates, []} = complete(in_function("url[:li^]"), cursor: "^")
+      assert %Candidate.Module{name: ":lists"} = Enum.find(candidates, &(&1.name == ":lists"))
+    end
+
+    test "returns what the functions return and which ones reject the piped value" do
+      cache = ElixirTypes.Cache.new()
+      ElixirTypes.Cache.warm(cache, [URI])
+      :persistent_term.put({Engine.Build, :type_options}, cache: cache)
+      on_exit(fn -> :persistent_term.erase({Engine.Build, :type_options}) end)
+
+      {candidates, _lookups} = complete(in_function("URI.parse(url) |> URI.^"), cursor: "^")
+
+      metadata =
+        for %Candidate.Function{} = function <- candidates,
+            into: %{},
+            do: {{function.name, function.arity}, function.metadata}
+
+      assert metadata[{"append_path", 2}] == %{returns: "dynamic(%URI{path: binary()})"}
+      assert metadata[{"encode", 1}] == %{returns: "binary()", rejects_piped: true}
+      assert metadata[{"to_string", 1}] == %{}
+      assert String.length(metadata[{"__struct__", 0}].returns) == 80
+
+      {[parse], _lookups} = complete(in_function("URI.pars^"), cursor: "^")
+      assert parse.metadata == %{returns: "dynamic(%URI{})"}
+    end
+
+    test "returns the functions of a module in a variable" do
+      {candidates, lookups} = complete("module = URI\nmodule.pars^", cursor: "^")
+
+      assert [%Candidate.Function{name: "parse", origin: "URI"}] = candidates
+      assert [{:functions, "URI", "pars", _visibilities}] = lookups
+
+      assert complete("value = nil\nvalue.^", cursor: "^") == {[], []}
+    end
+
     test "returns the keys of an updated map with the variables" do
       {candidates, _lookups} =
         complete("defmodule Cart do\ndef run(port_key) do\nuri = %URI{}\n%{uri | por^}",
@@ -753,6 +833,16 @@ defmodule Engine.CompletionTest do
     {:ok, env} = Env.new(project(), Ast.analyze(document), position)
 
     Completion.complete(%Env{env | analysis: nil})
+  end
+
+  defp in_function(body) do
+    """
+    defmodule Cart do
+      def run(url) do
+        #{body}
+      end
+    end
+    """
   end
 
   defp field_names(source) do

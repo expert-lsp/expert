@@ -313,6 +313,33 @@ defmodule Expert.CodeIntelligence.CompletionTest do
       [completion] = complete(project, " %Stru|")
       assert completion.label == "Struct"
     end
+
+    test "the keys of a map have higher completion priority than modules", %{project: project} do
+      key = %Candidate.MapField{name: ":theme", call?: false}
+      module = %Candidate.Module{name: ":thoas", full_name: ":thoas", metadata: %{}}
+      patch(EngineApi, :complete, {[module, key], []})
+
+      assert ["settings[:theme]", "settings[:thoas]"] =
+               project
+               |> complete("settings[:th|]")
+               |> Enum.sort_by(& &1.sort_text)
+               |> Enum.map(&apply_completion/1)
+    end
+
+    test "functions that reject the piped value have lower completion priority", %{
+      project: project
+    } do
+      function = %Candidate.Function{origin: "URI", type: :function, arity: 1}
+      encode = %{function | name: "encode", metadata: %{returns: "binary()", rejects_piped: true}}
+      to_string = %{function | name: "to_string", metadata: %{}}
+      patch(EngineApi, :complete, {[encode, to_string], []})
+
+      assert [to_string, encode] =
+               project |> complete("uri |> URI.|") |> Enum.sort_by(& &1.sort_text)
+
+      assert to_string.detail == "(function)"
+      assert encode.detail == "(function) -> binary()"
+    end
   end
 
   def with_all_completion_candidates(_) do

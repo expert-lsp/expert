@@ -50,7 +50,7 @@ defmodule Engine.MixProject do
       Mix.Dialyzer.dependency(),
       {:elixir_sense,
        github: "elixir-lsp/elixir_sense", ref: "42247bf0e29bd770e2ed2bedbb0dc5e2fc442557"},
-      {:elixir_types, "~> 0.1"},
+      {:elixir_types, "~> 0.3"},
       {:forge, path: "../forge"},
       {:gen_lsp, "~> 0.11.4"},
       {:logger_backends, "~> 1.0"},

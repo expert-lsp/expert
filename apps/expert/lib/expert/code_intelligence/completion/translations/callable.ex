@@ -57,10 +57,10 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Callable do
       end
 
     detail =
-      if callback?(callable) do
-        "(callback)"
-      else
-        "(#{callable.type})"
+      cond do
+        callback?(callable) -> "(callback)"
+        returns = callable.metadata[:returns] -> "(#{callable.type}) -> #{returns}"
+        true -> "(#{callable.type})"
       end
 
     env
@@ -160,26 +160,30 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Callable do
 
     # elixir_sense suggests child_spec as a callback, though it's not formally one.
     deprecated? = Map.has_key?(metadata, :deprecated)
-    dunder? = String.starts_with?(name, "__")
-    callback? = callback?(callable)
-
-    local_priority =
-      cond do
-        dunder? -> 9
-        callback? -> 8
-        true -> 1
-      end
+    local_priority = local_priority(callable, callback?(callable))
 
     cond do
       origin === "Kernel" or origin === "Kernel.SpecialForms" or name in @default_functions ->
-        local_priority = if dunder?, do: 9, else: 1
-        Builder.set_sort_scope(item, SortScope.global(deprecated?, local_priority))
+        Builder.set_sort_scope(
+          item,
+          SortScope.global(deprecated?, local_priority(callable, false))
+        )
 
       origin === position_module ->
         Builder.set_sort_scope(item, SortScope.local(deprecated?, local_priority))
 
       true ->
         Builder.set_sort_scope(item, SortScope.remote(deprecated?, local_priority))
+    end
+  end
+
+  defp local_priority(%_{name: name, metadata: metadata}, callback?) do
+    cond do
+      String.starts_with?(name, "__") -> 9
+      callback? -> 8
+      # The first argument takes another type than the value in front of the pipe
+      Map.has_key?(metadata, :rejects_piped) -> 7
+      true -> 1
     end
   end
 

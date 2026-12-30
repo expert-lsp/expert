@@ -152,13 +152,22 @@ defmodule Engine.Completion.Callables do
   defp callable_candidates([], _context), do: []
 
   defp callable_candidates(exports, context) do
+    signatures = signatures(exports)
+
     context.env.project
     |> Documentation.callables(
       context.env.document.path,
       Enum.map(exports, &{&1.name, &1.arity, &1.signature})
     )
-    |> Enum.zip_with(exports, fn {argument_names, parens?}, export ->
+    |> Enum.zip(signatures)
+    |> Enum.zip_with(exports, fn {{argument_names, parens?}, signature}, export ->
       kind = if export.kind == :macro, do: Candidate.Macro, else: Candidate.Function
+
+      metadata =
+        export
+        |> Map.take([:deprecated, :implementing])
+        |> Map.merge(checked(signature, context.piped))
+        |> Map.reject(&(!elem(&1, 1)))
 
       struct(kind,
         name: export.name,
@@ -168,10 +177,64 @@ defmodule Engine.Completion.Callables do
         type: export.kind,
         visibility: export.visibility,
         summary: export.summary,
-        metadata: Map.reject(Map.take(export, [:deprecated, :implementing]), &(!elem(&1, 1))),
+        metadata: metadata,
         parens?: parens?
       )
     end)
+  end
+
+  # Reads the signatures that the type checker has inferred, and infers the
+  # other ones for the next request
+  defp signatures(exports) do
+    options = [sources: [:builtin, :cache]] ++ Engine.Build.type_options()
+
+    signatures =
+      for %{module: module, name: name, arity: arity} <- exports,
+          do: ElixirTypes.signature(module, String.to_atom(name), arity, options)
+
+    with [_ | _] = modules <-
+           for(
+             {export, {:error, :not_inferred}} <- Enum.zip(exports, signatures),
+             uniq: true,
+             do: export.module
+           ),
+         {:ok, cache} <- Keyword.fetch(options, :cache) do
+      Task.start(fn -> ElixirTypes.Cache.warm(cache, modules) end)
+    end
+
+    signatures
+  end
+
+  defp checked({:ok, %{clauses: clauses}}, piped) do
+    %{
+      returns: returns(clauses),
+      rejects_piped: piped != nil and Enum.all?(clauses, &rejects?(&1, piped))
+    }
+  end
+
+  defp checked({:error, _reason}, _piped), do: %{}
+
+  defp rejects?({[first | _arguments], _returns}, piped),
+    do: not ElixirTypes.Type.compatible?(piped, first)
+
+  defp rejects?({[], _returns}, _piped), do: true
+
+  # The type is printed on one line, and a long one is cut
+  defp returns(clauses) do
+    printed =
+      clauses
+      |> Enum.map(&elem(&1, 1))
+      |> ElixirTypes.Type.union()
+      |> ElixirTypes.Type.to_quoted()
+      |> Code.quoted_to_algebra()
+      |> Inspect.Algebra.format(:infinity)
+      |> IO.iodata_to_binary()
+
+    cond do
+      printed == "dynamic()" -> nil
+      String.length(printed) > 80 -> String.slice(printed, 0, 79) <> "…"
+      true -> printed
+    end
   end
 
   @doc """
