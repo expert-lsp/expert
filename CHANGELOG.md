@@ -382,6 +382,3 @@
 
 * release as 0.1.0 ([7625d3c](https://github.com/expert-lsp/expert/commit/7625d3cb530897c02657837fad2b4116228346e9))
 * release as 0.1.0-rc.0 ([c98b870](https://github.com/expert-lsp/expert/commit/c98b870fc073656cb955defda8b8623f71d2abc8))
-
-## Unreleased
-No changes yet
