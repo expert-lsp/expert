@@ -26,7 +26,7 @@ defmodule Expert.CodeIntelligence.Completion do
   @expert_deps Enum.map([:expert | Mix.Project.deps_apps()], &Atom.to_string/1)
 
   def trigger_characters do
-    [".", "@", "&", "%", "^", ":", "!", "-", "~"]
+    [".", "@", "&", "%", "^", ":", "!", "-", "~", "/"]
   end
 
   @spec complete(Project.t(), Analysis.t(), Position.t(), CompletionContext.t()) ::
@@ -219,6 +219,9 @@ defmodule Expert.CodeIntelligence.Completion do
     items = Enum.map(items, &Builder.set_sort_scope(&1, "000"))
     {Enum.uniq_by(items ++ ordinary_items, &{&1.label, &1.kind}), incomplete?}
   end
+
+  # Only semantic metadata completes after a slash, as in `~p"/|"`.
+  defp ordinary_completions(_project, _env, %CompletionContext{trigger_character: "/"}), do: []
 
   defp ordinary_completions(project, env, context) do
     prefix_tokens = Env.prefix_tokens(env, 1)
