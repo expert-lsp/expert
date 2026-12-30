@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.8](https://github.com/expert-lsp/expert/compare/v0.2.7...v0.2.8) (2026-12-30)
+
+
+### Bug Fixes
+
+* **deps:** bump sourceror ([#1118](https://github.com/expert-lsp/expert/issues/1118)) ([203db2f](https://github.com/expert-lsp/expert/commit/203db2fe92e509b5563316ff6a7c4864fbc6bb6d))
+* detection whether we are in HEEx sigil ([#1125](https://github.com/expert-lsp/expert/issues/1125)) ([c620fef](https://github.com/expert-lsp/expert/commit/c620fef47d181ea00aa3545951dd1893e2b19e82))
+
 ## [0.2.7](https://github.com/expert-lsp/expert/compare/v0.2.6...v0.2.7) (2026-12-24)
 
 
