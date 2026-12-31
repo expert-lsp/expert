@@ -122,6 +122,77 @@ defmodule Forge.ProjectTest do
     end
   end
 
+  describe "script/2" do
+    @describetag :tmp_dir
+
+    setup %{tmp_dir: tmp_dir} do
+      script_path = Path.join(tmp_dir, "fetch.exs")
+      File.write!(script_path, "Mix.install([:req])\n")
+
+      [script_uri: Document.Path.to_uri(script_path), script_path: script_path]
+    end
+
+    test "is rooted at the script", %{script_uri: script_uri, script_path: script_path} do
+      project = Project.script(script_uri, {1, "[[:req]]"})
+
+      assert Project.kind(project) == :script
+      assert project.root_uri == script_uri
+      assert project.mix_install == {1, "[[:req]]"}
+      assert Project.script_path(project) == script_path
+    end
+
+    test "has the directory of the script as its root directory", %{
+      tmp_dir: tmp_dir,
+      script_uri: script_uri
+    } do
+      project = Project.script(script_uri, {1, "[[:req]]"})
+
+      assert Project.root_path(project) == tmp_dir
+      assert Project.project_path(project) == tmp_dir
+    end
+
+    test "is a script even when its directory has a mix.exs", %{
+      tmp_dir: tmp_dir,
+      script_uri: script_uri
+    } do
+      File.write!(Path.join(tmp_dir, "mix.exs"), "defmodule MixProject do\nend\n")
+
+      project = Project.script(script_uri, {1, "[[:req]]"})
+
+      assert Project.kind(project) == :script
+      assert project.mix_exs_uri == nil
+    end
+
+    test "is named after the script", %{script_uri: script_uri} do
+      assert Project.name(Project.script(script_uri, {1, "[[:req]]"})) == "fetch.exs"
+    end
+
+    test "shares no unique name or workspace with the project of its directory or another script",
+         %{tmp_dir: tmp_dir, script_uri: script_uri} do
+      other_path = Path.join(tmp_dir, "report.exs")
+      File.write!(other_path, "Mix.install([:req])\n")
+
+      projects = [
+        Project.script(script_uri, {1, "[[:req]]"}),
+        Project.script(Document.Path.to_uri(other_path), {1, "[[:req]]"}),
+        tmp_dir |> Document.Path.to_uri() |> Project.bare()
+      ]
+
+      unique_names = Enum.map(projects, &Project.unique_name/1)
+      workspaces = Enum.map(projects, &Project.workspace_path/1)
+
+      assert Enum.uniq(unique_names) == unique_names
+      assert Enum.uniq(workspaces) == workspaces
+    end
+
+    test "creates its workspace", %{script_uri: script_uri} do
+      project = Project.script(script_uri, {1, "[[:req]]"})
+
+      assert :ok = Project.ensure_workspace(project)
+      assert File.dir?(Project.workspace_path(project))
+    end
+  end
+
   describe "new/1" do
     @tag :tmp_dir
     test "assigns bare kind to non-mix elixir projects", %{tmp_dir: tmp_dir} do

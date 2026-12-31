@@ -170,7 +170,7 @@ defmodule Engine.Mix do
     end
   end
 
-  def in_project(%Project{kind: :bare}, fun) do
+  def in_project(%Project{kind: kind}, fun) when kind in [:bare, :script] do
     run_and_normalize(fn -> fun.(nil) end)
   end
 
@@ -223,6 +223,18 @@ defmodule Engine.Mix do
   end
 
   @doc "Returns evaluated Mix configuration from the project's runtime."
+  def project_configuration(%Project{kind: :script}) do
+    build_path = System.fetch_env!("MIX_BUILD_PATH")
+
+    dependency_apps =
+      case File.ls(Path.join(build_path, "lib")) do
+        {:ok, apps} -> Enum.map(apps, &String.to_atom/1)
+        {:error, _} -> []
+      end
+
+    {:ok, %{build_path: build_path, dependency_apps: dependency_apps}}
+  end
+
   def project_configuration(%Project{kind: :mix} = project) do
     in_project(project, fn project_module ->
       dependencies =

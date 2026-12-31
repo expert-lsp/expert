@@ -9,6 +9,7 @@ defmodule Forge.Project do
 
   defstruct root_uri: nil,
             mix_exs_uri: nil,
+            mix_install: nil,
             kind: :bare,
             mix_env: nil,
             mix_target: nil,
@@ -21,13 +22,17 @@ defmodule Forge.Project do
   @type t :: %__MODULE__{
           root_uri: Forge.uri() | nil,
           mix_exs_uri: Forge.uri() | nil,
-          kind: :mix | :bare,
+          mix_install: mix_install() | nil,
+          kind: :mix | :bare | :script,
           entropy: non_neg_integer(),
           mix_env: atom(),
           mix_target: atom(),
           env_variables: %{String.t() => String.t()}
         }
   @type error_with_message :: {:error, message}
+
+  @typedoc "The line of a script's `Mix.install` call and the source of its arguments"
+  @type mix_install :: {line :: pos_integer(), arguments :: String.t()}
 
   @workspace_directory_name ".expert"
 
@@ -55,6 +60,16 @@ defmodule Forge.Project do
     %__MODULE__{new(root_uri) | kind: :bare, mix_exs_uri: nil}
   end
 
+  @doc """
+  Returns the project of a script that installs its own dependencies with `Mix.install`
+
+  The script is the root of the project, and its directory is the project's root directory.
+  """
+  @spec script(Forge.uri(), mix_install()) :: t
+  def script(script_uri, mix_install) do
+    %__MODULE__{new(script_uri) | kind: :script, mix_exs_uri: nil, mix_install: mix_install}
+  end
+
   @spec set_project_module(t(), module() | nil) :: t()
   def set_project_module(%__MODULE__{} = project, nil) do
     %__MODULE__{project | project_module: nil}
@@ -69,6 +84,12 @@ defmodule Forge.Project do
   """
   @spec name(t) :: String.t()
 
+  def name(%__MODULE__{kind: :script} = project) do
+    project
+    |> script_path()
+    |> Path.basename()
+  end
+
   def name(%__MODULE__{} = project) do
     folder_name(project)
   end
@@ -80,6 +101,11 @@ defmodule Forge.Project do
   the same folder name (e.g. an umbrella root and a sub-app within it).
   """
   @spec unique_name(t) :: String.t()
+  def unique_name(%__MODULE__{kind: :script} = project) do
+    hash = :erlang.phash2(script_path(project))
+    "#{name(project)}::#{hash}"
+  end
+
   def unique_name(%__MODULE__{} = project) do
     hash = :erlang.phash2(root_path(project))
     "#{name(project)}::#{hash}"
@@ -159,6 +185,12 @@ defmodule Forge.Project do
     nil
   end
 
+  def root_path(%__MODULE__{kind: :script} = project) do
+    project
+    |> script_path()
+    |> Path.dirname()
+  end
+
   def root_path(%__MODULE__{} = project) do
     Document.Path.from_uri(project.root_uri)
   end
@@ -179,7 +211,19 @@ defmodule Forge.Project do
     nil
   end
 
+  def project_path(%__MODULE__{kind: :script} = project) do
+    root_path(project)
+  end
+
   def project_path(%__MODULE__{} = project) do
+    Document.Path.from_uri(project.root_uri)
+  end
+
+  @doc """
+  Returns the full path to the script of a script project
+  """
+  @spec script_path(t) :: Path.t()
+  def script_path(%__MODULE__{kind: :script} = project) do
     Document.Path.from_uri(project.root_uri)
   end
 
@@ -208,6 +252,10 @@ defmodule Forge.Project do
   artifacts there. This function returns the full path to that directory
   """
   @spec workspace_path(t) :: String.t()
+  def workspace_path(%__MODULE__{kind: :script} = project) do
+    Path.join([root_path(project), @workspace_directory_name, "scripts", name(project)])
+  end
+
   def workspace_path(%__MODULE__{} = project) do
     project
     |> root_path()
@@ -306,7 +354,7 @@ defmodule Forge.Project do
         File.mkdir_p(workspace_path)
 
       true ->
-        File.mkdir(workspace_path)
+        File.mkdir_p(workspace_path)
     end
   end
 

@@ -21,10 +21,28 @@ defmodule Expert.Search.Indexer.Paths do
   end
 
   @doc "Discovers source files and existing build output with the project's local Mix configuration."
+  def from_disk(%Project{kind: :script} = project) do
+    %__MODULE__{source_paths: [Project.script_path(project)]}
+  end
+
   def from_disk(%Project{} = project), do: for_project(project, &MixProject.configuration/1)
 
   def for_project(%Project{kind: :bare} = project, _configuration) do
     %__MODULE__{source_paths: source_files(Project.root_path(project), [], [])}
+  end
+
+  def for_project(%Project{kind: :script} = project, configuration) do
+    artifacts =
+      case configuration.(project) do
+        {:ok, info} -> application_beams(info.build_path, info.dependency_apps)
+        {:error, _} -> []
+      end
+
+    %__MODULE__{
+      source_paths: [Project.script_path(project)],
+      beam_paths: Enum.map(artifacts, &elem(&1, 0)),
+      applications: Map.new(artifacts, fn {path, app} -> {Path.dirname(path), app} end)
+    }
   end
 
   def for_project(%Project{} = project, configuration) do

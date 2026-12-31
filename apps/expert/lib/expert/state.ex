@@ -222,6 +222,7 @@ defmodule Expert.State do
     case Document.Store.open(uri, text, version, language_id) do
       :ok ->
         Logger.info("Opened #{uri}")
+        sync_script_project(uri)
         context = Lookup.resolve(uri, Store.projects())
         Extensions.notify(context.project, :did_open, context.document)
 
@@ -249,6 +250,8 @@ defmodule Expert.State do
         end
 
         Extensions.notify(context.project, :did_close, context.document)
+        replace_script_project(Store.find_by_root_uri(uri), nil)
+
         {:ok, state}
 
       error ->
@@ -267,6 +270,7 @@ defmodule Expert.State do
     case Document.Store.save(uri) do
       :ok ->
         Extensions.notify(context.project, :did_save, context.document)
+        sync_script_project(uri)
 
         case context do
           %Context{project: %Project{kind: :mix} = project} ->
@@ -276,7 +280,7 @@ defmodule Expert.State do
               Expert.Project.Indexer.refresh(project)
             end
 
-          %Context{project: %Project{kind: :bare}} ->
+          %Context{project: %Project{kind: kind}} when kind in [:bare, :script] ->
             :ok
         end
 
@@ -512,6 +516,37 @@ defmodule Expert.State do
         version: Expert.vsn()
       }
     }
+  end
+
+  defp sync_script_project(uri) do
+    {:ok, _document, analysis} = Document.Store.fetch(uri, :analysis)
+    tracked = Store.find_by_root_uri(uri)
+    discovered = Lookup.discover_script_project(analysis)
+
+    case {tracked, discovered} do
+      {%Project{mix_install: {_, arguments}}, %Project{mix_install: {_, arguments}}} -> :ok
+      _ -> replace_script_project(tracked, discovered)
+    end
+  end
+
+  defp replace_script_project(nil, nil), do: :ok
+
+  defp replace_script_project(tracked, discovered) do
+    Store.remove_projects(List.wrap(tracked))
+    Store.add_projects(List.wrap(discovered))
+
+    Task.Supervisor.start_child(:expert_task_queue, fn ->
+      cond do
+        discovered ->
+          Expert.Project.Supervisor.restart_node(discovered)
+
+        Process.whereis(Expert.Project.Supervisor.name(tracked)) ->
+          Expert.Project.Supervisor.stop_node(tracked)
+
+        true ->
+          :ok
+      end
+    end)
   end
 
   defp start_project_for_uri(uri) do

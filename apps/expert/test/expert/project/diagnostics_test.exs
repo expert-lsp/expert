@@ -135,6 +135,19 @@ defmodule Expert.Project.DiagnosticsTest do
              }
     end
 
+    test "it ignores the diagnostics of a file that another project owns", %{project: project} do
+      document = open_file(project, "defmodule Dummy")
+      owner = Forge.Project.script(document.uri, {1, "[[:jason]]"})
+      Expert.Project.Store.add_projects([project, owner])
+
+      EngineApi.broadcast(
+        project,
+        file_diagnostics(diagnostics: [diagnostic(document.uri)], uri: document.uri)
+      )
+
+      refute_receive {:transport, %TextDocumentPublishDiagnostics{}}, 200
+    end
+
     test "it keeps project diagnostics when a file has no diagnostics", %{project: project} do
       document = open_file(project, "defmodule Dummy")
 
