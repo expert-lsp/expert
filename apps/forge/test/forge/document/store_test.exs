@@ -181,6 +181,17 @@ defmodule Forge.Document.StoreTest do
       assert Document.to_string(doc) == ctx.contents
     end
 
+    test "rejects changes", ctx do
+      event = build_change(text: "dog", range: nil)
+      assert {:ok, _doc} = Document.Store.open_temporary(ctx.uri, 100)
+
+      assert {:error, :not_open} =
+               Document.Store.get_and_update(
+                 ctx.uri,
+                 &Document.apply_content_changes(&1, 3, [event])
+               )
+    end
+
     test "closes after a timeout", ctx do
       assert {:ok, _} = Document.Store.open_temporary(ctx.uri, 100)
       Process.sleep(101)

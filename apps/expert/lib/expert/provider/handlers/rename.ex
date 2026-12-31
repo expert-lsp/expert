@@ -11,6 +11,7 @@ defmodule Expert.Provider.Handlers.Rename do
   alias Expert.Document.Context
   alias Expert.EngineApi
   alias Expert.Provider.RenameError
+  alias Expert.Search
   alias Forge.Ast
   alias Forge.Document
   alias Forge.Document.Changes
@@ -29,6 +30,7 @@ defmodule Expert.Provider.Handlers.Rename do
 
     case Document.Store.fetch(document.uri, :analysis) do
       {:ok, _document, %Ast.Analysis{valid?: true} = analysis} ->
+        :ok = Search.Indexer.update_open_documents(project)
         rename(project, analysis, params.position, params.new_name)
 
       _ ->
@@ -37,12 +39,18 @@ defmodule Expert.Provider.Handlers.Rename do
   end
 
   defp rename(project, analysis, position, new_name) do
-    case EngineApi.rename(project, analysis, position, new_name) do
+    document_changes? = Configuration.client_supports_document_changes?()
+
+    rename_files? =
+      document_changes? and
+        "rename" in List.wrap(Configuration.client_support(:resource_operations))
+
+    case EngineApi.rename(project, analysis, position, new_name, rename_files?) do
       {:ok, []} ->
         {:ok, nil}
 
       {:ok, results} ->
-        to_workspace_edit(results, Configuration.client_supports_document_changes?())
+        to_workspace_edit(results, document_changes?)
 
       {:error, :not_renamable} ->
         {:ok, nil}
@@ -53,8 +61,8 @@ defmodule Expert.Provider.Handlers.Rename do
   end
 
   defp to_workspace_edit(results, true) do
-    with {:ok, document_changes} <- Result.map_ok(results, &to_text_document_edit/1) do
-      {:ok, %Structures.WorkspaceEdit{document_changes: document_changes}}
+    with {:ok, document_changes} <- Result.map_ok(results, &to_document_changes/1) do
+      {:ok, %Structures.WorkspaceEdit{document_changes: Enum.concat(document_changes)}}
     end
   end
 
@@ -62,6 +70,25 @@ defmodule Expert.Provider.Handlers.Rename do
     with {:ok, entries} <- Result.map_ok(results, &to_uri_edits/1) do
       {:ok, %Structures.WorkspaceEdit{changes: Map.new(entries)}}
     end
+  end
+
+  defp to_document_changes(%Changes{rename_file: rename_file} = changes) do
+    with {:ok, text_document_edit} <- to_text_document_edit(changes) do
+      {:ok, [text_document_edit | to_rename_file(rename_file)]}
+    end
+  end
+
+  defp to_rename_file(nil), do: []
+
+  defp to_rename_file(%Changes.RenameFile{} = rename_file) do
+    [
+      %Structures.RenameFile{
+        kind: "rename",
+        new_uri: rename_file.new_uri,
+        old_uri: rename_file.old_uri,
+        options: %Structures.RenameFileOptions{overwrite: false}
+      }
+    ]
   end
 
   defp to_text_document_edit(%Changes{document: document, version: version} = changes) do

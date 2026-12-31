@@ -233,6 +233,34 @@ defmodule Expert.Search.Indexer.Extractors.ModuleTest do
       assert decorate(doc, module_ref.range) =~ "  «Some.Module».function()"
     end
 
+    test "can detect a module reference in a defdelegate target" do
+      {:ok, [_module, entry], doc} =
+        ~q[
+        defmodule Root do
+          defdelegate all(), to: Some.Other.Module
+        end
+        ]
+        |> index()
+
+      assert entry.type == :module
+      assert entry.subject == Some.Other.Module
+      assert decorate(doc, entry.range) =~ "defdelegate all(), to: «Some.Other.Module»"
+    end
+
+    test "can detect a module reference in an apply" do
+      {:ok, [_module, entry, argument], doc} =
+        ~q"""
+        defmodule Root do
+          def all, do: apply(Some.Other.Module, :all, [Some.Argument])
+        end
+        """
+        |> index()
+
+      assert entry.subject == Some.Other.Module
+      assert argument.subject == Some.Argument
+      assert decorate(doc, entry.range) =~ "apply(«Some.Other.Module», :all"
+    end
+
     test "can detect a module reference in a remote call through __MODULE__" do
       {:ok, [_module, module_ref], _doc} =
         ~q[
@@ -246,6 +274,20 @@ defmodule Expert.Search.Indexer.Extractors.ModuleTest do
 
       assert module_ref.type == :module
       assert module_ref.subject == RemoteCall.Child
+    end
+
+    test "covers the whole name of a module reference through __MODULE__" do
+      {:ok, [_module, module_ref], doc} =
+        ~q[
+          defmodule RemoteCall do
+          def my_fn do
+            __MODULE__.Child.function()
+          end
+        end
+      ]t
+        |> index()
+
+      assert decorate(doc, module_ref.range) =~ "  «__MODULE__.Child».function()"
     end
 
     test "can detect a module reference in a remote captured function" do
@@ -545,6 +587,22 @@ defmodule Expert.Search.Indexer.Extractors.ModuleTest do
       assert child_alias.type == :module
       assert child_alias.subtype == :reference
       assert child_alias.subject == Something.Else.Other
+    end
+
+    test "have their parent's name when their own name has dots" do
+      {:ok, [_parent, child, reference], _} =
+        ~q[
+        defmodule Parent do
+          defmodule Child.Grandchild do
+          end
+
+          @grandchild Child.Grandchild
+        end
+      ]
+        |> index()
+
+      assert child.subject == Parent.Child.Grandchild
+      assert reference.subject == Parent.Child.Grandchild
     end
 
     test "works with __MODULE__" do

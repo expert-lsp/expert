@@ -298,11 +298,15 @@ defmodule Expert.Search.Indexer.Extractors.Module do
   defp starts_with_capital?(<<>>), do: false
 
   defp module_range(%Reducer{} = reducer, module_name, metadata) do
-    case Metadata.position(metadata) do
+    case Metadata.position(start_metadata(module_name, metadata)) do
       {line, column} -> {:ok, to_range(reducer, module_name, {line, column})}
       nil -> :error
     end
   end
+
+  # __MODULE__.Child has the position of its dot, so we take the one of __MODULE__
+  defp start_metadata([{:__MODULE__, metadata, _} | _], _), do: metadata
+  defp start_metadata(_, metadata), do: metadata
 
   defp module_positions(%Reducer{} = reducer, metadata) do
     case Metadata.position(metadata) do

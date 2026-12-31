@@ -7,7 +7,11 @@ defmodule Expert.Provider.RenameError do
           :index_not_ready
           | {:search_failed, term()}
           | {:invalid_name, String.t()}
+          | {:invalid_module_name, String.t()}
+          | {:module_already_exists, String.t()}
+          | {:file_already_exists, Path.t()}
           | {:stale_reference, Path.t(), Forge.Document.Range.t()}
+          | {:nested_declaration, Path.t(), Forge.Document.Range.t()}
           | {:name_conflict, {module(), atom(), arity()},
              :already_defined | {:imported, module()}}
           | {:unsupported_rename, {module(), atom(), arity()}, term()}
@@ -26,10 +30,28 @@ defmodule Expert.Provider.RenameError do
       "Use a lowercase identifier (optionally ending in ? or !) that is not a reserved word."
   end
 
+  def message({:invalid_module_name, new_name}) do
+    "#{inspect(new_name)} is not a valid module name. " <>
+      "Use names that start with an uppercase letter, separated by dots."
+  end
+
+  def message({:module_already_exists, module}) do
+    "Cannot rename: the module `#{module}` already exists"
+  end
+
+  def message({:file_already_exists, path}) do
+    "Cannot rename: the file #{path} already exists"
+  end
+
   def message({:stale_reference, path, %Forge.Document.Range{} = range}) do
     "Cannot rename: the code at #{path}:#{range.start.line} " <>
       "no longer matches the search index. Save all files, wait for the project to " <>
       "recompile and re-index, then try again."
+  end
+
+  def message({:nested_declaration, path, %Forge.Document.Range{} = range}) do
+    "Cannot rename: the module declared at #{path}:#{range.start.line} " <>
+      "is nested in another module and its new name is outside of it"
   end
 
   def message({:name_conflict, {module, name, arity}, :already_defined}) do

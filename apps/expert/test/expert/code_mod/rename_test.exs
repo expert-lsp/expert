@@ -2059,6 +2059,1838 @@ defmodule Expert.CodeMod.RenameTest do
 
   # Helpers
 
+  describe "prepare/2 module" do
+    test "returns module name", context do
+      {:ok, result, _} =
+        ~q[
+        defmodule |Users do
+        end
+      ]
+        |> prepare(context)
+
+      assert result == "Users"
+    end
+
+    test "returns full module name", context do
+      {:ok, result, _} =
+        ~q[
+        defmodule MyApp.|Users do
+        end
+      ]
+        |> prepare(context)
+
+      assert result == "MyApp.Users"
+    end
+
+    test "returns full module name when cursor is in the middle", context do
+      {:ok, result, _} =
+        ~q[
+        defmodule My|App.Users do
+        end
+      ]
+        |> prepare(context)
+
+      assert result == "MyApp.Users"
+    end
+
+    test "returns Inner instead of MyApp.Test.Inner for a nested module", context do
+      {:ok, result, _} =
+        ~q[
+        defmodule MyApp.Test do
+          defmodule |Inner do
+          end
+        end
+      ]
+        |> prepare(context)
+
+      assert result == "Inner"
+    end
+
+    test "returns a multi-segment relative module name", context do
+      {:ok, result, _} =
+        ~q[
+        defmodule MyApp.Users do
+          defmodule Admin.|Query do
+          end
+        end
+      ]
+        |> prepare(context)
+
+      assert result == "Admin.Query"
+    end
+
+    test "prepares an Ecto repo declaration from source while the index is loading", context do
+      patch(Engine.ManagerApi, :search_store_exact, {:error, :loading})
+
+      assert {:ok, "MyApp.Repo", _range} =
+               ~q[
+               defmodule MyApp.|Repo do
+                 use Ecto.Repo,
+                   otp_app: :my_app,
+                   adapter: Ecto.Adapters.Postgres
+               end
+               ]
+               |> prepare(context)
+    end
+
+    test "prepares a protocol declaration from source while the index is loading", context do
+      patch(Engine.ManagerApi, :search_store_exact, {:error, :loading})
+
+      assert {:ok, "MyApp.Protocol", _range} =
+               ~q[
+               defprotocol MyApp.|Protocol do
+                 def run(value)
+               end
+               ]
+               |> prepare(context)
+    end
+
+    test "returns nil for module reference", context do
+      assert {:ok, nil} =
+               ~q[
+        defmodule MyApp.Users do
+        end
+
+        defmodule MyApp.Accounts do
+          alias |MyApp.Users
+        end
+      ]
+               |> prepare(context)
+    end
+  end
+
+  describe "rename/4 module name validation" do
+    for invalid_name <- [
+          "",
+          "Elixir",
+          "my_app.Users",
+          "MyApp..Users",
+          "MyApp.Users;System.halt()"
+        ] do
+      test "rejects invalid module name #{inspect(invalid_name)}", context do
+        assert {:error, {:invalid_module_name, unquote(invalid_name)}} =
+                 ~q[defmodule |MyApp.Users do
+                 end]
+                 |> rename(unquote(invalid_name), context)
+      end
+    end
+  end
+
+  describe "rename/4 module destination" do
+    test "rejects an existing destination module", context do
+      assert {:error, {:module_already_exists, "MyApp.Accounts"}} =
+               ~q[
+               defmodule |MyApp.Users do
+               end
+               defmodule MyApp.Accounts do
+               end
+               ]
+               |> rename("MyApp.Accounts", context)
+    end
+
+    test "rejects an existing destination descendant", context do
+      assert {:error, {:module_already_exists, "MyApp.Accounts.Query"}} =
+               ~q[
+               defmodule |MyApp.Users do
+               end
+               defmodule MyApp.Users.Query do
+               end
+               defmodule MyApp.Accounts.Query do
+               end
+               ]
+               |> rename("MyApp.Accounts", context)
+    end
+
+    test "rejects an existing destination protocol", context do
+      assert {:error, {:module_already_exists, "MyApp.Accounts"}} =
+               ~q[
+               defmodule |MyApp.Users do
+               end
+               defprotocol MyApp.Accounts do
+               end
+               ]
+               |> rename("MyApp.Accounts", context)
+    end
+
+    test "allows the name of a module whose file is gone", %{project: project} = context do
+      {position, code} =
+        pop_cursor(~q[
+        defmodule |MyApp.Users do
+        end
+        ])
+
+      {:ok, _document, analysis} = index(code, context)
+      path = file_path(project, "lib/rename_missing_accounts.ex")
+      {:ok, entries} = Source.index(path, "defmodule MyApp.Accounts do\nend\n")
+      add_entries(context, entries)
+
+      assert {:ok, [%Document.Changes{}]} = Rename.rename(analysis, position, "MyApp.Accounts")
+    end
+
+    test "allows an existing destination namespace", context do
+      assert {:ok, result} =
+               ~q[
+               defmodule |Parent2 do
+               end
+               defmodule Parent.ChildA do
+               end
+               defmodule Parent.ChildB do
+               end
+               ]
+               |> rename("Parent", context)
+
+      assert result =~ "defmodule Parent do"
+      assert result =~ "defmodule Parent.ChildA do"
+      assert result =~ "defmodule Parent.ChildB do"
+    end
+  end
+
+  describe "rename/4 module index readiness" do
+    test "returns an error when exact references are unavailable", context do
+      patch(Engine.ManagerApi, :search_store_exact, {:error, :loading})
+
+      assert {:error, :index_not_ready} =
+               ~q[
+               defmodule |MyApp.Users do
+               end
+               ]
+               |> rename("MyApp.Accounts", context)
+    end
+
+    test "returns an error when descendant references are unavailable", context do
+      patch(Engine.ManagerApi, :search_store_prefix, {:error, :loading})
+
+      assert {:error, :index_not_ready} =
+               ~q[
+               defmodule |MyApp.Users do
+               end
+               ]
+               |> rename("MyApp.Accounts", context)
+    end
+
+    test "returns an error when exact reference search is unavailable", context do
+      patch(Engine.ManagerApi, :search_store_exact, [])
+
+      assert {:error, {:search_failed, :unavailable}} =
+               ~q[
+               defmodule |MyApp.Users do
+               end
+               ]
+               |> rename("MyApp.Accounts", context)
+    end
+
+    test "returns an error when descendant reference search is unavailable", context do
+      patch(Engine.ManagerApi, :search_store_prefix, [])
+
+      assert {:error, {:search_failed, :unavailable}} =
+               ~q[
+               defmodule |MyApp.Users do
+               end
+               ]
+               |> rename("MyApp.Accounts", context)
+    end
+  end
+
+  describe "rename/4 module" do
+    test "renames an Ecto repo declaration", context do
+      assert {:ok, result} =
+               ~q[
+               defmodule MyApp.|Repo do
+                 use Ecto.Repo,
+                   otp_app: :my_app,
+                   adapter: Ecto.Adapters.Postgres
+               end
+               ]
+               |> rename("MyApp.DataRepo", context)
+
+      assert result =~ ~S[defmodule MyApp.DataRepo do]
+    end
+
+    test "renames a protocol declaration", context do
+      assert {:ok, result} =
+               ~q[
+               defprotocol MyApp.|Protocol do
+                 def run(value)
+               end
+               ]
+               |> rename("MyApp.Runnable", context)
+
+      assert result =~ ~S[defprotocol MyApp.Runnable do]
+    end
+
+    test "renames at definition", context do
+      {:ok, result} =
+        ~q[
+        defmodule |Users do
+        end
+      ]
+        |> rename("Accounts", context)
+
+      assert result =~ ~S[defmodule Accounts do]
+    end
+
+    test "fails at alias reference", context do
+      assert {:error, :not_renamable} ==
+               ~q[
+        defmodule MyApp.Accounts do
+          alias |MyApp.Users
+        end
+      ]
+               |> rename("Members", context)
+    end
+
+    test "fails at module call reference", context do
+      assert {:error, :not_renamable} ==
+               ~q[
+        defmodule MyApp.Accounts do
+          alias MyApp.Users
+          Use|rs.list()
+        end
+      ]
+               |> rename("Members", context)
+    end
+
+    test "renames multi-part module", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Auth.|Session do
+        end
+      ]
+        |> rename("MyApp.Auth.Token", context)
+
+      assert result =~ ~S[defmodule MyApp.Auth.Token do]
+    end
+
+    test "renames middle segment", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Auth.|Session do
+        end
+      ]
+        |> rename("MyApp.Identity.Session", context)
+
+      assert result =~ ~S[defmodule MyApp.Identity.Session do]
+    end
+
+    test "simplifies module name", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Auth.|Session do
+        end
+      ]
+        |> rename("MyApp.Session", context)
+
+      assert result =~ ~S[defmodule MyApp.Session do]
+    end
+
+    test "does not qualify a renamed nested module declaration", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Test do
+          defmodule |Inner do
+          end
+        end
+
+        defmodule MyApp.TestTest do
+          alias MyApp.Test.Inner
+        end
+      ]
+        |> rename("InnerRenamed", context)
+
+      assert result == ~q[
+        defmodule MyApp.Test do
+          defmodule InnerRenamed do
+          end
+        end
+
+        defmodule MyApp.TestTest do
+          alias MyApp.Test.InnerRenamed
+        end
+      ]
+
+      refute result =~ "defmodule MyApp.Test.InnerRenamed"
+    end
+
+    test "does not rename the same nested name under another module", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Test do
+          defmodule |Inner do
+          end
+        end
+
+        defmodule OtherApp.Test do
+          defmodule Inner do
+          end
+        end
+
+        defmodule MyApp.Consumer do
+          alias MyApp.Test.Inner
+        end
+
+        defmodule OtherApp.Consumer do
+          alias OtherApp.Test.Inner
+        end
+      ]
+        |> rename("InnerRenamed", context)
+
+      assert result =~ ~S[alias MyApp.Test.InnerRenamed]
+      assert result =~ ~S[defmodule OtherApp.Test do]
+      assert result =~ ~S[alias OtherApp.Test.Inner]
+      refute result =~ ~S[alias OtherApp.Test.InnerRenamed]
+    end
+
+    test "renames a declaration of the module in another file",
+         %{project: project} = context do
+      {position, code} =
+        pop_cursor(~q[
+        defmodule |MyApp.Users do
+        end
+        ])
+
+      {:ok, _document, analysis} = index(code, context)
+      path = file_path(project, "lib/rename_second_declaration.ex")
+      declaration = "defmodule MyApp.Users do\nend\n"
+      File.write!(path, declaration)
+      on_exit(fn -> File.rm!(path) end)
+
+      {:ok, entries} = Source.index(path, declaration)
+      add_entries(context, entries)
+
+      assert {:ok, changes} = Rename.rename(analysis, position, "MyApp.Accounts")
+      declaration_uri = Document.Path.ensure_uri(path)
+
+      assert %Document.Changes{document: document, edits: edits} =
+               Enum.find(changes, &(&1.document.uri == declaration_uri))
+
+      {:ok, renamed} = Document.apply_content_changes(document, document.version + 1, edits)
+      assert Document.to_string(renamed) =~ "defmodule MyApp.Accounts do"
+    end
+
+    test "renames a nested declaration relative to its enclosing module", context do
+      {:ok, result} =
+        ~q[
+        defmodule |MyApp.Users do
+        end
+
+        defmodule MyApp do
+          defmodule Users do
+          end
+        end
+        ]
+        |> rename("MyApp.Core.Accounts", context)
+
+      assert result =~ "  defmodule Core.Accounts do"
+    end
+
+    test "rejects a nested declaration that would leave its enclosing module", context do
+      {position, code} =
+        pop_cursor(~q[
+        defmodule |MyApp.Users do
+        end
+
+        defmodule MyApp do
+          defmodule Users do
+          end
+        end
+        ])
+
+      {:ok, document, analysis} = index(code, context)
+
+      assert {:error, {:nested_declaration, path, %Document.Range{} = range}} =
+               Rename.rename(analysis, position, "Other.Accounts")
+
+      assert path == document.path
+      assert range.start.line == 5
+    end
+
+    test "leaves a declaration written through an alias with as: unchanged", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.|Users do
+        end
+
+        alias MyApp.Users, as: U
+
+        defmodule U.Query do
+        end
+        ]
+        |> rename("Other.Accounts", context)
+
+      assert result =~ "alias Other.Accounts, as: U"
+      assert result =~ "defmodule U.Query do"
+    end
+
+    test "keeps every requested segment in a call through the nested module's alias", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Users do
+          defmodule |Query do
+            def all, do: :ok
+          end
+
+          def all, do: Query.all()
+        end
+      ]
+        |> rename("Admin.Filter", context)
+
+      assert result =~ ~S[defmodule Admin.Filter do]
+      assert result =~ ~S[def all, do: Admin.Filter.all()]
+    end
+
+    test "renames a nested module declared with several segments", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Users do
+          defmodule Admin.|Filter do
+            def all, do: :ok
+          end
+
+          def all, do: Admin.Filter.all()
+        end
+
+        defmodule MyApp.UsersTest do
+          alias MyApp.Users.Admin.Filter
+
+          def all, do: {Filter.all(), MyApp.Users.Admin.Filter.all()}
+        end
+      ]
+        |> rename("Query", context)
+
+      assert result =~ ~S[defmodule Query do]
+      assert result =~ ~S[def all, do: Query.all()]
+      assert result =~ ~S[alias MyApp.Users.Query]
+      assert result =~ ~S[def all, do: {Query.all(), MyApp.Users.Query.all()}]
+    end
+
+    test "qualifies a call on a nested module that leaves its aliased parent", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Users do
+          defmodule Admin.|Filter do
+            def all, do: :ok
+          end
+
+          def all, do: Admin.Filter.all()
+        end
+
+        defmodule MyApp.UsersTest do
+          alias MyApp.Users.Admin
+
+          def all, do: Admin.Filter.all()
+        end
+      ]
+        |> rename("Staff.Filter", context)
+
+      assert result =~ ~S[defmodule Staff.Filter do]
+      assert result =~ ~S[def all, do: Staff.Filter.all()]
+      assert result =~ ~S[def all, do: MyApp.Users.Staff.Filter.all()]
+    end
+
+    test "preserves every segment requested for a relative declaration", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Users do
+          defmodule |Query do
+          end
+        end
+
+        defmodule MyApp.UsersTest do
+          alias MyApp.Users.Query
+        end
+      ]
+        |> rename("Admin.Filter", context)
+
+      assert result =~ ~S[defmodule Admin.Filter do]
+      assert result =~ ~S[alias MyApp.Users.Admin.Filter]
+    end
+
+    test "renames multi-alias syntax", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.|Accounts do
+        end
+
+        defmodule MyApp.Web do
+          alias MyApp.{
+            Users, Accounts,
+            Auth.Session
+          }
+        end
+      ]
+        |> rename("MyApp.Members", context)
+
+      assert result =~ ~S[  Users, Members,]
+    end
+
+    test "renames the shared prefix in multi-alias syntax", context do
+      {:ok, result} =
+        ~q[
+        defmodule Parent.|Child do
+        end
+
+        defmodule Parent do
+          alias Parent.{Child}
+        end
+        ]
+        |> rename("Parent2.Child", context)
+
+      assert result =~ ~S[alias Parent2.{Child}]
+    end
+
+    test "preserves grouped-alias siblings when a member changes namespace", context do
+      {:ok, result} =
+        ~q[
+        defmodule Parent.|Child do
+        end
+
+        defmodule Consumer do
+          alias Parent.{
+            # keep this comment
+            Child, Other
+          }, warn: false
+        end
+        ]
+        |> rename("Parent2.Child", context)
+
+      assert result =~ "# keep this comment"
+      assert result =~ "alias Parent2.Child, warn: false\n  alias Parent.Other, warn: false"
+      assert match?({:ok, _, _}, Forge.Ast.from(result))
+    end
+
+    test "renames a grouped-alias member under an aliased base", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Auth.|Session do
+        end
+
+        defmodule MyApp.Auth.Other do
+        end
+
+        defmodule Consumer do
+          alias MyApp.Auth
+          alias Auth.{Session, Other}
+        end
+        ]
+        |> rename("MyApp.Identity.Token", context)
+
+      assert result =~ "alias MyApp.Identity.Token\n  alias Auth.Other"
+      assert match?({:ok, _, _}, Forge.Ast.from(result))
+    end
+
+    test "keeps a grouped alias whose aliased base is renamed", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.|Auth do
+        end
+
+        defmodule MyApp.Auth.Session do
+        end
+
+        defmodule MyApp.Auth.Other do
+        end
+
+        defmodule Consumer do
+          alias MyApp.Auth
+          alias Auth.{Session, Other}
+        end
+        ]
+        |> rename("MyApp.Core.Identity", context)
+
+      assert result =~ "alias MyApp.Core.Identity\n  alias Identity.{Session, Other}"
+    end
+
+    test "renames multiple affected grouped-alias members", context do
+      {:ok, result} =
+        ~q[
+        defmodule Parent.|Child do
+        end
+
+        defmodule Parent.Child.Sub do
+        end
+
+        defmodule Consumer do
+          alias Parent.{Other, Child, Child.Sub,}
+        end
+        ]
+        |> rename("Parent2.RenamedChild", context)
+
+      assert result =~
+               "alias Parent.Other\n  alias Parent2.RenamedChild\n  alias Parent2.RenamedChild.Sub"
+
+      assert match?({:ok, _, _}, Forge.Ast.from(result))
+    end
+
+    test "keeps split grouped aliases inside their enclosing expression", context do
+      {:ok, result} =
+        ~q[
+        defmodule Parent.|Child do
+        end
+
+        defmodule Consumer do
+          if enabled?(), do: alias Parent.{Child, Other}
+        end
+        ]
+        |> rename("Parent2.Child", context)
+
+      assert result =~ "if enabled?(), do: (alias Parent2.Child; alias Parent.Other)"
+      assert match?({:ok, _, _}, Forge.Ast.from(result))
+    end
+  end
+
+  describe "rename/4 module references" do
+    test "renames the module a defdelegate points to", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.|Users do
+          def all, do: :ok
+        end
+
+        defmodule MyApp.Facade do
+          defdelegate all(), to: MyApp.Users
+        end
+      ]
+        |> rename("MyApp.Accounts", context)
+
+      assert result =~ ~S[defdelegate all(), to: MyApp.Accounts]
+    end
+
+    test "renames use reference", context do
+      {:ok, result} =
+        ~q[
+        defmodule |MyApp.Users do
+        end
+
+        defmodule MyApp.Web do
+          use MyApp.Users
+        end
+        ]
+        |> rename("MyApp.Accounts", context)
+
+      assert result =~ ~S[use MyApp.Accounts]
+    end
+
+    test "renames local use reference", context do
+      {:ok, result} =
+        ~q[
+        defmodule |MyApp.Auth.Session do
+        end
+
+        defmodule MyApp.Web do
+          alias MyApp.Auth.Session
+          use Session
+        end
+        ]
+        |> rename("MyApp.Identity.Token", context)
+
+      assert result =~ ~S[alias MyApp.Identity.Token]
+      assert result =~ ~S[use Token]
+    end
+
+    test "renames use reference through alias", context do
+      {:ok, result} =
+        ~q[
+        defmodule |MyApp.Auth.Session do
+        end
+
+        defmodule MyApp.Web do
+          alias MyApp.Auth, as: Auth
+          alias MyApp.Identity.Token
+          use Auth.Session
+        end
+        ]
+        |> rename("MyApp.Identity.Token", context)
+
+      assert result =~ ~S[use MyApp.Identity.Token]
+      refute result =~ ~S[use Identity.Token]
+    end
+
+    test "keeps explicit alias in use reference", context do
+      {:ok, result} =
+        ~q[
+        defmodule |MyApp.Auth.Session do
+        end
+
+        defmodule MyApp.Web do
+          alias MyApp.Auth.Session, as: Session
+          use Session
+        end
+        ]
+        |> rename("MyApp.Identity.Token", context)
+
+      assert result =~ ~S[alias MyApp.Identity.Token, as: Session]
+      assert result =~ ~S[use Session]
+    end
+
+    test "keeps explicit alias for single segment module", context do
+      {:ok, result} =
+        ~q[
+        defmodule |Users do
+        end
+
+        defmodule MyApp.Web do
+          alias Users, as: Users
+          use Users
+        end
+        ]
+        |> rename("Accounts", context)
+
+      assert result =~ ~S[alias Accounts, as: Users]
+      assert result =~ ~S[use Users]
+    end
+
+    test "does not rename similar module names", context do
+      {:ok, result} =
+        ~q[
+        defmodule |MyApp.Users do
+        end
+
+        defmodule MyApp.UsersTest do
+        end
+        ]
+        |> rename("MyApp.Accounts", context)
+
+      assert result =~ ~S[defmodule MyApp.UsersTest do]
+    end
+
+    test "renames local references when local name changes", context do
+      {:ok, result} =
+        ~q[
+        defmodule |MyApp.Users do
+        end
+
+        defmodule MyApp.UsersTest do
+          alias MyApp.Users
+          Users.list()
+        end
+        ]
+        |> rename("MyApp.Accounts", context)
+
+      assert result =~ ~S[alias MyApp.Accounts]
+      assert result =~ ~S[ Accounts.list()]
+    end
+
+    test "keeps local reference when local name unchanged", context do
+      {:ok, result} =
+        ~q[
+        defmodule |MyApp.Users do
+        end
+
+        defmodule MyApp.Admin do
+          alias MyApp.Users
+
+          Users.list() # no change
+        end
+      ]
+        |> rename("MyApp.Core.Users", context)
+
+      assert result =~ ~S[defmodule MyApp.Core.Users do]
+      assert result =~ ~S[alias MyApp.Core.Users]
+      assert result =~ ~S[ Users.list() # no change]
+    end
+
+    test "keeps local reference when only prefix changes", context do
+      {:ok, result} =
+        ~q[
+        defmodule |MyApp.Core.Utils do
+        end
+
+        defmodule MyApp.Web do
+          alias MyApp.Core.Utils
+
+          Utils.format() # no change
+        end
+      ]
+        |> rename("MyApp.Shared.Utils", context)
+
+      assert result =~ ~S[defmodule MyApp.Shared.Utils do]
+      assert result =~ ~S[alias MyApp.Shared.Utils]
+      assert result =~ ~S[ Utils.format() # no change]
+    end
+  end
+
+  describe "rename/4 module descendants" do
+    test "renames descendants", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.|Users do
+        end
+
+        defmodule MyApp.Users.Query do
+        end
+      ]
+        |> rename("MyApp.Accounts", context)
+
+      assert result =~ ~S[defmodule MyApp.Accounts.Query]
+      assert result =~ ~S[defmodule MyApp.Accounts do]
+    end
+
+    test "renames descendants when expanding name", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.|Users do
+          alias MyApp.Users.Query
+        end
+
+        defmodule MyApp.Users.Query do
+        end
+      ]
+        |> rename("MyApp.Core.Users", context)
+
+      assert result =~ ~S[defmodule MyApp.Core.Users]
+      assert result =~ ~S[alias MyApp.Core.Users.Query]
+      assert result =~ ~S[defmodule MyApp.Core.Users.Query do]
+    end
+
+    test "renames a call on a descendant when expanding name", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.|Users do
+        end
+
+        defmodule MyApp.Users.Query do
+          def all, do: :ok
+        end
+
+        defmodule MyApp.Consumer do
+          def run, do: MyApp.Users.Query.all()
+        end
+      ]
+        |> rename("MyApp.Core.Accounts", context)
+
+      assert result =~ ~S[def run, do: MyApp.Core.Accounts.Query.all()]
+    end
+
+    test "renames a call on a descendant reached through an alias", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.|Users do
+        end
+
+        defmodule MyApp.Users.Query do
+          def all, do: :ok
+        end
+
+        defmodule MyApp.Consumer do
+          alias MyApp.Users
+
+          def run, do: Users.Query.all()
+          def run_again, do: MyApp.Users.Query.all()
+        end
+      ]
+        |> rename("Other.Accounts", context)
+
+      assert result =~ ~S[alias Other.Accounts]
+      assert result =~ ~S[def run, do: Accounts.Query.all()]
+      assert result =~ ~S[def run_again, do: Other.Accounts.Query.all()]
+    end
+
+    test "qualifies a call on a descendant that leaves its aliased ancestor", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.Core.|Users do
+        end
+
+        defmodule MyApp.Core.Users.Query do
+          def all, do: :ok
+        end
+
+        defmodule MyApp.Consumer do
+          alias MyApp.Core
+
+          def run, do: Core.Users.Query.all()
+        end
+      ]
+        |> rename("MyApp.Users", context)
+
+      assert result =~ ~S[def run, do: MyApp.Users.Query.all()]
+    end
+
+    test "renames descendants with multi-part expansion", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.|Auth do
+        end
+
+        defmodule MyApp.Auth.Session do
+        end
+
+        defmodule MyApp.AuthTest do
+          alias MyApp.Auth
+          alias MyApp.Auth.Session
+        end
+      ]
+        |> rename("MyApp.Auth.OAuth", context)
+
+      assert result =~ ~S[defmodule MyApp.Auth.OAuth do]
+      assert result =~ ~S[alias MyApp.Auth.OAuth]
+      assert result =~ ~S[alias MyApp.Auth.OAuth.Session]
+    end
+
+    test "handles repeated module name in path", context do
+      {:ok, result} =
+        ~q[
+          defmodule MyApp.Core.MyApp.|Core do
+          end
+
+          defmodule MyApp.Core.MyApp.Core.Utils do
+          end
+
+          defmodule MyApp.Web do
+            alias MyApp.Core.MyApp.Core.Utils
+          end
+        ]
+        |> rename("MyApp.Core.MyApp.Shared", context)
+
+      assert result =~ ~S[defmodule MyApp.Core.MyApp.Shared do]
+      assert result =~ ~S[defmodule MyApp.Core.MyApp.Shared.Utils do]
+      assert result =~ ~S[alias MyApp.Core.MyApp.Shared.Utils]
+    end
+
+    test "skips same-named nested modules", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp.|Users do
+          defmodule Users do # skip this
+          end
+        end
+
+        defmodule MyApp.Admin do
+          alias MyApp.Users.Users
+        end
+      ]
+        |> rename("MyApp.Accounts", context)
+
+      assert result =~ ~S[defmodule MyApp.Accounts do]
+      assert result =~ ~S[defmodule Users do # skip this]
+      assert result =~ ~S[alias MyApp.Accounts.Users]
+    end
+
+    test "renames when removing middle segment", context do
+      {:ok, result} =
+        ~q[
+        defmodule |MyApp.Core.Users do
+        end
+
+        defmodule MyApp.Core.Users.Query do
+          alias MyApp.Core.Users.Query
+        end
+      ]
+        |> rename("MyApp.Users", context)
+
+      assert result =~ ~S[defmodule MyApp.Users.Query do]
+      assert result =~ ~S[alias MyApp.Users.Query]
+    end
+
+    test "does not rename modules containing old suffix as substring", context do
+      {:ok, result} =
+        ~q[
+        defmodule |MyApp.Ast do
+        end
+
+        defmodule MyApp.Parser do
+          alias MyApp.Ast.Detection
+
+          Detection.Bitstring.detected?() # Bitstring contains the old suffix: `st`
+        end
+      ]
+        |> rename("MyApp.AST", context)
+
+      refute result =~ ~S[Detection.BitSTring.detected?()]
+    end
+  end
+
+  describe "rename/4 module structs" do
+    test "renames struct references", context do
+      {:ok, result} =
+        ~q[
+        defmodule |MyApp.User do
+          defstruct name: nil, email: nil
+        end
+
+        defmodule MyApp.Accounts do
+          def new do
+            %MyApp.User{}
+          end
+        end
+      ]
+        |> rename("MyApp.Account", context)
+
+      assert result =~ ~S[defmodule MyApp.Account do]
+      assert result =~ ~S[%MyApp.Account{}]
+    end
+
+    test "renames struct in pattern matching", context do
+      {:ok, result} =
+        ~q[
+        defmodule |MyApp.User do
+          defstruct name: nil, email: nil
+        end
+
+        defmodule MyApp.Accounts do
+          def get_name(%MyApp.User{name: name}), do: name
+        end
+      ]
+        |> rename("MyApp.Account", context)
+
+      assert result =~ ~S[def get_name(%MyApp.Account{name: name})]
+    end
+
+    test "renames struct update syntax", context do
+      {:ok, result} =
+        ~q[
+        defmodule |MyApp.User do
+          defstruct name: nil, email: nil
+        end
+
+        defmodule MyApp.Accounts do
+          def update(user, name) do
+            %MyApp.User{user | name: name}
+          end
+        end
+      ]
+        |> rename("MyApp.Account", context)
+
+      assert result =~ ~S[%MyApp.Account{user | name: name}]
+    end
+  end
+
+  describe "rename/4 module edge cases" do
+    test "does not rename module with similar prefix", context do
+      # MyApp.User should not affect MyApp.UserProfile
+      {:ok, result} =
+        ~q[
+        defmodule |MyApp.User do
+        end
+
+        defmodule MyApp.UserProfile do
+        end
+
+        defmodule MyApp.Consumer do
+          alias MyApp.User
+          alias MyApp.UserProfile
+        end
+      ]
+        |> rename("MyApp.Account", context)
+
+      assert result =~ ~S[defmodule MyApp.Account do]
+      # UserProfile should NOT be renamed
+      assert result =~ ~S[defmodule MyApp.UserProfile do]
+      assert result =~ ~S[alias MyApp.UserProfile]
+    end
+
+    test "does not rename module that contains old name as substring", context do
+      # Renaming MyApp.API should not affect MyApp.SomeAPIService
+      {:ok, result} =
+        ~q[
+        defmodule |MyApp.API do
+        end
+
+        defmodule MyApp.SomeAPIService do
+        end
+      ]
+        |> rename("MyApp.Gateway", context)
+
+      assert result =~ ~S[defmodule MyApp.Gateway do]
+      # SomeAPIService should NOT be renamed to SomeGatewayService
+      assert result =~ ~S[defmodule MyApp.SomeAPIService do]
+    end
+
+    test "correctly renames when old and new names share common prefix", context do
+      # MyApp.User -> MyApp.UserAccount (extending the name)
+      {:ok, result} =
+        ~q[
+        defmodule |MyApp.User do
+        end
+
+        defmodule MyApp.Consumer do
+          alias MyApp.User
+        end
+      ]
+        |> rename("MyApp.UserAccount", context)
+
+      assert result =~ ~S[defmodule MyApp.UserAccount do]
+      assert result =~ ~S[alias MyApp.UserAccount]
+    end
+
+    test "correctly renames when new name is shorter", context do
+      # MyApp.UserAccount -> MyApp.User (shortening the name)
+      {:ok, result} =
+        ~q[
+        defmodule |MyApp.UserAccount do
+        end
+
+        defmodule MyApp.Consumer do
+          alias MyApp.UserAccount
+        end
+      ]
+        |> rename("MyApp.User", context)
+
+      assert result =~ ~S[defmodule MyApp.User do]
+      assert result =~ ~S[alias MyApp.User]
+    end
+
+    test "handles renaming module with single segment name", context do
+      {:ok, result} =
+        ~q[
+        defmodule |Users do
+        end
+
+        defmodule Consumer do
+          alias Users
+        end
+      ]
+        |> rename("Accounts", context)
+
+      assert result =~ ~S[defmodule Accounts do]
+      assert result =~ ~S[alias Accounts]
+    end
+
+    test "renames single segment module to full module name", context do
+      {:ok, result} =
+        ~q[
+        defmodule |Users do
+        end
+
+        defmodule MyApp.Web do
+          use Users
+        end
+      ]
+        |> rename("MyApp.Accounts", context)
+
+      assert result =~ ~S[defmodule MyApp.Accounts do]
+      assert result =~ ~S[use MyApp.Accounts]
+    end
+
+    test "handles renaming to completely different module path", context do
+      # MyApp.Users -> OtherApp.Accounts (different prefix entirely)
+      {:ok, result} =
+        ~q[
+        defmodule |MyApp.Users do
+        end
+
+        defmodule MyApp.Consumer do
+          alias MyApp.Users
+        end
+      ]
+        |> rename("OtherApp.Accounts", context)
+
+      assert result =~ ~S[defmodule OtherApp.Accounts do]
+      assert result =~ ~S[alias OtherApp.Accounts]
+    end
+
+    test "renames deeply nested module correctly", context do
+      {:ok, result} =
+        ~q[
+        defmodule |MyApp.Core.Domain.Users.Query do
+        end
+
+        defmodule MyApp.Web do
+          alias MyApp.Core.Domain.Users.Query
+        end
+      ]
+        |> rename("MyApp.Core.Domain.Users.Filter", context)
+
+      assert result =~ ~S[defmodule MyApp.Core.Domain.Users.Filter do]
+      assert result =~ ~S[alias MyApp.Core.Domain.Users.Filter]
+    end
+
+    test "does not corrupt nearby code when renaming", context do
+      {:ok, result} =
+        ~q[
+        defmodule |MyApp.Users do
+          @moduledoc "Users module"
+
+          def list, do: :ok
+        end
+
+        defmodule MyApp.UsersTest do
+          use ExUnit.Case
+        end
+      ]
+        |> rename("MyApp.Accounts", context)
+
+      # Verify the module is renamed
+      assert result =~ ~S[defmodule MyApp.Accounts do]
+      # Verify other code is preserved
+      assert result =~ ~S[@moduledoc "Users module"]
+      assert result =~ ~S[def list, do: :ok]
+      # UsersTest should NOT be renamed (different module)
+      assert result =~ ~S[defmodule MyApp.UsersTest do]
+    end
+  end
+
+  describe "rename/4 module file rename eligibility" do
+    test "checks file rename eligibility once per document", context do
+      patch(Rename.File, :maybe_rename, nil)
+
+      assert {:ok, _result} =
+               ~q[
+               defmodule |MyApp.Users do
+                 def current, do: MyApp.Users
+               end
+               ]
+               |> rename("MyApp.Accounts", context)
+
+      assert_called_once(
+        Rename.File.maybe_rename(_, %Engine.CodeMod.Rename.Entry{subtype: :definition}, _)
+      )
+    end
+
+    test "does not rename a nested module's file", context do
+      {:ok, {_applied, nil}} =
+        ~q[
+        defmodule MyApp.Server do
+          defmodule |State do
+          end
+        end
+        ]
+        |> rename_with_file("Config", "lib/my_app/server.ex", context)
+    end
+
+    test "does not rename a file with multiple top-level modules", context do
+      assert {:ok, {_applied, nil}} =
+               ~q[
+        defmodule |MyApp.Users do
+        end
+
+        defmodule MyApp.Accounts do
+        end
+        ]
+               |> rename_with_file("Members", "lib/my_app/users.ex", context)
+    end
+
+    test "does not rename a file when its path matches neither convention", context do
+      assert {:ok, {_applied, nil}} =
+               ~q[
+        defmodule |MyApp.Orders do
+        end
+        ]
+               |> rename_with_file("MyApp.Ordering", "lib/my_app/index.ex", context)
+    end
+
+    test "does not rename files when file operations are disabled", context do
+      assert {:ok, {_applied, nil}} =
+               ~q[
+               defmodule |MyApp.Users do
+               end
+               ]
+               |> rename_with_file("MyApp.Accounts", "lib/my_app/users.ex", context, false)
+    end
+  end
+
+  describe "rename/4 module standard file convention" do
+    test "renames a file when its path matches the standard lib convention",
+         %{project: project} = context do
+      {:ok, {_applied, rename_file}} =
+        ~q[
+        defmodule |MyApp.Users do
+        end
+      ]
+        |> rename_with_file("MyApp.Accounts", "lib/my_app/users.ex", context)
+
+      assert rename_file.new_uri == subject_uri(project, "lib/my_app/accounts.ex")
+    end
+
+    test "derives the destination from the new module using the matched standard convention",
+         %{project: project} = context do
+      {:ok, {_applied, rename_file}} =
+        ~q[
+        defmodule |MyApp.Users do
+        end
+      ]
+        |> rename_with_file("Billing.Accounts", "lib/my_app/users.ex", context)
+
+      assert rename_file.new_uri == subject_uri(project, "lib/billing/accounts.ex")
+    end
+
+    test "rejects an existing destination file", %{project: project} = context do
+      destination = file_path(project, "lib/accounts.ex")
+      refute File.exists?(destination)
+      File.write!(destination, "defmodule Accounts do\nend\n")
+      on_exit(fn -> File.rm!(destination) end)
+
+      assert {:error, {:file_already_exists, ^destination}} =
+               ~q[
+               defmodule |Users do
+               end
+               ]
+               |> rename_with_file("Accounts", "lib/users.ex", context)
+    end
+
+    test "does not emit a file rename when the conventional destination is unchanged", context do
+      assert {:ok, {_applied, nil}} =
+               ~q[
+        defmodule |MyApp.Users do
+        end
+        ]
+               |> rename_with_file("MyApp.USERS", "lib/my_app/users.ex", context)
+    end
+
+    test "renames a file when its path matches the standard umbrella convention",
+         %{project: project} = context do
+      {:ok, {_applied, rename_file}} =
+        ~q[
+        defmodule |MyApp.Users do
+        end
+      ]
+        |> rename_with_file("MyApp.Accounts", "apps/my_app/lib/my_app/users.ex", context)
+
+      assert rename_file.new_uri == subject_uri(project, "apps/my_app/lib/my_app/accounts.ex")
+    end
+
+    test "derives the conventional destination inside the same umbrella application",
+         %{project: project} = context do
+      {:ok, {_applied, rename_file}} =
+        ~q[
+        defmodule |Engine.CodeMod do
+        end
+      ]
+        |> rename_with_file(
+          "Engine.Refactor",
+          "apps/engine/lib/engine/code_mod.ex",
+          context
+        )
+
+      assert rename_file.new_uri ==
+               subject_uri(project, "apps/engine/lib/engine/refactor.ex")
+    end
+
+    test "renames a file when its path matches the standard test convention",
+         %{project: project} = context do
+      {:ok, {_applied, rename_file}} =
+        ~q[
+        defmodule |MyApp.UsersTest do
+        end
+      ]
+        |> rename_with_file("MyApp.AccountsTest", "test/my_app/users_test.exs", context)
+
+      assert rename_file.new_uri == subject_uri(project, "test/my_app/accounts_test.exs")
+    end
+  end
+
+  describe "rename/4 module Phoenix file convention" do
+    test "renames a file when its path matches the Phoenix components convention",
+         %{project: project} = context do
+      {:ok, {_applied, rename_file}} =
+        ~q[
+        defmodule MyAppWeb.|IconComponent do
+        end
+      ]
+        |> rename_with_file(
+          "MyAppWeb.BadgeComponent",
+          "lib/my_app_web/components/icon_component.ex",
+          context
+        )
+
+      assert rename_file.new_uri ==
+               subject_uri(project, "lib/my_app_web/components/badge_component.ex")
+    end
+
+    test "preserves the Phoenix components convention for a nested module",
+         %{project: project} = context do
+      {:ok, {_applied, rename_file}} =
+        ~q[
+        defmodule MyAppWeb.Admin.|IconComponent do
+        end
+      ]
+        |> rename_with_file(
+          "MyAppWeb.Admin.BadgeComponent",
+          "lib/my_app_web/components/admin/icon_component.ex",
+          context
+        )
+
+      assert rename_file.new_uri ==
+               subject_uri(project, "lib/my_app_web/components/admin/badge_component.ex")
+    end
+
+    test "does not duplicate a Phoenix folder present in the module name",
+         %{project: project} = context do
+      {:ok, {_applied, rename_file}} =
+        ~q[
+        defmodule MyAppWeb.Components.|Icons do
+        end
+      ]
+        |> rename_with_file(
+          "MyAppWeb.Components.Badges",
+          "lib/my_app_web/components/icons.ex",
+          context
+        )
+
+      assert rename_file.new_uri ==
+               subject_uri(project, "lib/my_app_web/components/badges.ex")
+    end
+
+    test "renames a file when its path matches the Phoenix controllers convention",
+         %{project: project} = context do
+      {:ok, {_applied, rename_file}} =
+        ~q[
+        defmodule MyAppWeb.|UserController do
+        end
+      ]
+        |> rename_with_file(
+          "MyAppWeb.AccountController",
+          "lib/my_app_web/controllers/user_controller.ex",
+          context
+        )
+
+      assert rename_file.new_uri ==
+               subject_uri(project, "lib/my_app_web/controllers/account_controller.ex")
+    end
+
+    test "derives the destination from the new module using the matched Phoenix convention",
+         %{project: project} = context do
+      {:ok, {_applied, rename_file}} =
+        ~q[
+        defmodule MyAppWeb.Admin.|UserController do
+        end
+      ]
+        |> rename_with_file(
+          "BillingWeb.AccountController",
+          "lib/my_app_web/controllers/admin/user_controller.ex",
+          context
+        )
+
+      assert rename_file.new_uri ==
+               subject_uri(project, "lib/billing_web/controllers/account_controller.ex")
+    end
+
+    test "preserves the Phoenix controllers convention for a nested module",
+         %{project: project} = context do
+      {:ok, {_applied, rename_file}} =
+        ~q[
+        defmodule MyAppWeb.UserController.|JSON do
+        end
+      ]
+        |> rename_with_file(
+          "MyAppWeb.UserController.API",
+          "lib/my_app_web/controllers/user_controller/json.ex",
+          context
+        )
+
+      assert rename_file.new_uri ==
+               subject_uri(project, "lib/my_app_web/controllers/user_controller/api.ex")
+    end
+
+    test "renames a file when its path matches the Phoenix live convention",
+         %{project: project} = context do
+      {:ok, {_applied, rename_file}} =
+        ~q[
+        defmodule MyAppWeb.|UserLive do
+        end
+      ]
+        |> rename_with_file("MyAppWeb.AccountLive", "lib/my_app_web/live/user_live.ex", context)
+
+      assert rename_file.new_uri == subject_uri(project, "lib/my_app_web/live/account_live.ex")
+    end
+  end
+
+  describe "rename/4 module document versions" do
+    test "captures the version of an open document", context do
+      {position, code} =
+        pop_cursor(~q[
+        defmodule |MyApp.Users do
+        end
+        ])
+
+      {:ok, _document, analysis} = index(code, context)
+
+      assert {:ok, [%Document.Changes{version: 1}]} =
+               Rename.rename(analysis, position, "MyApp.Accounts")
+    end
+
+    test "keeps the version of the document the declaration was read from", context do
+      {position, code} =
+        pop_cursor(~q[
+        defmodule |MyApp.Users do
+        end
+        ])
+
+      {:ok, document, analysis} = index(code, context)
+      shift_document(document, "\n")
+
+      assert {:ok, [%Document.Changes{version: 1}]} =
+               Rename.rename(analysis, position, "MyApp.Accounts")
+    end
+
+    test "omits the version for a reference loaded from disk", %{project: project} = context do
+      {position, code} =
+        pop_cursor(~q[
+        defmodule |MyApp.Users do
+        end
+        ])
+
+      {:ok, _document, analysis} = index(code, context)
+      path = file_path(project, "lib/rename_version_consumer.ex")
+      consumer = "defmodule Consumer do\n  alias MyApp.Users\nend\n"
+      File.write!(path, consumer)
+      on_exit(fn -> File.rm!(path) end)
+
+      {:ok, entries} = Source.index(path, consumer)
+      add_entries(context, entries)
+
+      assert {:ok, changes} = Rename.rename(analysis, position, "MyApp.Accounts")
+      reference_uri = Document.Path.ensure_uri(path)
+
+      assert %Document.Changes{version: nil} =
+               Enum.find(changes, &(&1.document.uri == reference_uri))
+    end
+  end
+
+  describe "rename/4 module __MODULE__ references" do
+    test "keeps references through __MODULE__ inside the renamed module", context do
+      {:ok, result} =
+        ~q[
+        defmodule |MyApp.Users do
+          alias __MODULE__.Query
+
+          def current, do: __MODULE__
+          def all, do: __MODULE__.Query.all()
+        end
+        ]
+        |> rename("MyApp.Accounts", context)
+
+      assert result == ~q[
+        defmodule MyApp.Accounts do
+          alias __MODULE__.Query
+
+          def current, do: __MODULE__
+          def all, do: __MODULE__.Query.all()
+        end
+        ]
+    end
+
+    test "renames a reference through __MODULE__ in the parent module", context do
+      {:ok, result} =
+        ~q[
+        defmodule MyApp do
+          def users, do: __MODULE__.Users.all()
+        end
+
+        defmodule |MyApp.Users do
+          def all, do: :ok
+        end
+        ]
+        |> rename("MyApp.Accounts", context)
+
+      assert result == ~q[
+        defmodule MyApp do
+          def users, do: __MODULE__.Accounts.all()
+        end
+
+        defmodule MyApp.Accounts do
+          def all, do: :ok
+        end
+        ]
+    end
+  end
+
+  describe "rename/4 module protocols" do
+    test "renames a protocol together with its implementations", context do
+      {:ok, result} =
+        ~q[
+        defprotocol |MyApp.Named do
+          def name(value)
+        end
+
+        defimpl MyApp.Named, for: Integer do
+          def name(value), do: value
+        end
+
+        defmodule MyApp.User do
+          defimpl MyApp.Named do
+            def name(user), do: user
+          end
+        end
+        ]
+        |> rename("MyApp.Titled", context)
+
+      assert result == ~q[
+        defprotocol MyApp.Titled do
+          def name(value)
+        end
+
+        defimpl MyApp.Titled, for: Integer do
+          def name(value), do: value
+        end
+
+        defmodule MyApp.User do
+          defimpl MyApp.Titled do
+            def name(user), do: user
+          end
+        end
+        ]
+    end
+
+    test "renames a protocol declared under the renamed module", context do
+      {:ok, result} =
+        ~q[
+        defmodule |MyApp.Users do
+        end
+
+        defprotocol MyApp.Users.Named do
+          def name(value)
+        end
+
+        defimpl MyApp.Users.Named, for: Integer do
+          def name(value), do: value
+        end
+        ]
+        |> rename("MyApp.Accounts", context)
+
+      assert result == ~q[
+        defmodule MyApp.Accounts do
+        end
+
+        defprotocol MyApp.Accounts.Named do
+          def name(value)
+        end
+
+        defimpl MyApp.Accounts.Named, for: Integer do
+          def name(value), do: value
+        end
+        ]
+    end
+
+    test "renames a protocol declared in another file under the renamed module",
+         %{project: project} = context do
+      {position, code} =
+        pop_cursor(~q[
+        defmodule |MyApp.Users do
+        end
+        ])
+
+      {:ok, _document, analysis} = index(code, context)
+      path = file_path(project, "lib/rename_protocol.ex")
+      protocol = "defprotocol MyApp.Users.Named do\n  def name(value)\nend\n"
+      File.write!(path, protocol)
+      on_exit(fn -> File.rm!(path) end)
+
+      {:ok, entries} = Source.index(path, protocol)
+      add_entries(context, entries)
+
+      assert {:ok, changes} = Rename.rename(analysis, position, "MyApp.Accounts")
+      protocol_uri = Document.Path.ensure_uri(path)
+
+      assert %Document.Changes{document: document, edits: edits} =
+               Enum.find(changes, &(&1.document.uri == protocol_uri))
+
+      {:ok, renamed} = Document.apply_content_changes(document, document.version + 1, edits)
+      assert Document.to_string(renamed) =~ "defprotocol MyApp.Accounts.Named do"
+    end
+
+    test "renames the module a protocol is implemented for", context do
+      {:ok, result} =
+        ~q[
+        defmodule |MyApp.User do
+        end
+
+        defimpl String.Chars, for: MyApp.User do
+          def to_string(%MyApp.User{}), do: "user"
+        end
+        ]
+        |> rename("MyApp.Member", context)
+
+      assert result == ~q[
+        defmodule MyApp.Member do
+        end
+
+        defimpl String.Chars, for: MyApp.Member do
+          def to_string(%MyApp.Member{}), do: "user"
+        end
+        ]
+    end
+  end
+
+  describe "rename/4 module stale references" do
+    test "returns stale_reference error when a reference moved since indexing", context do
+      code = ~q[
+        defmodule |MyApp.Users do
+        end
+
+        defmodule MyApp.Accounts do
+          alias MyApp.Users
+        end
+      ]
+
+      {position, code} = pop_cursor(code)
+      {:ok, document, _analysis} = index(code, context)
+
+      replace_document(
+        document,
+        String.replace(code, "defmodule MyApp.Accounts", "# padding\n\ndefmodule MyApp.Accounts")
+      )
+
+      {:ok, _document, analysis} = Document.Store.fetch(document.uri, :analysis)
+
+      assert {:error, {:stale_reference, path, %Document.Range{} = range}} =
+               Rename.rename(analysis, position, "MyApp.Members")
+
+      assert path == document.path
+      assert range.start.line == 5
+    end
+
+    test "returns stale_reference error when the index does not know the declaration",
+         context do
+      {position, code} =
+        pop_cursor(~q[
+        defmodule |MyApp.Users do
+        end
+        ])
+
+      {:ok, document, analysis} = index(code, context)
+      patch(Engine.ManagerApi, :search_store_exact, {:ok, []})
+
+      assert {:error, {:stale_reference, path, %Document.Range{}}} =
+               Rename.rename(analysis, position, "MyApp.Accounts")
+
+      assert path == document.path
+    end
+
+    test "returns stale_reference error when a file with a reference cannot be parsed",
+         %{project: project} = context do
+      {position, code} =
+        pop_cursor(~q[
+        defmodule |MyApp.Users do
+        end
+        ])
+
+      {:ok, _document, analysis} = index(code, context)
+
+      path =
+        project
+        |> file_path("lib/rename_unparsable_consumer.ex")
+        |> Document.Path.ensure_uri()
+        |> Document.Path.ensure_path()
+
+      {:ok, entries} = Source.index(path, "defmodule Consumer do\n  alias MyApp.Users\nend\n")
+      add_entries(context, entries)
+      File.write!(path, "defmodule Consumer do\n  alias MyApp.Users\n")
+      on_exit(fn -> File.rm!(path) end)
+
+      assert {:error, {:stale_reference, ^path, %Document.Range{}}} =
+               Rename.rename(analysis, position, "MyApp.Accounts")
+    end
+
+    test "leaves out a reference when its file is gone", %{project: project} = context do
+      {position, code} =
+        pop_cursor(~q[
+        defmodule |MyApp.Users do
+        end
+        ])
+
+      {:ok, document, analysis} = index(code, context)
+      path = file_path(project, "lib/rename_missing_consumer.ex")
+      {:ok, entries} = Source.index(path, "defmodule Consumer do\n  alias MyApp.Users\nend\n")
+      add_entries(context, entries)
+
+      assert {:ok, [%Document.Changes{} = changes]} =
+               Rename.rename(analysis, position, "MyApp.Accounts")
+
+      assert changes.document.uri == document.uri
+    end
+  end
+
   defp patch_prefix_search(project, result) do
     patch(Engine.ManagerApi, :search_store_prefix, fn ^project, _, _ -> result end)
   end
@@ -2109,8 +3941,20 @@ defmodule Expert.CodeMod.RenameTest do
       end)
   end
 
-  defp index(code, %{project: project, store: store}) do
-    uri = module_uri(project)
+  defp rename_with_file(code, new_name, path, context, rename_files? \\ true) do
+    with {position, text} <- pop_cursor(code),
+         {:ok, document, analysis} <- index(text, context, subject_uri(context.project, path)),
+         {:ok, document_changes} <- Rename.rename(analysis, position, new_name, rename_files?) do
+      edits = Enum.flat_map(document_changes, & &1.edits)
+      {:ok, edited} = Document.apply_content_changes(document, document.version + 1, edits)
+      rename_file = document_changes |> Enum.map(& &1.rename_file) |> List.first()
+
+      {:ok, {Document.to_string(edited), rename_file}}
+    end
+  end
+
+  defp index(code, %{project: project, store: store}, uri \\ nil) do
+    uri = uri || module_uri(project)
 
     with :ok <- Document.Store.open(uri, code, 1),
          {:ok, document, analysis} <- Document.Store.fetch(uri, :analysis),
@@ -2136,6 +3980,12 @@ defmodule Expert.CodeMod.RenameTest do
   defp module_uri(project) do
     project
     |> file_path(Path.join("lib", "my_module.ex"))
+    |> Document.Path.ensure_uri()
+  end
+
+  defp subject_uri(project, path) do
+    project
+    |> file_path(path)
     |> Document.Path.ensure_uri()
   end
 end
