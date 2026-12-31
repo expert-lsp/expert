@@ -1,15 +1,17 @@
 defmodule Engine.CodeIntelligence.Hover do
   @moduledoc """
-  Hover information with ElixirSense fallback.
+  Hover information from ElixirSense fallback.
   """
 
   alias ElixirSense.Core.Introspection
   alias ElixirSense.Providers.Hover.Docs
   alias Engine.CodeIntelligence.Entity
   alias Forge.Ast.Analysis
+  alias Forge.CodeIntelligence
   alias Forge.Document
   alias Forge.Document.Position
   alias Forge.Document.Range
+  alias Forge.Markdown
 
   @spec hover(Document.t(), Position.t()) :: {:ok, String.t(), Range.t()} | {:error, term()}
   def hover(%Document{} = document, %Position{} = position) do
@@ -62,77 +64,38 @@ defmodule Engine.CodeIntelligence.Hover do
     end
   end
 
+  defp format_docs([%{kind: :module} = doc]) do
+    doc
+    |> CodeIntelligence.Docs.from_elixir_sense()
+    |> Markdown.Module.content()
+  end
+
+  defp format_docs([%{kind: :variable} = doc]) do
+    doc
+    |> CodeIntelligence.Variable.from_elixir_sense()
+    |> Markdown.Variable.content()
+  end
+
+  defp format_docs([%{kind: :attribute} = doc]) do
+    doc
+    |> CodeIntelligence.ModuleAttribute.from_elixir_sense()
+    |> Markdown.ModuleAttribute.content()
+  end
+
+  defp format_docs([%{kind: :keyword} = doc]) do
+    doc
+    |> CodeIntelligence.ReservedKeyword.from_elixir_sense()
+    |> Markdown.ReservedKeyword.content()
+  end
+
   defp format_docs(docs) do
     docs
-    |> Enum.map(&format_doc/1)
-    |> Enum.reject(&is_nil/1)
-    |> Enum.join("\n\n---\n\n")
-  end
-
-  defp format_doc(%{kind: :module, module: mod, docs: docs}) do
-    header = "```elixir\n#{inspect(mod)}\n```"
-    join_parts([header, docs])
-  end
-
-  defp format_doc(%{
-         kind: kind,
-         module: mod,
-         function: fun,
-         args: args,
-         specs: specs,
-         docs: docs
-       })
-       when kind in [:function, :macro] do
-    prefix = if kind == :macro, do: "(macro) ", else: ""
-    signature = "#{prefix}#{inspect(mod)}.#{fun}(#{Enum.join(args, ", ")})"
-
-    specs_text =
-      case specs do
-        [] -> ""
-        _ -> Enum.join(specs, "\n")
-      end
-
-    header =
-      [signature, specs_text]
-      |> Enum.reject(&(&1 == ""))
-      |> Enum.join("\n")
-
-    header_block = "```elixir\n#{header}\n```"
-    join_parts([header_block, docs])
-  end
-
-  defp format_doc(%{kind: :type, module: mod, type: type, spec: spec, docs: docs}) do
-    header_text = if mod, do: "#{inspect(mod)}.#{type}", else: "#{type}"
-
-    header =
-      [header_text, spec]
-      |> Enum.reject(&is_nil/1)
-      |> Enum.join("\n")
-
-    header_block = "```elixir\n#{header}\n```"
-    join_parts([header_block, docs])
-  end
-
-  defp format_doc(%{kind: :variable, name: name}) do
-    "```elixir\n#{name}\n```"
-  end
-
-  defp format_doc(%{kind: :attribute, name: name, docs: docs}) do
-    header = "```elixir\n@#{name}\n```"
-    join_parts([header, docs])
-  end
-
-  defp format_doc(%{kind: :keyword, name: name, docs: docs}) do
-    header = "```elixir\n#{name}\n```"
-    join_parts([header, docs])
-  end
-
-  defp format_doc(_), do: nil
-
-  defp join_parts(parts) do
-    parts
-    |> Enum.reject(&(is_nil(&1) or &1 == ""))
-    |> Enum.join("\n\n")
+    |> Enum.map(fn doc ->
+      doc
+      |> CodeIntelligence.Docs.Entry.from_elixir_sense()
+      |> Markdown.Entry.content()
+    end)
+    |> Markdown.join_sections(Markdown.separator())
   end
 
   defp to_lsp_range(document, %{begin: {start_line, start_col}, end: {end_line, end_col}}) do

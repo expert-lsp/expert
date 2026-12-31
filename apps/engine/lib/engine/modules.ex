@@ -7,11 +7,26 @@ defmodule Engine.Modules do
   alias Engine.Module.Loader
 
   @typedoc "Module documentation record as defined by EEP-48"
-  @type docs_v1 :: tuple()
+  @type docs_v1 ::
+          {:docs_v1, anno :: :erl_anno.anno(), beam_language :: atom(), format :: String.t(),
+           module_doc :: doc_content(), metadata :: map(), docs :: [entry()]}
+
+  @typedoc "Documentation entry for entities inside a module as defined by EEP-48"
+  @type entry ::
+          {{kind :: :function | :macro | :callback | :macrocallback | :type, name :: atom(),
+            arity :: arity()}, anno :: :erl_anno.anno(), signature :: [String.t()],
+           doc :: doc_content(), metadata :: map()}
+
+  @typedoc "Written documentation for a module or its entities separated by language"
+  @type doc_content ::
+          %{optional(doc_language :: String.t()) => doc_value :: String.t()}
+          | :none
+          | :hidden
 
   @typedoc "A type, spec, or callback definition"
   @type definition ::
-          {name :: atom(), arity :: arity(), formatted :: String.t(), quoted :: Macro.t()}
+          {kind :: :function | :macro | :callback | :macrocallback | :type, name :: atom(),
+           arity :: arity(), formatted :: String.t()}
 
   @cache_timeout Application.compile_env(:engine, :modules_cache_expiry, {10, :second})
 
@@ -82,72 +97,64 @@ defmodule Engine.Modules do
   end
 
   @doc """
-  Fetch the specs from BEAM object code.
+  Gets the specs from BEAM object code.
   """
-  @spec fetch_specs(beam :: binary()) :: {:ok, [definition()]} | :error
-  def fetch_specs(beam) when is_binary(beam) do
+  @spec get_specs(beam :: binary()) :: [definition()]
+  def get_specs(beam) when is_binary(beam) do
     case Typespec.fetch_specs(beam) do
       {:ok, specs} ->
-        defs =
-          for {{name, arity}, defs} <- specs,
-              def <- defs do
-            quoted = Typespec.spec_to_quoted(name, def)
-            formatted = format_definition(quoted)
+        for {{name, arity}, defs} <- specs,
+            def <- defs do
+          {name, arity, quoted, macro?} = def_to_quoted(name, arity, def)
+          kind = if macro?, do: :macro, else: :function
+          formatted = {:@, [], [{:spec, [], [quoted]}]} |> format_definition()
 
-            {name, arity, formatted, quoted}
-          end
+          {kind, name, arity, formatted}
+        end
 
-        {:ok, defs}
-
-      _ ->
-        :error
+      :error ->
+        []
     end
   end
 
   @doc """
-  Fetch the types from BEAM object code.
+  Get the types from BEAM object code.
   """
-  @spec fetch_types(beam :: binary()) :: {:ok, [definition()]} | :error
-  def fetch_types(beam) when is_binary(beam) do
+  @spec get_types(beam :: binary()) :: [definition()]
+  def get_types(beam) when is_binary(beam) do
     case Typespec.fetch_types(beam) do
       {:ok, types} ->
-        defs =
-          for {kind, {name, _body, args} = type} <- types do
-            arity = length(args)
-            quoted_type = Typespec.type_to_quoted(type)
-            quoted = {:@, [], [{kind, [], [quoted_type]}]}
-            formatted = format_definition(quoted)
+        for {kind, {name, _body, args} = type} <- types do
+          arity = length(args)
+          quoted = Typespec.type_to_quoted(type)
+          formatted = {:@, [], [{kind, [], [quoted]}]} |> format_definition()
 
-            {name, arity, formatted, quoted}
-          end
+          {:type, name, arity, formatted}
+        end
 
-        {:ok, defs}
-
-      _ ->
-        :error
+      :error ->
+        []
     end
   end
 
   @doc """
-  Fetch the specs from BEAM object code.
+  Get the specs from BEAM object code.
   """
-  @spec fetch_callbacks(beam :: binary()) :: {:ok, [definition()]} | :error
-  def fetch_callbacks(beam) when is_binary(beam) do
+  @spec get_callbacks(beam :: binary()) :: [definition()]
+  def get_callbacks(beam) when is_binary(beam) do
     case Typespec.fetch_callbacks(beam) do
       {:ok, callbacks} ->
-        defs =
-          for {{name, arity}, defs} <- callbacks,
-              def <- defs do
-            quoted = Typespec.spec_to_quoted(name, def)
-            formatted = format_definition(quoted)
+        for {{name, arity}, defs} <- callbacks,
+            def <- defs do
+          {name, arity, quoted, macro?} = def_to_quoted(name, arity, def)
+          kind = if macro?, do: :macrocallback, else: :callback
+          formatted = {:@, [], [{kind, [], [quoted]}]} |> format_definition()
 
-            {name, arity, formatted, quoted}
-          end
+          {kind, name, arity, formatted}
+        end
 
-        {:ok, defs}
-
-      _ ->
-        :error
+      :error ->
+        []
     end
   end
 
@@ -178,6 +185,31 @@ defmodule Engine.Modules do
     |> Code.quoted_to_algebra()
     |> Inspect.Algebra.format(60)
     |> IO.iodata_to_binary()
+  end
+
+  # Fetched macro/macrocallback typespec entries always have the
+  # `MACRO-` prefix and come with a higher arity than was defined
+  defp def_to_quoted(name, arity, def) do
+    case Atom.to_string(name) do
+      "MACRO-" <> macro_name ->
+        name = String.to_existing_atom(macro_name)
+        quoted = name |> Typespec.spec_to_quoted(def) |> remove_first_arg()
+
+        {name, arity - 1, quoted, true}
+
+      _ ->
+        {name, arity, Typespec.spec_to_quoted(name, def), false}
+    end
+  end
+
+  # Remove the first `term()` argument that the raw
+  # definitions of macros/macrocallbacks always include.
+  defp remove_first_arg({:when, def_pos, [def | guard_defs]}) do
+    {:when, def_pos, [remove_first_arg(def) | guard_defs]}
+  end
+
+  defp remove_first_arg({:"::", def_pos, [{name, sig_pos, [_term | sig_args]} | def_return]}) do
+    {:"::", def_pos, [{name, sig_pos, sig_args} | def_return]}
   end
 
   @doc """

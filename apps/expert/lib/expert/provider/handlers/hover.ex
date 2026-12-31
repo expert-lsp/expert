@@ -7,13 +7,14 @@ defmodule Expert.Provider.Handlers.Hover do
   alias Expert.Integrations
   alias Expert.Integrations.SemanticMetadata
   alias Expert.Integrations.SemanticMetadata.Entity
-  alias Expert.Provider.Markdown
   alias Expert.Search.Store
   alias Forge.Ast
   alias Forge.Ast.Env
   alias Forge.CodeIntelligence.Docs
+  alias Forge.CodeIntelligence.ModuleAttribute
   alias Forge.Document
   alias Forge.Document.Position
+  alias Forge.Markdown
   alias Forge.Project
   alias Forge.Search.Indexer.Entry
   alias GenLSP.Requests
@@ -105,26 +106,17 @@ defmodule Expert.Provider.Handlers.Hover do
     end
   end
 
-  defp hover_content({kind, module}, %Project{} = project) when kind in [:module, :struct] do
+  defp hover_content({:module, module}, %Project{} = project) do
     case EngineApi.docs(project, module, exclude_hidden: false) do
-      {:ok, %Docs{} = module_docs} ->
-        header = module_header(kind, module_docs)
-        types = module_header_types(kind, module_docs)
+      {:ok, %Docs{} = module_docs} -> {:ok, Markdown.Module.content(module_docs)}
+      _ -> {:error, :not_found}
+    end
+  end
 
-        additional_sections = [
-          module_doc(module_docs.doc),
-          module_footer(kind, module_docs)
-        ]
-
-        if Enum.all?([types | additional_sections], &empty?/1) do
-          {:error, :no_doc}
-        else
-          header_block = "#{header}\n\n#{types}" |> String.trim() |> Markdown.code_block()
-          {:ok, Markdown.join_sections([header_block | additional_sections])}
-        end
-
-      _ ->
-        {:error, :not_found}
+  defp hover_content({:struct, module}, %Project{} = project) do
+    case EngineApi.docs(project, module, exclude_hidden: false) do
+      {:ok, %Docs{} = module_docs} -> {:ok, Markdown.Struct.content(module_docs)}
+      _ -> {:error, :not_found}
     end
   end
 
@@ -137,7 +129,7 @@ defmodule Expert.Provider.Handlers.Hover do
         entries
         |> Enum.sort_by(& &1.arity)
         |> Enum.filter(&(&1.arity >= target_arity))
-        |> Enum.map(&entry_content/1)
+        |> Enum.map(&Markdown.Entry.content/1)
 
       {:ok, Markdown.join_sections(sections, Markdown.separator())}
     else
@@ -149,24 +141,33 @@ defmodule Expert.Provider.Handlers.Hover do
   defp hover_content({:type, module, type, arity}, %Project{} = project) do
     with {:ok, %Docs{} = module_docs} <- EngineApi.docs(project, module),
          {:ok, entries} <- Map.fetch(module_docs.types, type) do
-      case Enum.find(entries, &(&1.arity == arity)) do
-        %Docs.Entry{} = entry ->
-          {:ok, entry_content(entry)}
+      sections =
+        entries
+        |> Enum.sort_by(& &1.arity)
+        |> Enum.filter(&(&1.arity >= arity))
+        |> Enum.map(&Markdown.Entry.content/1)
 
-        _ ->
-          {:error, :no_type}
-      end
+      {:ok, Markdown.join_sections(sections, Markdown.separator())}
     end
   end
 
   defp hover_content({:module_attribute, module, attribute_name}, %Project{} = project) do
-    case module_attribute_definition_text(project, module, attribute_name) do
-      {:ok, definition_text} ->
-        {:ok, Markdown.code_block(definition_text)}
+    with false <- reserved_attribute?(attribute_name),
+         {:ok, definition_text} <-
+           module_attribute_definition_text(project, module, attribute_name) do
+      module_attribute = ModuleAttribute.from_use(definition_text)
+
+      {:ok, Markdown.ModuleAttribute.content(module_attribute)}
+    else
+      true ->
+        # Fall back to using ElixirSense for reserved attributes
+        {:error, :reserved}
 
       {:error, _} ->
         # Fall back to just showing the attribute name
-        {:ok, Markdown.code_block("@#{attribute_name}")}
+        module_attribute = ModuleAttribute.from_use("@#{attribute_name}")
+
+        {:ok, Markdown.ModuleAttribute.content(module_attribute)}
     end
   end
 
@@ -178,65 +179,16 @@ defmodule Expert.Provider.Handlers.Hover do
     Store.resolve_mfa(project, module, fun, arity)
   end
 
-  defp module_header(:module, %Docs{module: module}) do
-    Ast.Module.name(module)
-  end
-
-  defp module_header(:struct, %Docs{module: module}) do
-    "%#{Ast.Module.name(module)}{}"
-  end
-
-  defp module_header_types(:module, %Docs{}), do: ""
-
-  defp module_header_types(:struct, %Docs{} = docs) do
-    docs.types
-    |> Map.get(:t, [])
-    |> sort_entries()
-    |> Enum.flat_map(& &1.defs)
-    |> Enum.join("\n\n")
-  end
-
-  defp module_doc(s) when is_binary(s), do: s
-  defp module_doc(_), do: nil
-
-  defp module_footer(:module, docs) do
-    callbacks = format_callbacks(docs.callbacks)
-
-    if !empty?(callbacks) do
-      Markdown.section(callbacks, header: "Callbacks")
-    end
-  end
-
-  defp module_footer(:struct, _docs), do: nil
-
-  defp entry_content(%Docs.Entry{kind: fn_or_macro} = entry)
-       when fn_or_macro in [:function, :macro] do
-    call_header = call_header(entry)
-    specs = Enum.map_join(entry.defs, "\n", &("@spec " <> &1))
-
-    header =
-      [call_header, specs]
-      |> Markdown.join_sections()
-      |> String.trim()
-      |> Markdown.code_block()
-
-    Markdown.join_sections([header, entry_doc_content(entry.doc)])
-  end
-
-  defp entry_content(%Docs.Entry{kind: :type} = entry) do
-    header =
-      Markdown.code_block("""
-      #{call_header(entry)}
-
-      #{type_defs(entry)}\
-      """)
-
-    Markdown.join_sections([header, entry_doc_content(entry.doc)])
+  defp reserved_attribute?(attribute_name) do
+    Module.reserved_attributes() |> Map.has_key?(attribute_name)
   end
 
   defp module_attribute_definition_text(%Project{} = project, module, attribute_name) do
     case Store.exact(project, "@#{attribute_name}", type: :module_attribute, subtype: :definition) do
       {:ok, []} ->
+        {:error, :no_definition}
+
+      [] ->
         {:error, :no_definition}
 
       {:ok, entries} ->
@@ -276,95 +228,4 @@ defmodule Expert.Provider.Handlers.Hover do
         error
     end
   end
-
-  @one_line_header_cutoff 50
-
-  defp call_header(%Docs.Entry{kind: :type} = entry) do
-    module_name = Ast.Module.name(entry.module)
-
-    one_line_header = "#{module_name}.#{entry.name}/#{entry.arity}"
-
-    two_line_header =
-      "#{last_module_name(module_name)}.#{entry.name}/#{entry.arity}\n#{module_name}"
-
-    if String.length(one_line_header) >= @one_line_header_cutoff do
-      two_line_header
-    else
-      one_line_header
-    end
-  end
-
-  defp call_header(%Docs.Entry{kind: maybe_macro} = entry) do
-    [signature | _] = entry.signature
-    module_name = Ast.Module.name(entry.module)
-
-    macro_prefix =
-      if maybe_macro == :macro do
-        "(macro) "
-      else
-        ""
-      end
-
-    one_line_header = "#{macro_prefix}#{module_name}.#{signature}"
-
-    two_line_header =
-      "#{macro_prefix}#{last_module_name(module_name)}.#{signature}\n#{module_name}"
-
-    if String.length(one_line_header) >= @one_line_header_cutoff do
-      two_line_header
-    else
-      one_line_header
-    end
-  end
-
-  defp last_module_name(module_name) do
-    module_name
-    |> String.split(".")
-    |> List.last()
-  end
-
-  defp type_defs(%Docs.Entry{metadata: %{opaque: true}} = entry) do
-    Enum.map_join(entry.defs, "\n", fn def ->
-      def
-      |> String.split("::", parts: 2)
-      |> List.first()
-      |> String.trim()
-    end)
-  end
-
-  defp type_defs(%Docs.Entry{} = entry) do
-    Enum.join(entry.defs, "\n")
-  end
-
-  defp format_callbacks(callbacks) do
-    callbacks
-    |> Map.values()
-    |> List.flatten()
-    |> sort_entries()
-    |> Enum.map_join("\n", fn %Docs.Entry{} = entry ->
-      header =
-        entry.defs
-        |> Enum.map_join("\n", &("@callback " <> &1))
-        |> Markdown.code_block()
-
-      if is_binary(entry.doc) do
-        """
-        #{header}
-        #{entry_doc_content(entry.doc)}
-        """
-      else
-        header
-      end
-    end)
-  end
-
-  defp entry_doc_content(s) when is_binary(s), do: String.trim(s)
-  defp entry_doc_content(_), do: nil
-
-  defp sort_entries(entries) do
-    Enum.sort_by(entries, &{&1.name, &1.arity})
-  end
-
-  defp empty?(empty) when empty in [nil, "", []], do: true
-  defp empty?(_), do: false
 end

@@ -119,10 +119,7 @@ defmodule Expert.Integrations.SemanticMetadata.Completion do
   defp docs_entry(%{kind: kind, mfa: {module, name, arity}}, docs) do
     {_candidate_module, type} = Map.fetch!(@calls, kind)
 
-    Map.get(docs[module], {Atom.to_string(type), name, arity}, %Docs.Entry{
-      signature: [],
-      metadata: %{}
-    })
+    Map.get(docs[module], {Atom.to_string(type), name, arity}, %Docs.Entry{})
   end
 
   def documentation(entry, project), do: entry_documentation(entry, module_docs([entry], project))

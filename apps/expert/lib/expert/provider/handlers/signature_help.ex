@@ -4,9 +4,9 @@ defmodule Expert.Provider.Handlers.SignatureHelp do
   alias Expert.Document.Context
   alias Expert.EngineApi
   alias Expert.Integrations.SemanticMetadata
-  alias Expert.Provider.Markdown
   alias Forge.Ast.Analysis
   alias Forge.Document
+  alias Forge.Markdown
   alias GenLSP.Requests
   alias GenLSP.Structures
 
