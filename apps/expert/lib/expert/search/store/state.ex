@@ -125,6 +125,24 @@ defmodule Expert.Search.Store.State do
     end
   end
 
+  def module_names(%__MODULE__{loaded?: false}, _prefix), do: {:error, :loading}
+
+  def module_names(%__MODULE__{} = state, prefix) do
+    case state.backend.find_module_names(state.project, prefix) do
+      l when is_list(l) -> {:ok, l}
+      error -> error
+    end
+  end
+
+  def in_module(%__MODULE__{loaded?: false}, _module, _prefix), do: {:error, :loading}
+
+  def in_module(%__MODULE__{} = state, module, prefix) do
+    case state.backend.find_in_module(state.project, module, prefix) do
+      l when is_list(l) -> {:ok, l}
+      error -> error
+    end
+  end
+
   def fuzzy(%__MODULE__{loaded?: false}, _subject, _constraints), do: {:error, :loading}
 
   def fuzzy(%__MODULE__{} = state, term, constraints) do

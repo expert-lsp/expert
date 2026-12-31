@@ -33,34 +33,38 @@ defmodule Engine.CodeIntelligence.Docs do
   end
 
   defp parse_docs(module, beam) do
-    case Modules.fetch_docs(beam) do
-      {:ok, {:docs_v1, _anno, _lang, _format, module_doc, _meta, entries}} ->
-        entries_by_kind = Enum.group_by(entries, &doc_kind/1)
-        function_entries = Map.get(entries_by_kind, :function, [])
-        macro_entries = Map.get(entries_by_kind, :macro, [])
-        callback_entries = Map.get(entries_by_kind, :callback, [])
-        type_entries = Map.get(entries_by_kind, :type, [])
+    # A module without a docs chunk has its specs only
+    {module_doc, entries} =
+      case Modules.fetch_docs(beam) do
+        {:ok, {:docs_v1, _anno, _lang, _format, module_doc, _meta, entries}} ->
+          {module_doc, entries}
 
-        spec_defs = beam |> Modules.fetch_specs() |> ok_or([])
-        callback_defs = beam |> Modules.fetch_callbacks() |> ok_or([])
-        type_defs = beam |> Modules.fetch_types() |> ok_or([])
+        :error ->
+          {:none, []}
+      end
 
-        result = %Docs{
-          module: module,
-          doc: Entry.parse_doc(module_doc),
-          functions_and_macros:
-            parse_entries(module, function_entries ++ macro_entries, spec_defs,
-              include_not_documented?: true
-            ),
-          callbacks: parse_entries(module, callback_entries, callback_defs),
-          types: parse_entries(module, type_entries, type_defs)
-        }
+    entries_by_kind = Enum.group_by(entries, &doc_kind/1)
+    function_entries = Map.get(entries_by_kind, :function, [])
+    macro_entries = Map.get(entries_by_kind, :macro, [])
+    callback_entries = Map.get(entries_by_kind, :callback, [])
+    type_entries = Map.get(entries_by_kind, :type, [])
 
-        {:ok, result}
+    spec_defs = beam |> Modules.fetch_specs() |> ok_or([])
+    callback_defs = beam |> Modules.fetch_callbacks() |> ok_or([])
+    type_defs = beam |> Modules.fetch_types() |> ok_or([])
 
-      _ ->
-        {:error, :no_docs}
-    end
+    result = %Docs{
+      module: module,
+      doc: Entry.parse_doc(module_doc),
+      functions_and_macros:
+        parse_entries(module, function_entries ++ macro_entries, spec_defs,
+          include_not_documented?: true
+        ),
+      callbacks: parse_entries(module, callback_entries, callback_defs),
+      types: parse_entries(module, type_entries, type_defs)
+    }
+
+    {:ok, result}
   end
 
   defp doc_kind({{kind, _name, _arity}, _anno, _sig, _doc, _meta}) do

@@ -225,7 +225,9 @@ defmodule Expert.State do
         context = Lookup.resolve(uri, Store.projects())
         Extensions.notify(context.project, :did_open, context.document)
 
-        if !EngineRuntime.available?(project) do
+        if EngineRuntime.available?(project) do
+          EngineApi.broadcast(project, file_opened(uri: uri))
+        else
           Expert.Project.Diagnostics.publish_parse_diagnostics(project, uri)
         end
 
@@ -467,7 +469,8 @@ defmodule Expert.State do
 
     completion_options =
       %GenLSP.Structures.CompletionOptions{
-        trigger_characters: CodeIntelligence.Completion.trigger_characters()
+        trigger_characters: CodeIntelligence.Completion.trigger_characters(),
+        resolve_provider: true
       }
 
     rename_options =

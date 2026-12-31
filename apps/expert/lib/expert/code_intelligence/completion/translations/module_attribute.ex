@@ -127,7 +127,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.ModuleAttribute do
   defp maybe_specialized_spec_snippet(builder, %Env{} = env, range) do
     with {:ok, %Position{} = position} <- Env.next_significant_position(env),
          {:ok, [{maybe_def, _, call_args} | _]} when maybe_def in [:def, :defp] <-
-           Ast.path_at(env.analysis, position),
+           Ast.path_at(env.document, position),
          {:ok, function_name, args} <- fetch_function_name_and_args(call_args) do
       specialized_spec_snippet(builder, env, range, function_name, args)
     else

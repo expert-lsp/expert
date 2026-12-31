@@ -62,6 +62,9 @@ defmodule Expert.Search.Store.Backend do
                 Entry.t()
               ]
               | {:error, any()}
+  @callback find_module_names(Project.t(), prefix :: String.t()) :: [String.t()] | {:error, any()}
+  @callback find_in_module(Project.t(), module :: String.t(), prefix :: String.t()) ::
+              [Entry.t()] | {:error, any()}
   @callback find_by_ids(Project.t(), [Entry.entry_id()], type_query(), subtype_query()) ::
               [
                 Entry.t()

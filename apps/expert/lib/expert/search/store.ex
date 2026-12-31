@@ -71,6 +71,23 @@ defmodule Expert.Search.Store do
     call_or_default(project, {:prefix, prefix, constraints}, [])
   end
 
+  @doc """
+  Returns the names that start with `prefix` and can be written next in a module name.
+
+  With `Shop.Cart.Item` in the index, `"Sh"` returns `"Shop"` and `"Shop."` returns `"Shop.Cart"`.
+  """
+  @spec module_names(Project.t(), String.t()) :: {:ok, [String.t()]} | {:error, term()} | []
+  def module_names(%Project{} = project, prefix) do
+    call_or_default(project, {:module_names, prefix}, [])
+  end
+
+  @doc "Finds the definitions directly in `module` whose names start with `prefix`."
+  @spec in_module(Project.t(), String.t(), String.t()) ::
+          {:ok, [Entry.t()]} | {:error, term()} | []
+  def in_module(%Project{} = project, module, prefix) do
+    call_or_default(project, {:in_module, module, prefix}, [])
+  end
+
   @spec parent(Project.t(), Entry.t()) :: {:ok, Entry.t()} | {:error, term()} | nil
   def parent(%Project{} = project, %Entry{} = entry) do
     call_or_default(project, {:parent, entry}, nil)
@@ -264,6 +281,20 @@ defmodule Expert.Search.Store do
   def handle_call({:prefix, prefix, constraints}, _from, {ref, %State{} = state}) do
     state
     |> State.prefix(prefix, constraints)
+    |> maybe_broadcast_loading(state)
+    |> then(&{:reply, &1, {ref, state}})
+  end
+
+  def handle_call({:module_names, prefix}, _from, {ref, %State{} = state}) do
+    state
+    |> State.module_names(prefix)
+    |> maybe_broadcast_loading(state)
+    |> then(&{:reply, &1, {ref, state}})
+  end
+
+  def handle_call({:in_module, module, prefix}, _from, {ref, %State{} = state}) do
+    state
+    |> State.in_module(module, prefix)
     |> maybe_broadcast_loading(state)
     |> then(&{:reply, &1, {ref, state}})
   end

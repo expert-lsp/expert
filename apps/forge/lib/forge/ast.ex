@@ -243,11 +243,46 @@ defmodule Forge.Ast do
   end
 
   @doc """
-  Parses the given fragment into an AST.
+  Parses the code before the cursor into an AST, also when it has syntax errors.
   """
   @spec fragment(String.t()) :: {:ok, Macro.t()} | {:error, parse_error()}
   def fragment(s) when is_binary(s) do
-    do_container_cursor_to_quoted(s)
+    case do_container_cursor_to_quoted(s) do
+      {:error, quoted, _error} -> {:ok, quoted}
+      other -> other
+    end
+  end
+
+  @doc """
+  Parses the code before `position` into an AST, also when it has syntax errors.
+
+  Returns `:error` when the parser has no node for the cursor, such as in a string.
+  """
+  @spec cursor_fragment(Document.t(), Position.t()) :: {:ok, Macro.t()} | :error
+  def cursor_fragment(%Document{} = document, %Position{} = position) do
+    # The cursor takes the place of the word being typed
+    before_cursor =
+      document |> Document.fragment(position) |> String.replace(~r/\w*[?!]?\z/u, "")
+
+    quoted =
+      case from(before_cursor <> "__cursor__()") do
+        {:ok, quoted, _comments} -> quoted
+        {:error, :crashed, _exception, _stacktrace} -> nil
+        {:error, quoted, _error, _comments} -> quoted
+        _error -> nil
+      end
+
+    # The cursor is the name of a remote call in `foo.__cursor__()`
+    quoted =
+      Macro.prewalk(quoted, fn
+        {{:., dot, [left, :__cursor__]}, meta, args} ->
+          {:., dot, [left, {:__cursor__, meta, args}]}
+
+        node ->
+          node
+      end)
+
+    if contains_cursor?(quoted), do: {:ok, quoted}, else: :error
   end
 
   @doc """
@@ -346,20 +381,25 @@ defmodule Forge.Ast do
     %Position{} = position = normalize_position(position, document)
     document_fragment = Document.fragment(document, position)
 
-    case do_container_cursor_to_quoted(document_fragment) do
-      {:ok, quoted} ->
-        quoted
-        |> Macro.path(&match?({:__cursor__, _, _}, &1))
-        |> List.wrap()
-
-      _ ->
-        []
+    case fragment(document_fragment) do
+      {:ok, quoted} -> cursor_path(quoted)
+      _ -> []
     end
+  end
+
+  @doc """
+  Returns the path from the cursor to the root of code that was parsed up to the cursor.
+  """
+  @spec cursor_path(Macro.t()) :: [Macro.t()]
+  def cursor_path(quoted) do
+    quoted
+    |> Macro.path(&match?({:__cursor__, _, _}, &1))
+    |> List.wrap()
   end
 
   @spec with_cursor_path(Analysis.t(), Position.t()) :: Analysis.t()
   def with_cursor_path(%Analysis{} = analysis, %Position{} = position) do
-    path = cursor_path(analysis.document, position)
+    path = cursor_path(analysis, position)
     %Analysis{analysis | cursor_path: {{position.line, position.character}, path}}
   end
 
@@ -374,6 +414,45 @@ defmodule Forge.Ast do
       if contains_cursor?(argument), do: {:ok, index, argument}
     end)
   end
+
+  @doc """
+  Returns the parameters of a function head for the given arity.
+
+  Elixir fills in defaults from the left, so a lower arity keeps the first
+  defaults and leaves out the rest.
+  """
+  @spec parameters_for_arity([Macro.t()], arity()) :: [Macro.t()]
+  def parameters_for_arity(parameters, arity) do
+    defaults_kept = arity - Enum.count(parameters, &(not match?({:\\, _, _}, &1)))
+
+    {parameters, _kept} =
+      Enum.flat_map_reduce(parameters, defaults_kept, fn
+        {:\\, _, [parameter, _default]}, kept when kept > 0 -> {[parameter], kept - 1}
+        {:\\, _, _}, kept -> {[], kept}
+        parameter, kept -> {[parameter], kept}
+      end)
+
+    parameters
+  end
+
+  @doc """
+  Returns the parameter names of a function head for the given arity.
+
+  A parameter without a variable gets its position as the name, such as `arg2`.
+  """
+  @spec parameter_names([Macro.t()], arity()) :: [String.t()]
+  def parameter_names(parameters, arity) do
+    parameters
+    |> parameters_for_arity(arity)
+    |> Enum.with_index(1)
+    |> Enum.map(fn {parameter, index} -> variable_name(parameter) || "arg#{index}" end)
+  end
+
+  defp variable_name({name, _, context}) when is_atom(name) and is_atom(context),
+    do: Atom.to_string(name)
+
+  defp variable_name({:=, _, [left, right]}), do: variable_name(right) || variable_name(left)
+  defp variable_name(_pattern), do: nil
 
   @doc """
   Returns the enclosing local call whose arguments contain the cursor.
@@ -536,14 +615,12 @@ defmodule Forge.Ast do
   """
   @spec contains_position?(Macro.t(), Position.t()) :: boolean()
   def contains_position?(ast, %Position{} = position) do
-    case Sourceror.get_range(ast) do
-      %{start: start_pos, end: end_pos} ->
-        start_pos = {start_pos[:line], start_pos[:column]}
-        end_pos = {end_pos[:line], end_pos[:column]}
-        within?(position, start_pos, end_pos)
-
-      nil ->
-        false
+    # Code with a syntax error can have nodes without a line
+    with %{start: start_pos, end: end_pos} <- Sourceror.get_range(ast),
+         line when is_integer(line) <- start_pos[:line] do
+      within?(position, {line, start_pos[:column]}, {end_pos[:line], end_pos[:column]})
+    else
+      _no_position -> false
     end
   end
 

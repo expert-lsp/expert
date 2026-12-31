@@ -39,7 +39,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.StructTest do
         def my_function(%User{$1})
       ]
 
-      assert [completion] = complete(project, source)
+      {:ok, completion} = project |> complete(source) |> fetch_completion(label: "User")
 
       assert completion.kind == CompletionItemKind.struct()
       assert apply_completion(completion) == expected
@@ -65,7 +65,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.StructTest do
             %Ac|
       ]
 
-      assert [completion] = complete(project, source)
+      {:ok, completion} = project |> complete(source) |> fetch_completion(label: "Account")
       assert completion.kind == CompletionItemKind.struct()
       assert apply_completion(completion) =~ "    %Account{$1}"
     end
@@ -81,7 +81,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.StructTest do
         def my_function(%User{})
       ]
 
-      assert [completion] = complete(project, source)
+      {:ok, completion} = project |> complete(source) |> fetch_completion(label: "User")
 
       assert completion.kind == CompletionItemKind.struct()
       assert apply_completion(completion) == expected
@@ -104,7 +104,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.StructTest do
         def my_function(%User{$1})
       ]
 
-        assert [completion] = complete(project, source)
+        {:ok, completion} = project |> complete(source) |> fetch_completion(label: "User")
 
         assert completion.kind == CompletionItemKind.struct()
         assert apply_completion(completion) == expected
@@ -120,7 +120,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.StructTest do
         Us|
       ]
 
-        assert [completion] = complete(project, source)
+        {:ok, completion} = project |> complete(source) |> fetch_completion(label: "User")
         assert completion.kind == CompletionItemKind.module()
 
         assert apply_completion(completion) == ~q[

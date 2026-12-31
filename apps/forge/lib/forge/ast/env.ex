@@ -74,7 +74,10 @@ defmodule Forge.Ast.Env do
         prefix = String.slice(line, 0, zero_based_character)
         suffix = String.slice(line, zero_based_character..-1//1)
 
-        analysis = Ast.reanalyze_to(analysis, cursor_position)
+        analysis =
+          analysis
+          |> Ast.reanalyze_to(cursor_position)
+          |> Ast.with_cursor_path(cursor_position)
 
         cursor_module =
           case Analysis.scopes_at(analysis, cursor_position) do
@@ -97,13 +100,7 @@ defmodule Forge.Ast.Env do
           zero_based_character: zero_based_character
         }
 
-        env =
-          detect_contexts(%__MODULE__{
-            env
-            | analysis: Ast.with_cursor_path(analysis, cursor_position)
-          })
-
-        {:ok, %__MODULE__{env | analysis: analysis}}
+        {:ok, detect_contexts(env)}
 
       _ ->
         {:error, {:out_of_bounds, cursor_position}}

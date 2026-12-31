@@ -141,7 +141,7 @@ defmodule Expert.CodeIntelligence.Completion.Builder do
         0
 
       :expr ->
-        String.length(env.prefix)
+        0
 
       {:local_or_var, local} ->
         length(local)
@@ -149,8 +149,8 @@ defmodule Expert.CodeIntelligence.Completion.Builder do
       {:local_arity, local} ->
         length(local) + arity_slash_length(env)
 
-      {:local_call, call} ->
-        length(call)
+      {:local_call, _call} ->
+        0
 
       {:module_attribute, attr} ->
         length(attr)

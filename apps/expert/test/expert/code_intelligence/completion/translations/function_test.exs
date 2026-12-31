@@ -130,9 +130,9 @@ defmodule Expert.CodeIntelligence.Completion.Translations.FunctionTest do
       {:ok, completion} =
         project
         |> complete(source)
-        |> fetch_completion(kind: CompletionItemKind.module())
+        |> fetch_completion(label: "Integer")
 
-      assert completion.label == "Integer"
+      assert completion.kind == CompletionItemKind.module()
     end
 
     test "of arity 1 are suggested with /1", %{project: project} do

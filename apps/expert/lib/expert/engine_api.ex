@@ -103,19 +103,20 @@ defmodule Expert.EngineApi do
     call(project, Engine, :complete, [%Env{env | analysis: nil}])
   end
 
+  def module_summary(%Project{} = project, module) do
+    call(project, Engine, :module_summary, [module])
+  end
+
+  def function_summary(%Project{} = project, module, name, arity) do
+    call(project, Engine, :function_summary, [module, name, arity])
+  end
+
   def callables(%Project{} = project, path, callables) do
     call(project, Engine, :callables, [project, path, callables])
   end
 
   def print_atoms(%Project{} = project, names) do
     call(project, Engine, :print_atoms, [names])
-  end
-
-  def complete_struct_fields(%Project{} = project, %Analysis{} = analysis, %Position{} = position) do
-    call(project, Engine, :complete_struct_fields, [
-      analysis,
-      position
-    ])
   end
 
   def declaration(%Project{} = project, %Document{} = document, %Position{} = position) do

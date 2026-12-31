@@ -5,6 +5,7 @@ defmodule Engine.Build do
 
   alias Engine.Build.Document.Compilers.HEEx
   alias Engine.Build.State
+  alias Forge.Ast.Analysis.Scope
   alias Forge.Document
   alias Forge.Project
 
@@ -47,6 +48,11 @@ defmodule Engine.Build do
 
   def clear_progress_token, do: :persistent_term.erase({__MODULE__, :progress_token})
 
+  @doc """
+  Returns the options that give a type query the cache of inferred modules.
+  """
+  def type_options, do: :persistent_term.get({__MODULE__, :type_options}, [])
+
   # GenServer Callbacks
 
   def start_link(_) do
@@ -58,7 +64,15 @@ defmodule Engine.Build do
     state = State.new(Engine.get_project())
 
     with :ok <- State.set_compiler_options() do
-      Engine.register_listener(self(), filesystem_event())
+      :persistent_term.put({__MODULE__, :type_options}, cache: ElixirTypes.Cache.new())
+
+      Engine.register_listener(self(), [
+        filesystem_event(),
+        file_opened(),
+        module_updated(),
+        project_compiled()
+      ])
+
       {:ok, state, {:continue, :ensure_build_directory}}
     end
   end
@@ -107,8 +121,52 @@ defmodule Engine.Build do
   end
 
   @impl GenServer
+  def handle_info(module_updated(name: module), %State{} = state) do
+    ElixirTypes.Cache.forget(type_options()[:cache], module)
+    {:noreply, state, State.edit_window_millis()}
+  end
+
+  @impl GenServer
+  def handle_info(file_opened(uri: uri), %State{} = state) do
+    Task.start(fn -> warm_types([uri]) end)
+    {:noreply, state, State.edit_window_millis()}
+  end
+
+  @impl GenServer
+  def handle_info(project_compiled(status: :success), %State{} = state) do
+    root_path = Project.root_path(state.project)
+
+    Task.start(fn ->
+      warm_types(
+        for document <- Document.Store.open_documents(),
+            Forge.Path.contains?(document.path, root_path),
+            do: document.uri
+      )
+    end)
+
+    {:noreply, state, State.edit_window_millis()}
+  end
+
+  @impl GenServer
+  def handle_info(project_compiled(), %State{} = state) do
+    {:noreply, state, State.edit_window_millis()}
+  end
+
+  @impl GenServer
   def handle_info(msg, %Project{} = project) do
     Logger.warning("Undefined message: #{inspect(msg)}")
     {:noreply, project}
+  end
+
+  # Infers the signatures that type queries on the open documents need
+  defp warm_types(uris) do
+    modules =
+      for uri <- uris,
+          {:ok, _document, analysis} <- [Document.Store.fetch(uri, :analysis)],
+          %Scope{module: [_ | _] = module} <- analysis.scopes,
+          uniq: true,
+          do: Module.concat(module)
+
+    ElixirTypes.Cache.warm(type_options()[:cache], modules)
   end
 end

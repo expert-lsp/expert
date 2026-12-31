@@ -30,14 +30,9 @@ defmodule Expert.Provider.Handlers.Completion do
   end
 
   defp document_analysis(%Document{} = document, %Position{} = position) do
-    case Document.Store.fetch(document.uri, :analysis) do
-      {:ok, %Document{}, %Ast.Analysis{} = analysis} ->
-        Ast.reanalyze_to(analysis, position)
-
-      _ ->
-        document
-        |> Ast.analyze()
-        |> Ast.reanalyze_to(position)
+    case Ast.cursor_fragment(document, position) do
+      {:ok, quoted} -> Ast.Analysis.at_cursor(quoted, document, position)
+      :error -> Ast.analyze(document)
     end
   end
 end

@@ -35,8 +35,9 @@ defmodule Expert.CodeIntelligence.Completion.Translations.ModuleOrBehaviour do
     if Env.in_context?(env, :struct_reference) do
       complete_in_struct_reference(env, builder, module)
     else
-      detail = builder.fallback(module.summary, module.full_name)
-      completion(env, builder, module.name, detail)
+      env
+      |> completion(builder, module.name, module.full_name)
+      |> Map.put(:data, %{"uri" => env.document.uri, "module" => module.full_name})
     end
   end
 

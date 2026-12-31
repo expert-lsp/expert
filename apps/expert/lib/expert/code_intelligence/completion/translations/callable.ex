@@ -57,10 +57,10 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Callable do
       end
 
     detail =
-      if callback?(callable) do
-        "(callback)"
-      else
-        "(#{callable.type})"
+      cond do
+        callback?(callable) -> "(callback)"
+        returns = callable.metadata[:returns] -> "(#{callable.type}) -> #{returns}"
+        true -> "(#{callable.type})"
       end
 
     env
@@ -70,10 +70,11 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Callable do
       detail: detail,
       sort_text: sort_text(callable),
       filter_text: "#{callable.name}",
-      documentation: build_docs(callable),
+      documentation: documentation(callable),
       tags: tags
     )
     |> maybe_boost(callable, env)
+    |> resolvable(callable, env)
   end
 
   def capture_completions(%callable_module{} = callable, %Env{} = env)
@@ -88,9 +89,10 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Callable do
         detail: "(Capture)",
         sort_text: sort_text(callable),
         filter_text: "#{callable.name}",
-        documentation: build_docs(callable)
+        documentation: documentation(callable)
       )
       |> maybe_boost(callable, env)
+      |> resolvable(callable, env)
 
     call_capture =
       env
@@ -100,23 +102,33 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Callable do
         detail: "(Capture with arguments)",
         sort_text: sort_text(callable),
         filter_text: "#{callable.name}",
-        documentation: build_docs(callable)
+        documentation: documentation(callable)
       )
       |> maybe_boost(callable, env)
+      |> resolvable(callable, env)
 
     [complete_capture, call_capture]
   end
+
+  defp resolvable(item, %Candidate.Typespec{}, _env), do: item
+
+  # Reading specs for every item is slow, so the client resolves one item at a time
+  defp resolvable(item, %{spec: nil, origin: module, name: name, arity: arity}, env)
+       when is_binary(module) do
+    data = %{"uri" => env.document.uri, "module" => module, "function" => name, "arity" => arity}
+    Map.put(item, :data, data)
+  end
+
+  defp resolvable(item, _callable, _env), do: item
 
   defp argument_names(%_{arity: 0}, _env) do
     []
   end
 
   defp argument_names(%_{} = callable, %Env{} = env) do
-    if Env.in_context?(env, :pipe) do
-      tl(callable.argument_names)
-    else
-      callable.argument_names
-    end
+    names = callable.argument_names || Enum.map(1..callable.arity, &"arg#{&1}")
+
+    if Env.in_context?(env, :pipe), do: tl(names), else: names
   end
 
   defp callable_snippet(%_{} = callable, env) do
@@ -148,26 +160,30 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Callable do
 
     # elixir_sense suggests child_spec as a callback, though it's not formally one.
     deprecated? = Map.has_key?(metadata, :deprecated)
-    dunder? = String.starts_with?(name, "__")
-    callback? = callback?(callable)
-
-    local_priority =
-      cond do
-        dunder? -> 9
-        callback? -> 8
-        true -> 1
-      end
+    local_priority = local_priority(callable, callback?(callable))
 
     cond do
       origin === "Kernel" or origin === "Kernel.SpecialForms" or name in @default_functions ->
-        local_priority = if dunder?, do: 9, else: 1
-        Builder.set_sort_scope(item, SortScope.global(deprecated?, local_priority))
+        Builder.set_sort_scope(
+          item,
+          SortScope.global(deprecated?, local_priority(callable, false))
+        )
 
       origin === position_module ->
         Builder.set_sort_scope(item, SortScope.local(deprecated?, local_priority))
 
       true ->
         Builder.set_sort_scope(item, SortScope.remote(deprecated?, local_priority))
+    end
+  end
+
+  defp local_priority(%_{name: name, metadata: metadata}, callback?) do
+    cond do
+      String.starts_with?(name, "__") -> 9
+      callback? -> 8
+      # The first argument takes another type than the value in front of the pipe
+      Map.has_key?(metadata, :rejects_piped) -> 7
+      true -> 1
     end
   end
 
@@ -200,21 +216,21 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Callable do
     "#{name} #{normalized_arity}"
   end
 
-  defp build_docs(%{summary: summary, spec: spec})
-       when is_binary(summary) and is_binary(spec) do
+  def documentation(%{summary: summary, spec: spec})
+      when is_binary(summary) and is_binary(spec) do
     "#{summary}\n```elixir\n#{spec}\n```"
   end
 
-  defp build_docs(%{summary: summary}) when is_binary(summary) do
+  def documentation(%{summary: summary}) when is_binary(summary) do
     summary
   end
 
-  defp build_docs(%{spec: spec}) when is_binary(spec) do
+  def documentation(%{spec: spec}) when is_binary(spec) do
     "```elixir\n#{spec}\n```"
   end
 
-  defp build_docs(_) do
-    ""
+  def documentation(_) do
+    nil
   end
 
   defp callback?(%_{name: name, metadata: metadata} = _callable) do

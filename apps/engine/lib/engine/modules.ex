@@ -13,8 +13,6 @@ defmodule Engine.Modules do
   @type definition ::
           {name :: atom(), arity :: arity(), formatted :: String.t(), quoted :: Macro.t()}
 
-  @cache_timeout Application.compile_env(:engine, :modules_cache_expiry, {10, :second})
-
   @doc """
   Ensure the given module is compiled, returning the BEAM object code if successful.
   """
@@ -67,11 +65,11 @@ defmodule Engine.Modules do
   defp names(exports), do: for({name, arity} <- exports, do: {Atom.to_string(name), arity})
 
   @doc """
-  Fetch the docs chunk from BEAM object code.
+  Fetch the docs chunk from BEAM object code or from the path of a BEAM file.
   """
-  @spec fetch_docs(beam :: binary()) :: {:ok, docs_v1()} | :error
+  @spec fetch_docs(beam :: binary() | charlist()) :: {:ok, docs_v1()} | :error
   @docs_chunk ~c"Docs"
-  def fetch_docs(beam) when is_binary(beam) do
+  def fetch_docs(beam) do
     case :beam_lib.chunks(beam, [@docs_chunk]) do
       {:ok, {_module, [{@docs_chunk, bin}]}} ->
         {:ok, :erlang.binary_to_term(bin)}
@@ -226,6 +224,26 @@ defmodule Engine.Modules do
     with_prefix("Elixir." <> prefix, mfa)
   end
 
+  @doc """
+  Reads the modules on the code path again.
+  """
+  @spec refresh() :: %{String.t() => boolean()}
+  def refresh do
+    modules =
+      Map.new(:code.all_available(), fn {module, _path, loaded?} ->
+        {to_string(module), loaded?}
+      end)
+
+    :persistent_term.put(__MODULE__, modules)
+    modules
+  end
+
+  @doc """
+  Returns the names of the modules on the code path.
+  """
+  @spec names() :: [String.t()]
+  def names, do: Map.keys(all_modules())
+
   defp apply_predicate(module_arg, {invoked_module, function, args}) do
     apply(invoked_module, function, [module_arg | args])
   end
@@ -235,50 +253,8 @@ defmodule Engine.Modules do
 
   defp mark_loaded(modules) when is_list(modules) do
     newly_loaded = Map.new(modules, &{&1, true})
-    {expires, all_loaded} = :persistent_term.get(__MODULE__)
-    updated = Map.merge(all_loaded, newly_loaded)
-
-    :persistent_term.put(__MODULE__, {expires, updated})
+    :persistent_term.put(__MODULE__, Map.merge(all_modules(), newly_loaded))
   end
 
-  defp all_modules do
-    case term() do
-      {:ok, modules} ->
-        modules
-
-      :error ->
-        {_expires, modules} = cache = rebuild_cache()
-        :persistent_term.put(__MODULE__, cache)
-        modules
-    end
-  end
-
-  defp term do
-    {expires_at, modules} = :persistent_term.get(__MODULE__, {nil, []})
-
-    if expired?(expires_at) do
-      :error
-    else
-      {:ok, modules}
-    end
-  end
-
-  defp expired?(nil), do: true
-
-  defp expired?(expires) do
-    DateTime.after?(DateTime.utc_now(), expires)
-  end
-
-  defp rebuild_cache do
-    {amount, unit} = @cache_timeout
-
-    expires = DateTime.add(DateTime.utc_now(), amount, unit, Calendar.UTCOnlyTimeZoneDatabase)
-
-    module_map =
-      Map.new(:code.all_available(), fn {module_charlist, _path, already_loaded?} ->
-        {to_string(module_charlist), already_loaded?}
-      end)
-
-    {expires, module_map}
-  end
+  defp all_modules, do: :persistent_term.get(__MODULE__, nil) || refresh()
 end

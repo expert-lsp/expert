@@ -77,63 +77,214 @@ defmodule Forge.Ast.Analysis do
   end
 
   @doc """
+  Returns the analysis of code that was parsed up to the cursor at `position`.
+
+  It only has the scopes around the cursor.
+  """
+  @spec at_cursor(Macro.t(), Document.t(), Position.t()) :: t()
+  def at_cursor(quoted, %Document{} = document, %Position{} = position) do
+    path = Forge.Ast.cursor_path(quoted)
+
+    %__MODULE__{
+      ast: quoted,
+      document: document,
+      scopes: quoted |> blocks_around_cursor(path, position) |> traverse(document, %{}),
+      cursor_path: {{position.line, position.character}, path}
+    }
+  end
+
+  # Empties the `do` blocks without the cursor and ends the others after the cursor
+  defp blocks_around_cursor(quoted, path, %Position{} = position) do
+    after_cursor = [line: position.line + 1, column: 1]
+
+    Macro.prewalk(quoted, fn
+      {{:__block__, _, [:do]} = key, body} = block ->
+        if body in path, do: block, else: {key, {:__block__, [], []}}
+
+      {_, meta, _} = node ->
+        if Keyword.has_key?(meta, :do) and node in path,
+          do: Macro.update_meta(node, &Keyword.put(&1, :end, after_cursor)),
+          else: node
+
+      node ->
+        node
+    end)
+  end
+
+  @type cursor_env :: %{
+          module: module() | nil,
+          imports: [{module(), String.t(), arity()}],
+          aliases: %{[atom()] => module()},
+          variables: [String.t()],
+          attributes: [String.t()],
+          behaviours: [module()],
+          function: {String.t(), arity()} | nil
+        }
+
+  @doc """
   Returns the compiler environment at `position`, or `nil`.
   """
-  @spec cursor_env(Document.t(), Position.t()) ::
-          %{
-            module: module() | nil,
-            imports: [{module(), String.t(), arity()}],
-            aliases: %{[atom()] => module()}
-          }
-          | nil
-  def cursor_env(%Document{} = document, %Position{} = position) do
-    with {:ok, quoted} <- document |> Document.fragment(position) |> Forge.Ast.fragment(),
-         %{} = env <- quoted |> unwrap_literals() |> expand_cursor_env(document.path) do
-      %{
-        module: env.module,
-        imports:
-          for(
-            {module, name, arity} <- imported_mfas(env),
-            do: {module, Atom.to_string(name), arity}
-          ),
-        aliases:
-          Map.new(env.aliases, fn {as, module} ->
-            {:elixir, segments} = Forge.Ast.Module.safe_split(as, as: :atoms)
-            {segments, module}
-          end)
-      }
-    else
-      _ -> nil
+  @spec cursor_env(Document.t(), Position.t()) :: cursor_env() | nil
+  def cursor_env(%Document{} = document, %Position{} = position),
+    do: expand_at(document, position).cursor_env
+
+  @doc """
+  Expands the code of a document with the cursor at `position`.
+
+  Returns the environment at the cursor, the code it was read from, and the
+  document's code with the functions and macros defined in its modules.
+  """
+  @spec expand_at(Document.t(), Position.t()) :: %{
+          cursor_env: cursor_env() | nil,
+          code: Macro.t(),
+          document: Macro.t(),
+          functions: %{module() => [{atom(), arity()}]},
+          macros: %{module() => [{atom(), arity()}]},
+          overridables: [{module(), {atom(), arity()}}]
+        }
+  def expand_at(%Document{} = document, %Position{} = position) do
+    {complete?, quoted} = parse_with_cursor(document, position)
+    before_cursor = if not complete?, do: Task.async(fn -> expand_before(document, position) end)
+    {cursor_env, definitions} = expand_with_cursor(quoted, document.path)
+    source = Map.merge(definitions, %{cursor_env: cursor_env, code: quoted, document: quoted})
+
+    cond do
+      complete? ->
+        source
+
+      # The parser returns no code for some syntax errors
+      quoted == nil ->
+        Task.await(before_cursor, :infinity)
+
+      true ->
+        Map.merge(
+          source,
+          before_cursor |> Task.await(:infinity) |> Map.take([:cursor_env, :code])
+        )
     end
   end
 
-  # Macros that drop or reject an argument leave no environment for a cursor in
-  # it, so we move the cursor to the call and expand again.
-  defp expand_cursor_env(quoted, path) do
-    with {:ok, cursor_envs} when cursor_envs == %{} <- expand_cursor_envs(quoted, path),
-         {:ok, quoted} <- cursor_at_call(quoted) do
-      expand_cursor_env(quoted, path)
-    else
-      {:ok, cursor_envs} -> cursor_envs |> Map.values() |> hd()
-      _ -> nil
+  # The code after the cursor matters too, such as the `->` that turns the
+  # code before it into a pattern
+  defp parse_with_cursor(document, position) do
+    line =
+      case Document.fetch_text_at(document, position.line) do
+        {:ok, line} -> line
+        # The position after the last line break
+        :error -> ""
+      end
+
+    {left, right} = String.split_at(line, position.character - 1)
+    [typed] = Regex.run(~r/\w*[?!]?$/u, left)
+    [rest] = Regex.run(~r/^\w*[?!]?/u, right)
+
+    before_cursor =
+      Document.fragment(
+        document,
+        Position.new(document, position.line, position.character - String.length(typed))
+      )
+
+    ending = Position.new(document, Document.size(document) + 1, 1)
+
+    after_cursor =
+      Document.fragment(
+        document,
+        Position.new(document, position.line, position.character + String.length(rest)),
+        ending
+      )
+
+    case Forge.Ast.from(before_cursor <> "__cursor__" <> after_cursor) do
+      {:ok, quoted, _comments} ->
+        code = plain_code(quoted)
+        # In front of `:` and inside strings the cursor is not a node
+        {Forge.Ast.contains_cursor?(code), code}
+
+      {:error, :crashed, _exception, _stacktrace} ->
+        {false, nil}
+
+      {:error, quoted, _error, _comments} ->
+        {false, plain_code(quoted)}
+
+      _error ->
+        {false, nil}
     end
   end
 
-  defp cursor_at_call(quoted) do
-    with [cursor | ancestors] <- Macro.path(quoted, &match?({:__cursor__, _, _}, &1)),
-         {_form, _meta, _arguments} = call <- Enum.find(ancestors, &call?/1) do
-      {:ok,
-       Macro.prewalk(quoted, fn
-         ^call -> cursor
-         node -> node
-       end)}
-    else
-      _ -> :error
+  # Falls back to the code before the cursor when the document has a syntax error
+  defp expand_before(document, position) do
+    fragment =
+      with :error <- Forge.Ast.cursor_fragment(document, position),
+           do: document |> Document.fragment(position) |> Forge.Ast.fragment()
+
+    code =
+      case fragment do
+        {:ok, quoted} -> plain_code(quoted)
+        _error -> nil
+      end
+
+    {cursor_env, definitions} = expand_with_cursor(code, document.path)
+    Map.merge(definitions, %{cursor_env: cursor_env, code: code, document: code})
+  end
+
+  # Dropping the positions makes the copy to the expanding process much smaller
+  defp plain_code(quoted) do
+    quoted
+    |> Macro.prewalk(&Macro.update_meta(&1, fn meta -> Keyword.take(meta, [:no_parens]) end))
+    |> unwrap_literals()
+  end
+
+  defp expand_with_cursor(quoted, path) do
+    result =
+      expand_code(quoted, path, fn expanded, state, cursor_envs ->
+        definitions =
+          state
+          |> Map.take([:functions, :macros])
+          |> Map.put(:overridables, overridables(expanded))
+
+        {cursor_envs |> Map.values() |> List.first() |> to_cursor_env(), definitions}
+      end)
+
+    case result do
+      {:ok, result} -> result
+      {:error, _reason} -> {nil, %{functions: %{}, macros: %{}, overridables: []}}
     end
   end
 
-  defp call?({form, _meta, arguments}), do: form != :__block__ and is_list(arguments)
-  defp call?(_node), do: false
+  defp overridables(expanded) do
+    {_expanded, overridables} =
+      Macro.prewalk(expanded, [], fn
+        {{:., _, [Module, :make_overridable]}, _, [module, [{_, _} | _] = functions]} = node,
+        found ->
+          {node, Enum.map(functions, &{module, &1}) ++ found}
+
+        node, found ->
+          {node, found}
+      end)
+
+    overridables
+  end
+
+  defp to_cursor_env(nil), do: nil
+
+  defp to_cursor_env(env) do
+    %{
+      module: env.module,
+      imports:
+        for(
+          {module, name, arity} <- imported_mfas(env),
+          do: {module, Atom.to_string(name), arity}
+        ),
+      aliases:
+        Map.new(env.aliases, fn {as, module} ->
+          {:elixir, segments} = Forge.Ast.Module.safe_split(as, as: :atoms)
+          {segments, module}
+        end),
+      variables: env.variables |> Enum.map(&Atom.to_string/1) |> Enum.sort(),
+      attributes: env.attrs,
+      behaviours: env.behaviours,
+      function: with({name, arity} <- env.function, do: {Atom.to_string(name), arity})
+    }
+  end
 
   # The parser wraps literals in `__block__` nodes to keep their metadata.
   # Macros expect plain literals, such as `:name` in `field :name, :string`.
@@ -145,6 +296,10 @@ defmodule Forge.Ast.Analysis do
 
       {:__block__, _meta, [{_left, _right} = pair]} ->
         pair
+
+      # The name after a dot is not a node of its own
+      {{:., _, [left, :__cursor__]}, _meta, _args} ->
+        {:__cursor__, [], [left]}
 
       node ->
         node
@@ -281,31 +436,32 @@ defmodule Forge.Ast.Analysis do
 
       {instrumented, _count} ->
         instrumented
-        |> expand_cursor_envs(path)
-        |> imports_from_cursor_envs()
+        |> expand_code(path, fn _expanded, _state, cursor_envs ->
+          Map.new(cursor_envs, fn {id, cursor_env} -> {id, imported_mfas(cursor_env)} end)
+        end)
+        |> case do
+          {:ok, imports} -> imports
+          {:error, _reason} -> %{}
+        end
     end
   end
 
-  defp imports_from_cursor_envs({:ok, cursor_envs}) do
-    Map.new(cursor_envs, fn {id, cursor_env} ->
-      {id, imported_mfas(cursor_env)}
-    end)
-  end
-
-  defp imports_from_cursor_envs({:error, _reason}), do: %{}
-
-  defp expand_cursor_envs(ast, path) do
+  # Only the result of `read` is copied back from the expanding process
+  defp expand_code(ast, path, read) do
     {:ok, supervisor} = Task.Supervisor.start_link()
 
     try do
       task =
         Task.Supervisor.async_nolink(supervisor, fn ->
-          Spitfire.Env.expand_with_cursor_envs(ast, path, Future.Macro.Env)
+          {expanded, state, _env, cursor_envs} =
+            Spitfire.Env.expand_with_cursor_envs(ast, path, Future.Macro.Env)
+
+          read.(expanded, state, cursor_envs)
         end)
 
       case Task.yield(task, @use_expansion_timeout) do
-        {:ok, {_, _, _, cursor_envs}} ->
-          {:ok, cursor_envs}
+        {:ok, result} ->
+          {:ok, result}
 
         {:exit, reason} ->
           {:error, reason}

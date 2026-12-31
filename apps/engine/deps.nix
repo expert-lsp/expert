@@ -226,6 +226,23 @@ let
         in
         drv;
 
+      elixir_types =
+        let
+          version = "0.4.0";
+          drv = buildMix {
+            inherit version;
+            name = "elixir_types";
+            appConfigPath = ./config;
+
+            src = fetchHex {
+              inherit version;
+              pkg = "elixir_types";
+              sha256 = "a54fb5151f2d5a92a8e930300d6c9e3ed628f45c8522c259ce7366e58b960812";
+            };
+          };
+        in
+        drv;
+
       gen_lsp =
         let
           version = "0.11.4";
@@ -379,7 +396,7 @@ let
 
       spitfire =
         let
-          version = "0.4.3";
+          version = "0.5.0";
           drv = buildMix {
             inherit version;
             name = "spitfire";
@@ -388,7 +405,7 @@ let
             src = fetchHex {
               inherit version;
               pkg = "spitfire";
-              sha256 = "4f771bbdf00fe6eda6e2a7e488c42ead48142fea697349510a41fabb41376632";
+              sha256 = "b7d0788ed806684dfa2baa374c810917763feae09cb4e55ff92b1926cab026cc";
             };
           };
         in

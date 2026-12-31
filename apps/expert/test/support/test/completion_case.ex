@@ -5,16 +5,19 @@ defmodule Expert.Test.Expert.CompletionCase do
   import Forge.Test.CursorSupport
   import Forge.Test.Fixtures
 
-  alias Expert.CodeIntelligence.Completion
+  alias Expert.Document.Context
   alias Expert.EngineApi
-  alias Forge.Ast
+  alias Expert.Provider.Handlers
   alias Forge.Document
   alias Forge.Project
   alias Forge.Test.CodeSigil
   alias GenLSP.Enumerations.CompletionTriggerKind
+  alias GenLSP.Requests.TextDocumentCompletion
   alias GenLSP.Structures.CompletionContext
   alias GenLSP.Structures.CompletionItem
   alias GenLSP.Structures.CompletionList
+  alias GenLSP.Structures.CompletionParams
+  alias GenLSP.Structures.TextDocumentIdentifier
 
   setup_all do
     project = project()
@@ -84,8 +87,17 @@ defmodule Expert.Test.Expert.CompletionCase do
         %CompletionContext{trigger_kind: CompletionTriggerKind.invoked()}
       end
 
-    analysis = Ast.analyze(document)
-    result = Completion.complete(project, analysis, position, context)
+    params = %CompletionParams{
+      text_document: %TextDocumentIdentifier{uri: document.uri},
+      position: position,
+      context: context
+    }
+
+    {:ok, result} =
+      Handlers.Completion.handle(
+        %TextDocumentCompletion{id: 1, params: params},
+        %Context{document: document, project: project}
+      )
 
     if return_as_list? do
       completion_items(result)

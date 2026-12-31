@@ -150,8 +150,8 @@ defmodule Expert.Integrations.SemanticMetadata.Completion do
     {candidate_module, type} = Map.fetch!(@calls, kind)
     {metadata, {argument_names, parens?}} = Map.fetch!(printed, entry)
 
-    candidate_module.new(%{
-      args_list: argument_names || placeholders(arity),
+    struct(candidate_module,
+      argument_names: argument_names || placeholders(arity),
       arity: arity,
       doc: documentation,
       metadata: metadata,
@@ -161,7 +161,7 @@ defmodule Expert.Integrations.SemanticMetadata.Completion do
       summary: documentation,
       type: type,
       visibility: :public
-    })
+    )
   end
 
   defp candidate(%{kind: kind, mfa: {module, name, arity}}, documentation, _printed) do

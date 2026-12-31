@@ -45,7 +45,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Macro do
 
     env
     |> builder.snippet(snippet,
-      detail: macro.spec,
+      detail: macro.summary,
       kind: CompletionItemKind.class(),
       label: label,
       filter_text: macro.name
@@ -64,7 +64,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Macro do
 
     env
     |> builder.snippet(snippet,
-      detail: macro.spec,
+      detail: macro.summary,
       kind: CompletionItemKind.class(),
       label: label,
       filter_text: macro.name
@@ -83,7 +83,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Macro do
 
     env
     |> builder.snippet(snippet,
-      detail: macro.spec,
+      detail: macro.summary,
       kind: CompletionItemKind.class(),
       label: label,
       filter_text: macro.name
@@ -102,7 +102,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Macro do
 
     env
     |> builder.snippet(snippet,
-      detail: macro.spec,
+      detail: macro.summary,
       kind: CompletionItemKind.class(),
       label: label,
       filter_text: macro.name
@@ -121,7 +121,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Macro do
 
     env
     |> builder.snippet(snippet,
-      detail: macro.spec,
+      detail: macro.summary,
       kind: CompletionItemKind.class(),
       label: label,
       filter_text: macro.name
@@ -136,7 +136,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Macro do
 
     env
     |> builder.snippet(snippet,
-      detail: macro.spec,
+      detail: macro.summary,
       kind: CompletionItemKind.class(),
       label: label,
       filter_text: macro.name
@@ -151,7 +151,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Macro do
 
     env
     |> builder.snippet(snippet,
-      detail: macro.spec,
+      detail: macro.summary,
       kind: CompletionItemKind.class(),
       label: label,
       filter_text: macro.name
@@ -166,7 +166,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Macro do
 
     env
     |> builder.snippet(snippet,
-      detail: macro.spec,
+      detail: macro.summary,
       kind: CompletionItemKind.class(),
       label: label,
       filter_text: macro.name
@@ -181,7 +181,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Macro do
 
     env
     |> builder.snippet(snippet,
-      detail: macro.spec,
+      detail: macro.summary,
       kind: CompletionItemKind.class(),
       label: label,
       filter_text: macro.name
@@ -196,7 +196,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Macro do
 
     env
     |> builder.snippet(snippet,
-      detail: macro.spec,
+      detail: macro.summary,
       kind: CompletionItemKind.class(),
       label: label,
       filter_text: macro.name
@@ -211,7 +211,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Macro do
 
     env
     |> builder.snippet(snippet,
-      detail: macro.spec,
+      detail: macro.summary,
       kind: CompletionItemKind.class(),
       label: label,
       filter_text: macro.name
@@ -226,7 +226,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Macro do
 
     env
     |> builder.snippet(snippet,
-      detail: macro.spec,
+      detail: macro.summary,
       kind: CompletionItemKind.class(),
       label: label,
       filter_text: macro.name
@@ -254,7 +254,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Macro do
 
     env
     |> builder.snippet(snippet,
-      detail: macro.spec,
+      detail: macro.summary,
       kind: CompletionItemKind.class(),
       label: label,
       filter_text: macro.name
@@ -273,7 +273,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Macro do
 
     env
     |> builder.snippet(snippet,
-      detail: macro.spec,
+      detail: macro.summary,
       kind: CompletionItemKind.class(),
       label: label,
       filter_text: macro.name
@@ -292,7 +292,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Macro do
 
     env
     |> builder.snippet(snippet,
-      detail: macro.spec,
+      detail: macro.summary,
       kind: CompletionItemKind.class(),
       label: label,
       filter_text: macro.name
@@ -311,7 +311,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Macro do
 
     env
     |> builder.snippet(snippet,
-      detail: macro.spec,
+      detail: macro.summary,
       kind: CompletionItemKind.class(),
       label: label,
       filter_text: macro.name
@@ -330,7 +330,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Macro do
 
     env
     |> builder.snippet(snippet,
-      detail: macro.spec,
+      detail: macro.summary,
       kind: CompletionItemKind.class(),
       label: label,
       filter_text: macro.name
@@ -349,7 +349,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Macro do
 
     env
     |> builder.snippet(snippet,
-      detail: macro.spec,
+      detail: macro.summary,
       kind: CompletionItemKind.class(),
       label: label,
       filter_text: macro.name
@@ -368,7 +368,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Macro do
 
     env
     |> builder.snippet(snippet,
-      detail: macro.spec,
+      detail: macro.summary,
       kind: CompletionItemKind.class(),
       label: label,
       filter_text: macro.name
@@ -383,7 +383,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Macro do
 
     env
     |> builder.snippet(snippet,
-      detail: macro.spec,
+      detail: macro.summary,
       kind: CompletionItemKind.class(),
       label: label,
       filter_text: macro.name
@@ -402,7 +402,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Macro do
 
     env
     |> builder.snippet(snippet,
-      detail: macro.spec,
+      detail: macro.summary,
       kind: CompletionItemKind.class(),
       label: label,
       filter_text: macro.name
@@ -422,7 +422,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Macro do
 
     env
     |> builder.snippet(snippet,
-      detail: macro.spec,
+      detail: macro.summary,
       kind: CompletionItemKind.class(),
       label: label,
       filter_text: macro.name
@@ -441,7 +441,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Macro do
 
     env
     |> builder.snippet(snippet,
-      detail: macro.spec,
+      detail: macro.summary,
       kind: CompletionItemKind.class(),
       label: label,
       filter_text: macro.name
@@ -529,7 +529,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Macro do
     else
       env
       |> builder.plain_text("__MODULE__",
-        detail: macro.spec,
+        detail: macro.summary,
         kind: CompletionItemKind.constant(),
         label: "__MODULE__",
         filter_text: "__MODULE__"
@@ -542,7 +542,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Macro do
       when dunder_form in ~w(__CALLER__ __DIR__ __ENV__ __MODULE__ __STACKTRACE__) do
     env
     |> builder.plain_text(dunder_form,
-      detail: macro.spec,
+      detail: macro.summary,
       kind: CompletionItemKind.constant(),
       label: dunder_form,
       filter_text: dunder_form
@@ -605,7 +605,7 @@ defmodule Expert.CodeIntelligence.Completion.Translations.Macro do
 
     env
     |> builder.snippet(snippet,
-      detail: macro.spec,
+      detail: macro.summary,
       kind: CompletionItemKind.class(),
       label: label,
       filter_text: macro.name

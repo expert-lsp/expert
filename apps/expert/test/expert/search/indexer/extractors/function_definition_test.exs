@@ -527,6 +527,65 @@ defmodule Expert.Search.Indexer.Extractors.FunctionDefinitionTest do
     end
   end
 
+  describe "indexing argument names" do
+    test "names each argument after its variable" do
+      code = """
+      defmodule Parent do
+        def create(name, %User{} = user, [head | _], {a, b}, other \\\\ :default) do
+        end
+      end
+      """
+
+      {:ok, [four, five], _} = index(code)
+
+      assert four.subject == "Parent.create/4"
+      assert four.metadata.arguments == ["name", "user", "arg3", "arg4"]
+      assert five.metadata.arguments == ["name", "user", "arg3", "arg4", "other"]
+    end
+
+    test "names a matched argument after the variable on either side" do
+      code = """
+      defmodule Parent do
+        def run([first | _] = args, user = %User{}) do
+        end
+      end
+      """
+
+      {:ok, [run], _} = index(code)
+
+      assert run.metadata.arguments == ["args", "user"]
+    end
+
+    test "keeps the first defaults for the lower arities" do
+      code = """
+      defmodule Parent do
+        def create(name \\\\ :default, public \\\\ false, opts) when is_atom(name) do
+        end
+      end
+      """
+
+      {:ok, entries, _} = index(code)
+
+      assert Enum.map(entries, & &1.metadata.arguments) == [
+               ["opts"],
+               ["name", "opts"],
+               ["name", "public", "opts"]
+             ]
+    end
+
+    test "names a bodyless head without arguments" do
+      code =
+        ~q[
+          def create
+        ]
+        |> in_a_module()
+
+      {:ok, [create], _} = index(code)
+
+      assert create.metadata.arguments == []
+    end
+  end
+
   describe "indexing public macro definitions" do
     test "finds zero arity public macro (no parens)" do
       {:ok, [my_macro], doc} =

@@ -161,6 +161,16 @@ defmodule Engine.Build.StateTest do
       assert_called(Build.Project.compile(_, true, false))
     end
 
+    test "refreshes the module list after a compile", %{state: state} do
+      Engine.Modules.refresh()
+      Module.create(ExistsAfterBuild, quote(do: nil), file: "foo.ex")
+      refute "Elixir.ExistsAfterBuild" in Engine.Modules.names()
+
+      state |> State.on_project_compile(false) |> State.on_timeout()
+
+      assert "Elixir.ExistsAfterBuild" in Engine.Modules.names()
+    end
+
     test "prepares the project only during the first compile", %{state: state} do
       state =
         state

@@ -1,193 +1,274 @@
 defmodule Engine.Completion do
-  import Forge.Document.Line
-  import Forge.Logging
-
-  alias Engine.CodeMod.Format.Cache
-  alias Engine.Module.Loader
+  alias Engine.Completion.Callables
+  alias Engine.Completion.Context
+  alias Engine.Completion.Fields
+  alias Engine.Completion.Modules
+  alias Engine.Completion.Types
   alias Forge.Ast
-  alias Forge.Ast.Analysis
-  alias Forge.Ast.Detection.StructReference
   alias Forge.Ast.Env
   alias Forge.Completion.Candidate
-  alias Forge.Document
-  alias Forge.Document.Position
-  alias Forge.Project
 
-  def elixir_sense_expand(%Env{} = env) do
-    {doc_string, position} = strip_struct_operator(env)
+  @typespec_contexts [:spec, :type, :callback, :macrocallback]
+  @bitstring_options ~w(big binary bits bitstring bytes float integer little native signed size unit unsigned utf8 utf16 utf32)
 
-    line = position.line
-    character = position.character
-    hint = ElixirSense.Core.Source.prefix(doc_string, line, character)
+  @doc """
+  Returns the candidates from the document and the compiled modules, and
+  what to look up in the index for the rest of the project.
+  """
+  def complete(%Env{} = env) do
+    context = Context.new(env)
 
-    if String.trim(hint) == "" do
-      []
-    else
-      locals_without_parens = locals_without_parens(env.project, env.document.path)
+    %{context | piped: Fields.piped_type(context), access_keys: Fields.access_keys(context)}
+    |> suggestions(Code.Fragment.cursor_context(env.prefix))
+    |> Enum.split_with(&is_struct/1)
+  end
 
-      for suggestion <-
-            timed_log("ES suggestions", fn ->
-              ElixirSense.suggestions(doc_string, line, character)
-            end),
-          suggestion <- expand_default_arguments(suggestion),
-          candidate =
-            timed_log("from_elixir_sense", fn ->
-              from_elixir_sense(suggestion, locals_without_parens)
-            end),
-          candidate != nil do
-        candidate
-      end
+  defp suggestions(%{env: env} = context, cursor_context) do
+    aliased = multi_alias(context.source.code)
+
+    cond do
+      Env.in_context?(env, :struct_field_key) ->
+        Fields.in_struct(context)
+
+      aliased ->
+        typed =
+          case cursor_context do
+            {:alias, typed} -> List.to_string(typed)
+            _ -> ""
+          end
+
+        Modules.complete(context, aliased <> "." <> typed)
+
+      Env.in_context?(env, :struct_reference) ->
+        expand(cursor_context, context)
+
+      Env.in_context?(env, :bitstring) ->
+        bitstring_options(context, cursor_context)
+
+      callback_head?(context.source.code) ->
+        Callables.callbacks(context, typed_name(cursor_context))
+
+      Enum.any?(@typespec_contexts, &Env.in_context?(env, &1)) ->
+        typespecs(context, cursor_context)
+
+      true ->
+        expand(cursor_context, context)
     end
   end
 
-  # ElixirSense groups default-argument variants into one full-arity suggestion.
-  # Expand them before conversion so argument names are selected for each arity.
-  defp expand_default_arguments(%{type: type, arity: arity, default_args: defaults} = suggestion)
-       when type in [:function, :macro] do
-    for variant_arity <- (arity - defaults)..arity do
-      %{suggestion | arity: variant_arity}
-    end
+  # A callback is implemented with `def` or `defmacro`
+  defp callback_head?(code) do
+    match?(
+      [cursor, {define, _, [cursor | _]} | _] when define in [:def, :defmacro],
+      Ast.cursor_path(code)
+    )
   end
 
-  defp expand_default_arguments(suggestion), do: [suggestion]
+  defp typed_name({:local_or_var, name}), do: List.to_string(name)
+  defp typed_name(_cursor_context), do: ""
 
-  def callables(%Project{} = project, path, callables) do
-    locals_without_parens = locals_without_parens(project, path)
+  defp typespecs(context, {:local_or_var, hint}),
+    do: Types.local(context, List.to_string(hint))
 
-    for {name, arity, signature} <- callables do
-      parens? = not local_without_parens?(String.to_atom(name), arity, locals_without_parens)
-      {argument_names(signature, locals_without_parens), parens?}
-    end
-  end
+  defp typespecs(context, {:dot, path, hint}) do
+    hint = List.to_string(hint)
 
-  def print_atoms(names), do: Enum.map(names, &(&1 |> String.to_atom() |> inspect()))
-
-  defp argument_names(signature, locals_without_parens) when is_binary(signature) do
-    case Ast.from(signature) do
-      {:ok, {_name, _, arguments}, _comments} when is_list(arguments) ->
-        Enum.map(
-          arguments,
-          &Sourceror.to_string(&1, locals_without_parens: locals_without_parens)
-        )
-
-      _error ->
-        nil
-    end
-  end
-
-  defp argument_names(nil, _locals_without_parens), do: nil
-
-  defp locals_without_parens(%Project{} = project, path) do
-    fetch_result =
-      timed_log("formatter for file", fn ->
-        Cache.fetch_formatter(project, path)
-      end)
-
-    case fetch_result do
-      {:ok, _formatter, opts} ->
-        Keyword.fetch!(opts, :locals_without_parens)
+    case Context.typed_module(path, context) do
+      {:ok, module} ->
+        Modules.nested(context, inspect(module) <> ".", hint) ++
+          Types.remote(context, module, hint)
 
       :error ->
         []
     end
   end
 
-  defp from_elixir_sense(suggestion, locals_without_parens) do
-    suggestion
-    |> Candidate.from_elixir_sense()
-    |> maybe_suppress_parens(locals_without_parens)
-  end
+  defp typespecs(context, cursor_context), do: expand(cursor_context, context)
 
-  defp maybe_suppress_parens(%struct{} = candidate, locals_without_parens)
-       when struct in [Candidate.Function, Candidate.Macro, Candidate.Typespec] do
-    atom_name = String.to_atom(candidate.name)
-    suppress_parens? = local_without_parens?(atom_name, candidate.arity, locals_without_parens)
-
-    %{candidate | parens?: not suppress_parens?}
-  end
-
-  defp maybe_suppress_parens(candidate, _), do: candidate
-
-  defp local_without_parens?(fun, arity, locals_without_parens) do
-    arity > 0 and
-      Enum.any?(locals_without_parens, fn
-        {^fun, :*} -> true
-        {^fun, ^arity} -> true
-        _ -> false
-      end)
-  end
-
-  def struct_fields(%Analysis{} = analysis, %Position{} = position) do
-    container_struct_module =
-      analysis
-      |> Forge.Ast.cursor_path(position)
-      |> container_struct_module()
-
-    with {:ok, struct_module} <-
-           Engine.Analyzer.expand_alias(container_struct_module, analysis, position),
-         true <- Loader.ensure_loaded?(struct_module),
-         true <- function_exported?(struct_module, :__struct__, 0) do
-      struct_module
-      |> struct()
-      |> Map.from_struct()
-      |> Map.keys()
-      |> Enum.map(&Candidate.StructField.new(&1, struct_module))
-    else
-      _ -> []
+  # The module before the braces in `alias Shop.{Cart, |}`
+  defp multi_alias(quoted) do
+    case Ast.cursor_path(quoted) do
+      [_cursor, {{:., _, [module, :{}]}, _, _} | _] -> Macro.to_string(module)
+      _path -> nil
     end
   end
 
-  defp container_struct_module(cursor_path) do
-    Enum.find_value(cursor_path, fn
-      # current module struct: `%__MODULE__{|}`
-      {:%, _, [{:__MODULE__, _, _} | _]} -> [:__MODULE__]
-      # struct leading by current module: `%__MODULE__.Struct{|}`
-      {:%, _, [{:__aliases__, _, [{:__MODULE__, _, _} | tail]} | _]} -> [:__MODULE__ | tail]
-      # Struct leading by alias or just a aliased Struct: `%Struct{|}`, `%Project.Struct{|}`
-      {:%, _, [{:__aliases__, _, aliases} | _]} -> aliases
-      _ -> nil
-    end)
+  defp expand({:alias, typed}, context), do: Modules.complete(context, List.to_string(typed))
+
+  defp expand({:alias, {:local_or_var, ~c"__MODULE__"}, typed}, context),
+    do: Modules.complete(context, "__MODULE__." <> List.to_string(typed))
+
+  defp expand({:unquoted_atom, typed}, context) do
+    typed = List.to_string(typed)
+
+    # The atom in `state[:na|` is one of the keys of `state` when they are known
+    with [] <- Fields.in_access(context, typed),
+         do: Callables.argument_atoms(context, typed) ++ Modules.erlang(typed)
   end
 
-  # HACK: This fixes ElixirSense struct completions for certain cases.
-  # We should try removing when we update or remove ElixirSense.
-  defp strip_struct_operator(%Env{} = env) do
-    with true <- Env.in_context?(env, :struct_reference),
-         {:ok, completion_length} <- fetch_struct_completion_length(env) do
-      column = env.position.character
-      percent_position = column - (completion_length + 1)
+  defp expand({:sigil, hint}, context) do
+    for %{name: "sigil_" <> name} = sigil <- Callables.local(context, "sigil_#{hint}"),
+        do: %{sigil | name: "~" <> name}
+  end
 
-      new_line_start = String.slice(env.line, 0, percent_position - 1)
-      new_line_end = String.slice(env.line, percent_position..-1//1)
-      new_line = [new_line_start, new_line_end]
-      new_position = Position.new(env.document, env.position.line, env.position.character - 1)
-      line_to_replace = env.position.line
+  defp expand({:module_attribute, hint}, context), do: attributes(context, List.to_string(hint))
 
-      stripped_text =
-        env.document.lines
-        |> Enum.with_index(1)
-        |> Enum.reduce([], fn
-          {line(ending: ending), ^line_to_replace}, acc ->
-            [acc, new_line, ending]
+  defp expand({:struct, typed}, context) when is_list(typed),
+    do: Modules.complete(context, List.to_string(typed))
 
-          {line(text: line_text, ending: ending), _}, acc ->
-            [acc, line_text, ending]
-        end)
-        |> IO.iodata_to_binary()
+  defp expand({:struct, {:alias, {:local_or_var, ~c"__MODULE__"}, typed}}, context),
+    do: Modules.complete(context, "__MODULE__." <> List.to_string(typed))
 
-      {stripped_text, new_position}
-    else
-      _ ->
-        doc_string = Document.to_string(env.document)
-        {doc_string, env.position}
+  defp expand({:struct, {:local_or_var, typed}}, context),
+    do: Callables.local(context, List.to_string(typed))
+
+  defp expand({:struct, {:dot, path, hint}}, context) do
+    case Context.typed_module(path, context) do
+      {:ok, module} ->
+        Modules.nested(context, inspect(module) <> ".", List.to_string(hint))
+
+      :error ->
+        []
     end
   end
 
-  defp fetch_struct_completion_length(env) do
-    case Code.Fragment.cursor_context(env.prefix) do
-      {:struct, context} -> StructReference.reference_length(context)
-      {:local_or_var, local_name} -> {:ok, length(local_name)}
-      _ -> :error
+  defp expand({:dot, path, hint}, context) do
+    hint = List.to_string(hint)
+
+    case Context.typed_module(path, context) do
+      {:ok, module} when hint == "" and elem(path, 0) != :unquoted_atom ->
+        Modules.nested(context, inspect(module) <> ".", hint) ++
+          Callables.remote(context, module, hint)
+
+      {:ok, module} ->
+        Callables.remote(context, module, hint)
+
+      :error ->
+        Fields.after_dot(context, path, hint)
     end
   end
+
+  defp expand({:dot_arity, path, hint}, context) do
+    case Context.typed_module(path, context) do
+      {:ok, module} -> Callables.remote(context, module, "#{hint}/")
+      :error -> []
+    end
+  end
+
+  defp expand({:local_or_var, hint}, context) do
+    hint = List.to_string(hint)
+
+    cond do
+      # `%__|` completes to `%__MODULE__{}`
+      Env.in_context?(context.env, :struct_reference) ->
+        Callables.local(context, hint)
+
+      context.cursor_env.function ->
+        Fields.in_map(context, hint) ++
+          variables(context, hint) ++ Callables.local(context, hint)
+
+      true ->
+        callback_hint = if String.starts_with?("def", hint), do: "", else: hint
+
+        variables(context, hint) ++
+          Callables.local(context, hint) ++ Callables.callbacks(context, callback_hint)
+    end
+  end
+
+  # `:capture_arg` is missing from the `cursor_context` spec, so Dialyzer
+  # rejects a clause that only matches it
+  defp expand({kind, typed}, _context)
+       when kind in [:capture_arg, :block_keyword_or_binary_operator] do
+    case List.to_string(typed) do
+      "&" <> _ = capture -> [%Candidate.Variable{name: capture}]
+      _keyword_or_operator -> []
+    end
+  end
+
+  defp expand({:local_arity, hint}, context),
+    do: Callables.local(context, "#{hint}/")
+
+  defp expand({:local_call, form}, context)
+       when form in [~c"alias", ~c"import", ~c"require", ~c"use"],
+       do: Modules.complete(context, "")
+
+  defp expand({:operator, ~c"^"}, context), do: variables(context, "")
+
+  defp expand({:operator, ~c"&"}, context),
+    do: expression(context) ++ Modules.complete(context, "") ++ Modules.erlang("")
+
+  defp expand({:operator, operator}, context),
+    do: Callables.local(context, List.to_string(operator))
+
+  defp expand({:operator_arity, operator}, context),
+    do: Callables.local(context, "#{operator}/")
+
+  defp expand(:expr, context),
+    do:
+      Fields.in_access(context, "") ++
+        Callables.argument_atoms(context, "") ++
+        Fields.case_patterns(context) ++ Fields.in_map(context, "") ++ expression(context)
+
+  defp expand({:local_call, _name}, context), do: expression(context)
+  defp expand({:operator_call, _operator}, context), do: expression(context)
+  defp expand({:dot_call, _path, _name}, context), do: expression(context)
+  defp expand({:anonymous_call, _call}, context), do: expression(context)
+  defp expand(_cursor_context, _context), do: []
+
+  defp expression(context), do: variables(context, "") ++ Callables.local(context, "")
+
+  defp variables(context, hint) do
+    names = Enum.filter(context.cursor_env.variables, &Candidate.matches?(&1, hint))
+    types = if names == [], do: %{}, else: Fields.variable_types(context, names)
+    expected = if types == %{}, do: [], else: Callables.argument_types(context)
+
+    for name <- names do
+      type = types[name]
+      atoms = for type <- List.wrap(type), atom <- ElixirTypes.Type.atoms(type), do: atom
+
+      %Candidate.Variable{
+        name: name,
+        type: if(type, do: Callables.printed(type)),
+        key?: Enum.any?(atoms, &List.keymember?(context.access_keys, Atom.to_string(&1), 0)),
+        rejected?:
+          type != nil and expected != [] and
+            not Enum.any?(expected, &ElixirTypes.Type.compatible?(type, &1))
+      }
+    end
+  end
+
+  defp attributes(%{cursor_env: %{module: nil}}, _hint), do: []
+
+  defp attributes(context, hint) do
+    reserved =
+      ["nifs" | ex_unit_tags(context.cursor_env.imports)] ++
+        for({name, _info} <- Module.reserved_attributes(), do: Atom.to_string(name))
+
+    set = context.cursor_env.attributes -- reserved
+    available = if context.cursor_env.function, do: set, else: set ++ reserved
+
+    for name <- available,
+        Candidate.matches?(name, hint),
+        do: %Candidate.ModuleAttribute{name: "@" <> name}
+  end
+
+  # The tag attributes are only registered when the module compiles
+  defp ex_unit_tags(imports) do
+    if List.keymember?(imports, ExUnit.Case, 0),
+      do: ["describetag", "moduletag", "tag"],
+      else: []
+  end
+
+  defp bitstring_options(context, cursor_context) do
+    hint = typed_name(cursor_context)
+
+    options =
+      for option <- @bitstring_options,
+          String.starts_with?(option, hint),
+          do: %Candidate.BitstringOption{name: option, type: :option}
+
+    options ++ variables(context, hint)
+  end
+
+  def print_atoms(names), do: Enum.map(names, &(&1 |> String.to_atom() |> inspect()))
 end

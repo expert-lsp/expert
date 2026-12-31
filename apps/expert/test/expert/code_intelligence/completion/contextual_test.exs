@@ -17,9 +17,13 @@ defmodule Expert.CodeIntelligence.Completion.ContextualTest do
       []
     })
 
-    patch(EngineApi, :complete, [
-      %Candidate.Module{name: "OrdinaryModule", full_name: "OrdinaryModule", metadata: %{}}
-    ])
+    ordinary = %Candidate.Module{
+      name: "OrdinaryModule",
+      full_name: "OrdinaryModule",
+      metadata: %{}
+    }
+
+    patch(EngineApi, :complete, {[ordinary], []})
 
     assert [%{label: "context"} = item] = complete(project, "con|")
     assert apply_completion(item) == "contextual"
@@ -33,9 +37,13 @@ defmodule Expert.CodeIntelligence.Completion.ContextualTest do
       [:wrap_list]
     })
 
-    patch(EngineApi, :complete, [
-      %Candidate.Module{name: "OrdinaryModule", full_name: "OrdinaryModule", metadata: %{}}
-    ])
+    ordinary = %Candidate.Module{
+      name: "OrdinaryModule",
+      full_name: "OrdinaryModule",
+      metadata: %{}
+    }
+
+    patch(EngineApi, :complete, {[ordinary], []})
 
     assert [%{label: "context"}, %{label: "OrdinaryModule"} = ordinary] =
              complete(project, "con|")
@@ -107,9 +115,13 @@ defmodule Expert.CodeIntelligence.Completion.ContextualTest do
   test "ignored contextual completion uses ordinary completion", %{project: project} do
     patch(Integrations, :complete, :ignore)
 
-    patch(EngineApi, :complete, [
-      %Candidate.Module{name: "OrdinaryModule", full_name: "OrdinaryModule", metadata: %{}}
-    ])
+    ordinary = %Candidate.Module{
+      name: "OrdinaryModule",
+      full_name: "OrdinaryModule",
+      metadata: %{}
+    }
+
+    patch(EngineApi, :complete, {[ordinary], []})
 
     assert [%{label: "OrdinaryModule"}] = complete(project, "Ord|")
   end
@@ -137,7 +149,7 @@ defmodule Expert.CodeIntelligence.Completion.ContextualTest do
   end
 
   defp contextual(%Result{} = result) do
-    patch(EngineApi, :complete, [])
+    patch(EngineApi, :complete, {[], []})
     patch(SemanticMetadata, :complete, result)
   end
 end

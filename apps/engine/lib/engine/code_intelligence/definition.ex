@@ -7,6 +7,8 @@ defmodule Engine.CodeIntelligence.Definition do
   alias Engine.ManagerApi
   alias Forge.Ast
   alias Forge.Ast.Analysis
+  alias Forge.Ast.Env
+  alias Forge.Completion.Candidate
   alias Forge.Document
   alias Forge.Document.Location
   alias Forge.Document.Position
@@ -24,8 +26,33 @@ defmodule Engine.CodeIntelligence.Definition do
   end
 
   def definition(%Analysis{} = analysis, %Position{} = position) do
-    with {:ok, entity, _range} <- Entity.resolve(analysis, position),
-         do: fetch_definition(entity, analysis, position)
+    case Entity.resolve(analysis, position) do
+      {:ok, entity, _range} -> fetch_definition(entity, analysis, position)
+      error -> field_definition(analysis, position, error)
+    end
+  end
+
+  # The struct of `user` in `user.name` is in the candidates after `user.`
+  defp field_definition(%Analysis{} = analysis, %Position{} = position, error) do
+    with {:ok, %{context: {:dot, _value, field}, end: {line, column}}} <-
+           Ast.surround_context(analysis, position),
+         after_dot = Position.new(analysis.document, line, column - length(field)),
+         {:ok, env} <- Env.new(Engine.get_project(), analysis, after_dot),
+         {candidates, _lookups} = Engine.Completion.complete(env),
+         name = List.to_string(field),
+         [_ | _] = locations <-
+           for(
+             %Candidate.StructField{name: ^name, origin: origin} <- candidates,
+             location <- indexed_locations({:struct, Module.concat([origin])}),
+             do: location
+           ) do
+      case locations do
+        [location] -> {:ok, location}
+        locations -> {:ok, locations}
+      end
+    else
+      _no_struct -> error
+    end
   end
 
   defp fetch_definition(resolved, %Analysis{} = analysis, %Position{} = position)

@@ -38,6 +38,8 @@ defmodule Expert.Search.Store.StateTest do
     def find_by_caller(_project, "error", _path, :_, :_), do: {:error, :busy}
     def find_by_caller(_project, _caller, _path, _type, _subtype), do: []
     def find_by_prefix(_project, _prefix, _type, _subtype), do: []
+    def find_module_names(_project, _prefix), do: []
+    def find_in_module(_project, _module, _prefix), do: []
     def find_by_ids(_project, [2], :module, :definition), do: [entry(2)]
     def find_by_ids(_project, _ids, _type, _subtype), do: []
     def find_by_paths(_project, ["/query_backend.ex"], :module, :definition), do: [entry(3)]
@@ -84,6 +86,8 @@ defmodule Expert.Search.Store.StateTest do
     def find_by_subjects(_project, _subjects, _type, _subtype), do: []
     def find_by_caller(_project, _caller, _path, _type, _subtype), do: []
     def find_by_prefix(_project, _prefix, _type, _subtype), do: []
+    def find_module_names(_project, _prefix), do: []
+    def find_in_module(_project, _module, _prefix), do: []
     def find_by_ids(_project, _ids, _type, _subtype), do: []
     def find_by_paths(_project, _paths, _type, _subtype), do: []
     def path_to_ids(_project), do: %{}
