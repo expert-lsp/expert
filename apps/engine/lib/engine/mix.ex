@@ -90,6 +90,8 @@ defmodule Engine.Mix do
     end
 
     Mix.Task.run(:loadconfig)
+    listeners = Application.get_env(:mix, :listeners, [])
+    Application.put_env(:mix, :listeners, Enum.uniq([Engine.Build.MixListener | listeners]))
     Project.set_project_module(project, module)
   end
 
@@ -123,7 +125,7 @@ defmodule Engine.Mix do
     end
   end
 
-  defp unload_modules(modules) do
+  def unload_modules(modules) do
     Enum.each(modules, fn module ->
       :code.purge(module)
       :code.delete(module)
